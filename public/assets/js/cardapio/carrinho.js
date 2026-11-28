@@ -14,6 +14,9 @@ const barra = $('#barra-carrinho');
 
 let aoFecharPedido = () => {};
 export const definirAoFecharPedido = (fn) => (aoFecharPedido = fn);
+// Título do carrinho e texto do botão no painel: a edição de um pedido (D125) troca "Registrar pedido" por "Revisar alterações".
+let rotulos = null;
+export const definirRotulos = (novos) => (rotulos = novos);
 
 function linhaHtml(l) {
   const extras = l.montagem ? [...l.montagem.inclusos, ...l.montagem.extras].map((i) => ((i.quantidade ?? 1) > 1 ? `${i.quantidade}x ` : '') + i.nome).join(', ') : '';
@@ -56,14 +59,14 @@ function carrinhoHtml() {
     <div class="carrinho__fim">
       <p class="carrinho__subtotal"><span>Subtotal</span><strong class="numero">${reais(t.subtotal)}</strong></p>
       ${motivo ? `<p class="carrinho__motivo">${icone('info', 16)}<span>${esc(motivo)}</span></p>` : ''}
-      <button type="button" class="botao botao--g botao--bloco" data-acao="fechar-pedido" ${fechada || t.temProblema ? 'disabled' : ''}>${salao ? 'Registrar pedido' : 'Fechar pedido'}</button>
+      <button type="button" class="botao botao--g botao--bloco" data-acao="fechar-pedido" ${fechada || t.temProblema ? 'disabled' : ''}>${rotulos?.botao ?? (salao ? 'Registrar pedido' : 'Fechar pedido')}</button>
     </div>`;
 }
 
 export function desenharCarrinho() {
   if (!estado.cardapio) return;
   const html = carrinhoHtml();
-  lateral.innerHTML = `<h2 class="painel-carrinho__titulo">${estado.modo === 'salao' ? 'Pedido do salão' : 'Seu pedido'}</h2>${html}`;
+  lateral.innerHTML = `<h2 class="painel-carrinho__titulo">${rotulos?.titulo ?? (estado.modo === 'salao' ? 'Pedido do salão' : 'Seu pedido')}</h2>${html}`;
   corpoFolha.innerHTML = html;
 
   const t = totaisDoCarrinho();

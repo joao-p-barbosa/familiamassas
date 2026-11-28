@@ -292,6 +292,64 @@ final class PedidoService
         return $this->pedidos->porId($id);
     }
 
+    /**
+     * Edita um pedido em andamento pelo painel (D125): o cliente errou e a equipe corrige os itens e, na entrega e na
+     * retirada, a forma de pagamento. Os preços são recalculados com o cardápio atual (a mesma regra do pedido novo); a
+     * taxa de entrega fica a que foi cobrada. Concluído e cancelado não mudam; pedido do iFood muda só no iFood.
+     * O cliente com telefone recebe pelo WhatsApp o resumo novo.
+     */
+    public function editar(int $id, array $dados): array
+    {
+        $pedido = $this->pedidos->porId($id);
+        if ($pedido === null) {
+            throw ErroHttp::naoEncontrado('Pedido não encontrado.');
+        }
+        if (in_array($pedido['status'], PedidoRepository::ENCERRADOS, true)) {
+            throw new ErroHttp(409, 'pedido_encerrado', 'Pedido concluído ou cancelado não pode mais ser editado.');
+        }
+        if ($pedido['origem'] === 'ifood') {
+            throw new ErroHttp(409, 'pedido_ifood', 'Pedido do iFood é alterado pelo próprio iFood.');
+        }
+        if ($pedido['atendimento_id'] !== null && $pedido['conta_aberta'] !== true) {
+            throw new ErroHttp(409, 'conta_encerrada', 'A conta deste atendimento já foi fechada: não dá para editar o pedido.');
+        }
+        if ($this->pedidos->temItemCancelado($id)) {
+            throw new ErroHttp(409, 'item_cancelado', 'Este pedido tem item cancelado na tela Vendas e não pode mais ser editado.');
+        }
+
+        ['itens' => $itens, 'subtotal' => $subtotal] = $this->validarItens($dados);
+        $total = $subtotal + (int) $pedido['taxa_entrega_centavos'];
+
+        // Pagamento: só entrega e retirada escolhem (o salão paga no fechamento da conta). Sem o campo, fica o que era.
+        $forma = $pedido['pagamento'];
+        $trocoPara = $pedido['troco_para_centavos'];
+        $pagamento = is_array($dados['pagamento'] ?? null) ? $dados['pagamento'] : null;
+        if ($pedido['atendimento_id'] === null && $pagamento !== null) {
+            $forma = self::texto($pagamento['forma'] ?? '', 20);
+            if (!in_array($forma, ['pix', 'cartao', 'dinheiro'], true)) {
+                throw ErroHttp::validacao(['pagamento' => 'Escolha a forma de pagamento.']);
+            }
+            $trocoPara = isset($pagamento['troco_para_centavos']) && $pagamento['troco_para_centavos'] !== null ? (int) $pagamento['troco_para_centavos'] : null;
+        }
+        if ($forma !== 'dinheiro') {
+            $trocoPara = null;
+        } elseif ($trocoPara !== null && $trocoPara < $total) {
+            throw ErroHttp::validacao(['troco' => 'O valor para troco precisa ser maior que o novo total (R$ ' . number_format($total / 100, 2, ',', '.') . ').']);
+        }
+        $this->conferirTotal($dados, $total);
+
+        $valores = ['subtotal_centavos' => $subtotal, 'total_centavos' => $total, 'pagamento' => $forma, 'troco_para_centavos' => $trocoPara];
+        if (!$this->pedidos->editar($id, $pedido['status'], $valores, $itens)) {
+            throw new ErroHttp(409, 'conflito', 'O pedido mudou enquanto você editava (outra pessoa moveu ou encerrou). Confira e tente de novo.');
+        }
+        try {
+            $this->avisos->pedidoEditado($this->pedidos->porId($id));   // o resumo novo vai pelo WhatsApp
+        } catch (\Throwable $e) {
+            error_log('[whatsapp] aviso de edição do pedido ' . $id . ' não entrou na fila: ' . $e->getMessage());
+        }
+        return $this->pedidos->porId($id);
+    }
+
     /** O que a página de acompanhamento pode mostrar (sem telefone nem endereço). */
     public function publico(array $pedido): array
     {

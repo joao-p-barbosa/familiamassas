@@ -174,7 +174,8 @@ CREATE TABLE pedidos (
   status_atualizado_em TEXT NOT NULL,
   atualizado_em        TEXT NOT NULL,                       -- muda em qualquer alteração (base do polling do painel)
   criado_em            TEXT NOT NULL,
-  previsao_minutos     INTEGER                              -- previsão gravada na hora do pedido (tempo fixo + fila da cozinha, D99)
+  previsao_minutos     INTEGER,                             -- previsão gravada na hora do pedido (tempo fixo + fila da cozinha, D99)
+  editado_em           TEXT                                 -- a equipe alterou itens ou pagamento com o pedido em andamento (D125)
 );
 CREATE INDEX idx_pedidos_atualizado ON pedidos (atualizado_em);
 CREATE INDEX idx_pedidos_status ON pedidos (status);

@@ -46,6 +46,9 @@ final class Comanda
         if (!empty($opcoes['reimpressao'])) {   // no topo: no fim, numa etiqueta, ela pode cair sozinha numa etiqueta nova
             $l[] = ['t' => 'REIMPRESSÃO · ' . self::hora(gmdate('Y-m-d\TH:i:s\Z')), 'e' => 'pequeno', 'a' => 'c'];
         }
+        if (!empty($pedido['editado_em'])) {   // D125: a cozinha sabe que esta comanda substitui a anterior
+            $l[] = ['t' => 'PEDIDO ALTERADO · ' . self::hora((string) $pedido['editado_em']), 'e' => 'destaque', 'a' => 'c'];
+        }
         if ($ifood !== null) {
             $l[] = ['t' => 'iFood nº ' . $ifood['display_id'] . ($ifood['simulado'] ? ' (TESTE)' : ''), 'e' => 'destaque', 'a' => 'c'];
         }

@@ -51,6 +51,7 @@ return static function (Roteador $r): void {
 
     $r->get('/api/admin/pedidos', $pedidos->listar(...));
     $r->get('/api/admin/pedidos/{id}', $pedidos->detalhe(...));
+    $r->put('/api/admin/pedidos/{id}', $pedidos->editar(...));                // D125: o cliente errou o pedido
     $r->patch('/api/admin/pedidos/{id}/status', $pedidos->mudarStatus(...));
     $r->post('/api/admin/pedidos/{id}/impressao', $pedidos->impressao(...));
 

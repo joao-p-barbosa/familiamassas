@@ -111,7 +111,7 @@ function formularioHtml() {
             <div id="campo-telefone" ${naMesa() ? 'hidden' : ''}>${campo('telefone', 'WhatsApp', {
               tipo: 'tel',
               extra: `autocomplete="tel-national" inputmode="numeric" placeholder="(11) 91234-5678" ${estado.whatsapp ? 'readonly' : ''}`,
-              ajuda: estado.whatsapp ? 'É o número da conversa de onde você veio.' : 'Avisamos por aqui quando o pedido andar.',
+              ajuda: estado.whatsapp ? 'É o número da conversa de onde você veio. O resumo e o andamento chegam por lá.' : 'Mandamos o resumo do pedido e cada etapa para este WhatsApp.',
             })}</div>
           </div>
         </section>

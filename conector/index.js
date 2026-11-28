@@ -10,7 +10,7 @@ const pino = require('pino');
 const QRCode = require('qrcode');
 const { default: makeWASocket, DisconnectReason, fetchLatestBaileysVersion, useMultiFileAuthState, Browsers, normalizeMessageContent, downloadMediaMessage } = require('@whiskeysockets/baileys');
 const { criarServidor } = require('./servidor');
-const { telefoneDe, textoDe, localDe, segundosDe, audioDe, AUDIO_MAX_BYTES } = require('./util');
+const { telefoneDe, textoDe, localDe, segundosDe, audioDe, variantesDoTelefone, AUDIO_MAX_BYTES } = require('./util');
 const { criarRegistroDeEnviadas, podeSerDaEquipe, criarVigia } = require('./equipe');
 
 const SEGREDO = process.env.CONECTOR_SEGREDO ?? '';
@@ -58,11 +58,34 @@ function mudar(novo) {
 // O que o bot enviou: o resto que sai deste número foi digitado por alguém da loja no celular (D106).
 const enviadas = criarRegistroDeEnviadas();
 const vigia = criarVigia({ registro: enviadas, avisar: (telefone, texto, id) => postar('/api/conector/equipe', { telefone, texto, id }) });
+// D126: o telefone digitado no cardápio pode não ser o da conta (o 9 a mais ou a menos). Pergunta ao WhatsApp qual existe,
+// uma vez por número; se a consulta falhar, envia como veio e tenta descobrir de novo na próxima mensagem.
+const contas = new Map();
+async function contaDe(telefone) {
+  if (contas.has(telefone)) return contas.get(telefone);
+  let jid = `${telefone}@s.whatsapp.net`;
+  try {
+    for (const variante of variantesDoTelefone(telefone)) {
+      const [achada] = (await sock.onWhatsApp(variante)) ?? [];
+      if (achada?.exists) {
+        jid = achada.jid;
+        break;
+      }
+    }
+  } catch (erro) {
+    console.error(`[conector] não deu para conferir o número no WhatsApp: ${erro?.message ?? erro}`);
+    return jid;
+  }
+  if (contas.size > 5000) contas.clear();
+  contas.set(telefone, jid);
+  return jid;
+}
+
 const saida = criarServidor({
   segredo: SEGREDO,
   conectado: () => estado === 'conectado' && sock !== null,
   enviar: async (telefone, texto) => {
-    const enviada = await sock.sendMessage(`${telefone}@s.whatsapp.net`, { text: texto });
+    const enviada = await sock.sendMessage(await contaDe(telefone), { text: texto });
     enviadas.marcar(enviada?.key?.id);
     return enviada;
   },

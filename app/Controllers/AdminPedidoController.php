@@ -77,6 +77,16 @@ final class AdminPedidoController
     }
 
     /**
+     * PUT /api/admin/pedidos/{id}   corpo: {"itens": [...], "pagamento": {"forma": "...", "troco_para_centavos": ...}, "total_esperado_centavos": ...}
+     * Edita um pedido em andamento (D125). Proprietário e atendente podem.
+     */
+    public function editar(Requisicao $req): void
+    {
+        Sessao::exigir($req, [], true);
+        Resposta::json((new PedidoService())->editar((int) $req->parametro('id'), $req->json()));
+    }
+
+    /**
      * POST /api/admin/pedidos/{id}/impressao   corpo: {"estacao_id": "...", "estacao_nome": "...", "modo": "auto" | "manual"}
      * "auto": só responde imprimir=true para a PRIMEIRA estação que pedir (comanda sai uma vez só).
      * "manual": botão Reimprimir, sempre imprime.

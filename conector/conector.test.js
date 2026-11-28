@@ -2,8 +2,15 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
-const { telefoneDe, textoDe, localDe, segundosDe, audioDe } = require('./util');
+const { telefoneDe, textoDe, localDe, segundosDe, audioDe, variantesDoTelefone } = require('./util');
 const { criarServidor } = require('./servidor');
+
+test('variantesDoTelefone: celular com e sem o 9; fixo e número de fora vão como vieram (D126)', () => {
+  assert.deepEqual(variantesDoTelefone('5511912345678'), ['5511912345678', '551112345678']);
+  assert.deepEqual(variantesDoTelefone('553188887777'), ['553188887777', '5531988887777']);
+  assert.deepEqual(variantesDoTelefone('551133334444'), ['551133334444']);
+  assert.deepEqual(variantesDoTelefone('14155550100'), ['14155550100']);
+});
 
 test('telefoneDe: conversa individual, LID com senderPn, e o que o bot ignora', () => {
   assert.equal(telefoneDe({ remoteJid: '5511912345678@s.whatsapp.net' }), '5511912345678');

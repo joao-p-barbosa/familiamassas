@@ -10,7 +10,7 @@ import { $, $$, esc, delegar, menosMovimento } from '../shared/dom.js';
 import { icone } from '../shared/icones.js';
 import { reais, minutosDesde, duracao, plural, hora } from '../shared/formato.js';
 import { avisar } from '../shared/avisos.js';
-import { FLUXOS, STATUS, ACAO_PARA, TIPOS, ORIGENS, PAGAMENTOS, encerrado, proximaEtapa, resumoMontagem, rotuloDoTipo } from '../shared/pedido.js';
+import { FLUXOS, STATUS, ACAO_PARA, TIPOS, ORIGENS, PAGAMENTOS, encerrado, proximaEtapa, resumoMontagem, rotuloDoTipo, podeEditar } from '../shared/pedido.js';
 import { segundosDeProducao, minutosDe, faixaDeTempo, emProducao } from '../shared/tempo.js';
 import { ehAdmin, recipienteDaTela } from './casca.js';
 import { fonte, ouvir, recemChegados, imprimirPendentes } from './servicos.js';
@@ -193,6 +193,7 @@ function cartaoHtml(p) {
           ${p.ifood && !p.ifood.confirmado && p.status === 'novo' && !p.ifood.simulado ? '<span class="selo selo--alerta">Falta confirmar no iFood</span>' : ''}
           ${p.ifood?.agendado_para ? `<span class="selo selo--alerta">Agendado ${hora(p.ifood.agendado_para)}</span>` : ''}
           ${p.observacoes || p.itens.some((i) => i.observacoes) ? '<span class="selo selo--alerta">Tem observação</span>' : ''}
+          ${p.editado_em ? `<span class="selo selo--alerta" title="Alterado às ${hora(p.editado_em)}">Editado</span>` : ''}
         </span>
         <span class="cartao-pedido__itens">${linhasDeItens(p)}</span>
       </button>
@@ -202,10 +203,11 @@ function cartaoHtml(p) {
       </div>
       ${proxima ? `<button type="button" class="botao botao--bloco cartao-pedido__avancar" data-avancar="${proxima}">${ACAO_PARA[proxima]}${icone('seta-dir', 18)}</button>` : ''}
       ${fecharConta ? `<button type="button" class="botao botao--bloco cartao-pedido__avancar" data-conta-fechar>Fechar conta${icone('check', 18)}</button>` : ''}
-      ${salao && p.atendimento_id ? `
+      ${(salao && p.atendimento_id) || podeEditar(p) ? `
         <div class="cartao-pedido__conta">
-          <button type="button" class="botao botao--secundario botao--p" data-conta-ver>Ver conta</button>
-          ${p.conta_aberta ? `<button type="button" class="botao botao--secundario botao--p" data-conta-adicionar>${icone('mais', 16)}Produtos</button>` : ''}
+          ${podeEditar(p) ? `<button type="button" class="botao botao--secundario botao--p" data-editar aria-label="Editar o pedido ${p.id}">${icone('editar', 16)}Editar</button>` : ''}
+          ${salao && p.atendimento_id ? '<button type="button" class="botao botao--secundario botao--p" data-conta-ver>Ver conta</button>' : ''}
+          ${salao && p.atendimento_id && p.conta_aberta ? `<button type="button" class="botao botao--secundario botao--p" data-conta-adicionar>${icone('mais', 16)}Produtos</button>` : ''}
         </div>` : ''}
     </article>`;
 }
@@ -337,6 +339,8 @@ delegar(conteudo, 'click', '[data-avancar]', async (e, botao) => {
 delegar(conteudo, 'click', '[data-abrir]', (e, botao) => abrirDetalhe(Number(botao.closest('[data-id]').dataset.id)));
 delegar(conteudo, 'click', '[data-mover]', (e, botao) => pedirMovimento(Number(botao.closest('[data-id]').dataset.id)));
 delegar(conteudo, 'click', '[data-novo-salao]', () => abrirNovoAtendimento());
+// D125: o cliente errou o pedido. Abre a tela de produtos com os itens dele; ao salvar, o cartão volta com "Editado".
+delegar(conteudo, 'click', '[data-editar]', (e, botao) => navegar(`/painel/atendimento?editar=${botao.closest('[data-id]').dataset.id}`));
 
 // Conta do salão (o atendimento do cliente): ver, somar produtos e fechar com o pagamento.
 const atendimentoDoCartao = (botao) => fonte.pedidos.get(Number(botao.closest('[data-id]').dataset.id))?.atendimento_id;
