@@ -702,7 +702,8 @@ final class FluxoPedido
     /** Os grupos de ingredientes na ordem do cardápio (Proteínas, Acompanhamentos, Queijos...). @return list<string> */
     private function grupos(): array
     {
-        return array_values(array_unique(array_column($this->cardapio->publico()['ingredientes'], 'grupo')));
+        $catalogo = $this->cardapio->publico();   // D128: só os grupos marcados para o "Monte sua massa"
+        return array_values(array_intersect(array_values(array_unique(array_column($catalogo['ingredientes'], 'grupo'))), $catalogo['monte_grupos']));
     }
 
     private function itens(array $catalogo, string $tipo, ?int $categoria = null): array

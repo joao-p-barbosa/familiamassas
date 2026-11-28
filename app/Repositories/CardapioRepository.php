@@ -64,7 +64,29 @@ final class CardapioRepository
             }
             unset($opcao);
         }
+        $dados['monte_grupos'] = $this->gruposDoMonte();   // D128: os grupos que aparecem no "Monte sua massa"
         return $dados;
+    }
+
+    /** Chave da configuração com os grupos do "Monte sua massa" (D128), em JSON. Sem ela, valem todos os grupos (como antes). */
+    public const CHAVE_GRUPOS_DO_MONTE = 'monte_grupos';
+
+    /**
+     * Grupos de ingredientes que aparecem no "Monte sua massa" (D128), na ordem do cardápio. Nunca configurado: todos.
+     * Grupo que deixou de existir sai sozinho. Grupo novo só aparece depois de marcado (ex.: "Recheios", que é das panquecas).
+     * @return list<string>
+     */
+    public function gruposDoMonte(): array
+    {
+        $todos = $this->gruposDeIngredientes();
+        $salvo = json_decode((new ConfigRepository())->get(self::CHAVE_GRUPOS_DO_MONTE, ''), true);
+        return is_array($salvo) ? array_values(array_filter($todos, static fn (string $g): bool => in_array($g, $salvo, true))) : $todos;
+    }
+
+    /** @param list<string> $grupos */
+    public function definirGruposDoMonte(array $grupos): void
+    {
+        (new ConfigRepository())->salvar([self::CHAVE_GRUPOS_DO_MONTE => json_encode(array_values(array_unique($grupos)), JSON_UNESCAPED_UNICODE)]);
     }
 
     /** Cardápio que o cliente vê: sem nada oculto. Esgotados continuam (aparecem desabilitados). */
@@ -72,8 +94,8 @@ final class CardapioRepository
     {
         $dados = $this->completo();
         $visivel = static fn (array $linha): bool => $linha['estado'] !== 'oculto';
-        foreach ($dados as $recurso => $linhas) {
-            $dados[$recurso] = array_values(array_filter($linhas, $visivel));
+        foreach (array_keys(self::RECURSOS) as $recurso) {
+            $dados[$recurso] = array_values(array_filter($dados[$recurso], $visivel));
         }
         $categorias = array_column($dados['categorias'], null, 'id');
         $dados['itens'] = array_values(array_filter($dados['itens'], static fn (array $item): bool => isset($categorias[$item['categoria_id']])));

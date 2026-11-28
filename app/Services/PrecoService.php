@@ -50,6 +50,10 @@ final class PrecoService
         $ingredientes = [];
         foreach (array_count_values(array_map('intval', $ids)) as $id => $vezes) {
             $i = $this->disponivel($cardapio['ingredientes'], $id, 'ingrediente');
+            // D128: só os grupos marcados para o "Monte sua massa" (ex.: Recheios é das panquecas e fica de fora).
+            if (isset($cardapio['monte_grupos']) && !in_array((string) $i['grupo'], $cardapio['monte_grupos'], true)) {
+                throw new ErroHttp(422, 'montagem_invalida', "{$i['nome']} ({$i['grupo']}) não faz parte do Monte sua massa. Tire do prato para continuar.");
+            }
             $i['quantidade'] = self::repeteNoGrupo((string) $i['grupo']) ? $vezes : 1;
             $ingredientes[] = $i;
         }

@@ -86,6 +86,8 @@ function limparIndisponiveis() {
   if (!ok(c.massas, m.escolha.massa_id)) m.escolha.massa_id = null;
   m.escolha.molho_ids = m.escolha.molho_ids.filter((id) => ok(c.molhos, id));
   m.escolha.ingrediente_ids = m.escolha.ingrediente_ids.filter((id) => ok(c.ingredientes, id));
+  // Monte sua massa: tira o ingrediente de um grupo que deixou de aparecer nele (D128).
+  if (!m.itemCasa && c.monte_grupos) m.escolha.ingrediente_ids = m.escolha.ingrediente_ids.filter((id) => c.monte_grupos.includes(c.ingredientes.find((o) => o.id === id)?.grupo));
   // Prato da casa: só vale a opção da origem (uma); prato fechado não leva ingrediente escolhido.
   if (m.itemCasa) m.escolha.ingrediente_ids = m.escolha.ingrediente_ids.filter((id) => opcoesDaOrigem().some((o) => o.id === id)).slice(0, 1);
   if (m.passo === REVISAO && !calculo().completa) {
@@ -241,7 +243,9 @@ const CONTEUDO = {
 
   ingredientes: () => {
     const grupos = new Map();
-    for (const i of estado.cardapio.ingredientes) {
+    // D128: só os grupos marcados para o "Monte sua massa" (ex.: Recheios é das panquecas e fica de fora).
+    const doMonte = estado.cardapio.monte_grupos;
+    for (const i of estado.cardapio.ingredientes.filter((x) => !doMonte || doMonte.includes(x.grupo))) {
       if (!grupos.has(i.grupo)) grupos.set(i.grupo, []);
       grupos.get(i.grupo).push(i);
     }

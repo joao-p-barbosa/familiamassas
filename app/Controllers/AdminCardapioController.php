@@ -225,6 +225,28 @@ final class AdminCardapioController
         $this->repo->definirIngredientesDoItem($id, array_values(array_intersect($ids, $existentes)));
     }
 
+    /**
+     * PUT /api/admin/cardapio-monte   corpo: {"grupos": ["Proteínas", "Acompanhamentos", ...]}
+     * Os grupos de ingredientes que aparecem no "Monte sua massa" (D128). Lista vazia = o cliente escolhe só massa, molho e tamanho.
+     */
+    public function monte(Requisicao $req): void
+    {
+        Sessao::exigir($req, ['admin'], true);
+        $grupos = $req->json()['grupos'] ?? null;
+        if (!is_array($grupos)) {
+            throw ErroHttp::validacao(['grupos' => 'Marque os grupos do Monte sua massa.']);
+        }
+        $grupos = array_values(array_unique(array_filter(array_map(static fn (mixed $g): string => trim((string) $g), $grupos))));
+        $existentes = $this->repo->gruposDeIngredientes();
+        foreach ($grupos as $grupo) {
+            if (!in_array($grupo, $existentes, true)) {
+                throw ErroHttp::validacao(['grupos' => "O grupo \"{$grupo}\" não existe mais nos ingredientes."]);
+            }
+        }
+        $this->repo->definirGruposDoMonte($grupos);
+        Resposta::json($this->repo->completo());
+    }
+
     /** Quantos grupos um prato pode ter como origem. Hoje um (D127); a tabela item_origens já aceita mais. */
     public const MAXIMO_DE_ORIGENS = 1;
 

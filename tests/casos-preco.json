@@ -638,6 +638,11 @@
                 "precos": [],
                 "origens": []
             }
+        ],
+        "monte_grupos": [
+            "Proteínas",
+            "Acompanhamentos",
+            "Queijos"
         ]
     },
     "casos": [
@@ -1506,6 +1511,11 @@
                     "precos": [],
                     "origens": []
                 }
+            ],
+            "monte_grupos": [
+                "Proteínas",
+                "Acompanhamentos",
+                "Queijos"
             ]
         },
         "casos": [

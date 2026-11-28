@@ -127,6 +127,9 @@ export function linhasDoCarrinho() {
       const semOpcao = item && m.origens?.length && !m.escolhidos?.length && precoDoPrato(item, linha.tamanho_id) !== null;
       const faltando = !m.completa || (!item && m.inclusos.length + m.extras.length !== new Set(linha.ingrediente_ids).size);
       const esgotada = partes.find((p) => p && p.estado !== 'disponivel');
+      // D128: no "Monte sua massa", ingrediente de um grupo que não aparece mais nele (o carrinho é de antes da mudança).
+      const foraDoMonte = !item && c.monte_grupos ? [...m.inclusos, ...m.extras].find((i) => !c.monte_grupos.includes(i.grupo)) : null;
+      if (!problema && foraDoMonte) problema = `${foraDoMonte.nome} não faz parte do Monte sua massa (toque em Editar)`;
       if (!problema && semOpcao) problema = `Escolha uma opção de ${m.origens.join(' ou ').toLowerCase()} (toque em Editar)`;
       if (!problema && faltando) problema = 'Uma opção deste prato saiu do cardápio';
       if (!problema && esgotada) problema = `${esgotada.nome} esgotou`;
