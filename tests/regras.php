@@ -225,6 +225,61 @@ conferir('A tabela grava o Monte sua massa e o prato; tamanho em branco deixa de
 ], [3700, 3500, '409 esgotado']);
 Banco::transacao(fn () => $repoPrecos->definirPrecos([$id('tamanhos', 'Meio') => 2490], [$carbonara => [$id('tamanhos', 'Meio') => 2490, $id('tamanhos', 'Inteiro') => 3990]]));
 
+echo "\nORIGEM DOS INGREDIENTES PRINCIPAIS POR PRATO (D127)\n";
+$repoOrigem = new CardapioRepository();
+$doCardapio = static fn (array $c, int $itemId): array => array_values(array_filter($c['itens'], static fn (array $i): bool => $i['id'] === $itemId))[0];
+$ingDe = static fn (array $c, string $nome): array => array_values(array_filter($c['ingredientes'], static fn (array $i): bool => $i['nome'] === $nome))[0];
+$semOrigem = $preco->montar($repoOrigem->publico(), ['item_id' => $carbonara, 'tamanho_id' => $id('tamanhos', 'Meio'), 'ingrediente_ids' => $ing('Camarão')]);
+conferir('Prato sem origem configurada continua fechado como antes: escolha ignorada, preço da tabela, sem "escolhidos"', [
+    $doCardapio($repoOrigem->publico(), $carbonara)['origens'], $semOrigem['preco_centavos'], array_key_exists('escolhidos', $semOrigem['montagem']),
+], [[], 2490, false]);
+Banco::transacao(fn () => $repoOrigem->definirOrigensDoItem($carbonara, ['Proteínas']));
+$cardOrigem = $repoOrigem->publico();
+$casaCom = static fn (array $ids, string $tamanho = 'Meio', ?array $c = null): array => $preco->montar($c ?? $cardOrigem, ['item_id' => $carbonara, 'tamanho_id' => $id('tamanhos', $tamanho), 'ingrediente_ids' => $ids]);
+$extraNo = static fn (string $nome, string $tamanho): int => PrecoService::noTamanho($ingDe($cardOrigem, $nome), 'preco_extra_centavos', $id('tamanhos', $tamanho));
+conferir('A origem fica gravada no prato e vem no cardápio', $doCardapio($cardOrigem, $carbonara)['origens'], ['Proteínas']);
+$comCamarao = $casaCom($ing('Camarão'), 'Inteiro');
+conferir('Com origem Proteínas: a opção escolhida entra no prato e o extra dela no tamanho soma ao preço fixo', [
+    $nomes($comCamarao['montagem']['escolhidos']), $comCamarao['preco_centavos'], in_array('Camarão', $nomes($comCamarao['montagem']['extras']), true), $nomes($comCamarao['montagem']['inclusos']),
+], [['Camarão'], 3990 + $extraNo('Camarão', 'Inteiro'), $extraNo('Camarão', 'Inteiro') > 0, ['Bacon', 'Parmesão']]);
+conferir('Sem escolher a opção: recusado com a mensagem do grupo', [codigoDoErro(fn () => $casaCom([])), str_contains((string) (function () use ($casaCom) { try { $casaCom([]); } catch (ErroHttp $e) { return $e->getMessage(); } return ''; })(), 'proteínas')], ['422 montagem_invalida', true]);
+conferir('Duas opções (a regra é exatamente uma): recusado', codigoDoErro(fn () => $casaCom($ing('Camarão', 'Carne seca'))), '422 montagem_invalida');
+conferir('Ingrediente de outra classificação (Bacon, Acompanhamentos): o servidor recusa, mesmo que o navegador mande', codigoDoErro(fn () => $casaCom($ing('Bacon'))), '422 montagem_invalida');
+Banco::transacao(fn () => $repoOrigem->atualizar('ingredientes', $id('ingredientes', 'Carne seca'), ['estado' => 'esgotado']));
+conferir('Opção esgotada é recusada', codigoDoErro(fn () => $casaCom($ing('Carne seca'), 'Meio', $repoOrigem->publico())), '409 esgotado');
+Banco::transacao(fn () => $repoOrigem->atualizar('ingredientes', $id('ingredientes', 'Carne seca'), ['estado' => 'disponivel']));
+
+(new ConfigRepository())->salvar(['funcionamento' => 'aberta']);
+$pedidoOrigem = (new PedidoService())->criar(['tipo' => 'retirada', 'cliente' => ['nome' => 'Ivo', 'telefone' => '(11) 97777-0001'], 'pagamento' => ['forma' => 'pix'],
+    'itens' => [['tipo' => 'montado', 'item_id' => $carbonara, 'tamanho_id' => $id('tamanhos', 'Meio'), 'ingrediente_ids' => $ing('Picadinho de frango'), 'quantidade' => 1]]]);
+$antesDeMudar = (new App\Repositories\PedidoRepository())->porId($pedidoOrigem['id'])['itens'][0];
+conferir('Pedido com a opção: a montagem gravada guarda a escolha', [$nomes($antesDeMudar['montagem']['escolhidos']), $antesDeMudar['preco_unit_centavos']], [['Picadinho de frango'], 2490 + $extraNo('Picadinho de frango', 'Meio')]);
+Banco::transacao(fn () => $repoOrigem->definirOrigensDoItem($carbonara, ['Acompanhamentos']));
+conferir('Trocar a origem do prato não muda o pedido já feito', (new App\Repositories\PedidoRepository())->porId($pedidoOrigem['id'])['itens'][0], $antesDeMudar);
+conferir('Novos pedidos seguem a origem nova (Proteínas deixa de valer; Bacon passa a valer)', [
+    codigoDoErro(fn () => $casaCom($ing('Picadinho de frango'), 'Meio', $repoOrigem->publico())), $nomes($casaCom($ing('Bacon'), 'Meio', $repoOrigem->publico())['montagem']['escolhidos']),
+], ['422 montagem_invalida', ['Bacon']]);
+
+// Cadastro pelo painel (só o proprietário: as rotas do cardápio exigem admin). A gravação valida o grupo.
+$ctrlOrigem = new App\Controllers\AdminCardapioController();
+$gravarOrigem = new ReflectionMethod($ctrlOrigem, 'gravarOrigensDoItem');
+$origemDoPrato = static fn (): array => $doCardapio($repoOrigem->completo(), $carbonara)['origens'];
+$gravarOrigem->invoke($ctrlOrigem, 'itens', $carbonara, ['tipo' => 'prato_casa'], ['origens' => ['Proteínas']]);
+conferir('Painel: salvar a origem e alterar depois', $origemDoPrato(), ['Proteínas']);
+$gravarOrigem->invoke($ctrlOrigem, 'itens', $carbonara, ['tipo' => 'prato_casa'], ['nome' => 'Carbonara da casa']);
+conferir('Editar o prato sem mexer na origem mantém a que estava', $origemDoPrato(), ['Proteínas']);
+conferir('Grupo que não existe nos ingredientes é recusado', array_keys(camposDoErro(fn () => $gravarOrigem->invoke($ctrlOrigem, 'itens', $carbonara, ['tipo' => 'prato_casa'], ['origens' => ['Recheios']]))), ['origens']);
+conferir('Mais de um grupo ainda não é aceito (a tabela já aceita; o painel grava um)', array_keys(camposDoErro(fn () => $gravarOrigem->invoke($ctrlOrigem, 'itens', $carbonara, ['tipo' => 'prato_casa'], ['origens' => ['Proteínas', 'Queijos']]))), ['origens']);
+Banco::transacao(fn () => $repoOrigem->atualizar('ingredientes', $id('ingredientes', 'Muçarela'), ['grupo' => 'Recheios']));
+$gravarOrigem->invoke($ctrlOrigem, 'itens', $carbonara, ['tipo' => 'prato_casa'], ['origens' => ['Recheios']]);
+conferir('Classificação nova criada nos ingredientes já pode ser a origem, sem mudar código', [$origemDoPrato(), $nomes($casaCom($ing('Muçarela'), 'Meio', $repoOrigem->publico())['montagem']['escolhidos'])], [['Recheios'], ['Muçarela']]);
+Banco::transacao(fn () => $repoOrigem->atualizar('ingredientes', $id('ingredientes', 'Muçarela'), ['grupo' => 'Queijos']));
+$gravarOrigem->invoke($ctrlOrigem, 'itens', $carbonara, ['tipo' => 'prato_casa'], ['origens' => []]);
+conferir('"Nenhuma" volta o prato a fechado', $origemDoPrato(), []);
+$gravarOrigem->invoke($ctrlOrigem, 'itens', $carbonara, ['tipo' => 'prato_casa'], ['origens' => ['Proteínas']]);
+$gravarOrigem->invoke($ctrlOrigem, 'itens', $carbonara, ['tipo' => 'simples'], []);
+conferir('Item que deixa de ser prato da casa perde a origem', $origemDoPrato(), []);
+
 // D108: acréscimo por tamanho gravado no banco. Bacon 6 no Inteiro (no Meio, o cadastro: 3).
 $baconId = $id('ingredientes', 'Bacon');
 Banco::transacao(fn () => $repoPrecos->definirPrecos([], [], ['ingredientes' => [$baconId => [$id('tamanhos', 'Inteiro') => 600, $id('tamanhos', 'Meio') => null]]]));
@@ -1575,6 +1630,17 @@ conferir('"atendente" no meio do pedido passa para uma pessoa', [$diz('atendente
 conferir('Loja fechada: o passo a passo avisa o horário e não abre pedido', [$abre('5511966660006'), str_contains($tela(), 'Agora estamos fechados'), (new App\WhatsApp\FluxoPedido())->ativo('5511966660006')], ['fechada', true, false]);
 (new ConfigRepository())->salvar(['funcionamento' => 'aberta']);
 
+// D127: prato da casa com origem: o passo a passo pede a opção (só daquele grupo) antes do tamanho.
+(new CardapioRepository())->definirOrigensDoItem($carbonara, ['Proteínas']);
+$abre('5511966660007');
+conferir('Bot: prato com origem pergunta primeiro a opção, só com as do grupo (Proteínas, sem Bacon)', [
+    $diz($opcao('Carbonara da casa'), null, '5511966660007'), str_contains($tela(), 'Escolha proteínas'), str_contains($tela(), 'Camarão (+R$ 9,00)'), str_contains($tela(), 'Bacon'),
+], ['prato_opcao', true, true, false]);
+conferir('Bot: depois da opção, o tamanho com o preço já somado (Meio R$ 24,90 + camarão 9)', [$diz($opcao('Camarão'), null, '5511966660007'), str_contains($tela(), 'R$ 33,90')], ['prato_tamanho', true]);
+$diz($opcao('Meio'), null, '5511966660007');
+conferir('Bot: o item entra no carrinho com a opção no nome e o preço do servidor', [$diz('1', null, '5511966660007'), str_contains($tela(), '1× Carbonara da casa (Meio) com Camarão — R$ 33,90')], ['mais', true]);
+(new CardapioRepository())->definirOrigensDoItem($carbonara, []);
+
 $pdoFx->exec('DELETE FROM whatsapp_sessoes');
 
 // Dúvida no meio do pedido: a IA responde e o passo se repete.
@@ -2118,7 +2184,7 @@ foreach ([['A1', 'Mesa 5', 'local', '5', 'pix', 'concluido', 'balcao'], ['A2', '
 }
 
 $aplicadas = App\Core\Banco::migrar($antigo, $arquivoAntigo);
-conferir('Banco da versão 1 recebe as migrações 002 a 014', $aplicadas, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
+conferir('Banco da versão 1 recebe as migrações 002 a 015', $aplicadas, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
 conferir('A versão do banco passa a ser a atual', (int) $antigo->query('PRAGMA user_version')->fetchColumn(), App\Core\Banco::VERSAO_DO_ESQUEMA);
 conferir('Uma cópia do banco antigo foi guardada antes de mexer', count(glob($pastaMigracao . '/backups/antigo-antes-da-v2-*.sqlite') ?: []), 1);
 conferir('Rodar de novo não faz nada', App\Core\Banco::migrar($antigo, $arquivoAntigo), []);

@@ -58,10 +58,20 @@ export function calcularMontagem(cardapio, escolha) {
   const item = escolha.item_id ? achar(cardapio.itens, escolha.item_id) : null;
   if (item) {
     const preco = tamanho ? precoDoPrato(item, tamanho.id) : null;
+    // D127: prato com origem pede UMA opção daquele grupo (ex.: o recheio); o valor extra dela no tamanho soma ao preço.
+    const origens = item.origens ?? [];
+    const ids = escolha.ingrediente_ids ?? [];
+    const opcao = origens.length && ids.length === 1 ? achar(cardapio.ingredientes, ids[0]) : null;
+    const escolhidos = opcao && origens.includes(opcao.grupo)
+      ? [{ ...opcao, preco_extra_centavos: tamanho ? noTamanho(opcao, 'preco_extra_centavos', tamanho.id) : opcao.preco_extra_centavos, quantidade: 1 }]
+      : [];
+    const extras = escolhidos.filter((i) => i.preco_extra_centavos > 0);
+    const valorExtras = extras.reduce((soma, i) => soma + i.preco_extra_centavos, 0);
     return {
       tamanho, massa: achar(cardapio.massas, item.massa_id), molho: achar(cardapio.molhos, item.molho_id), molhos: [achar(cardapio.molhos, item.molho_id)].filter(Boolean),
-      inclusos: item.ingrediente_ids.map((id) => achar(cardapio.ingredientes, id)).filter(Boolean), extras: [], valorExtras: 0,
-      preco: preco ?? 0, completa: preco !== null,
+      inclusos: [...item.ingrediente_ids.map((id) => achar(cardapio.ingredientes, id)).filter(Boolean), ...escolhidos.filter((i) => i.preco_extra_centavos === 0)],
+      extras, valorExtras, escolhidos, origens,
+      preco: (preco ?? 0) + valorExtras, completa: preco !== null && (origens.length === 0 || escolhidos.length === 1),
     };
   }
   // Sem tamanho ainda (o montador pede o tamanho por último), vale o valor do cadastro; com tamanho, o daquele tamanho (D108).

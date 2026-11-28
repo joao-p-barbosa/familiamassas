@@ -384,7 +384,8 @@
                         "tamanho_id": 2,
                         "preco_centavos": 3990
                     }
-                ]
+                ],
+                "origens": []
             },
             {
                 "id": 6,
@@ -400,7 +401,8 @@
                 "ordem": 0,
                 "preparo_min": null,
                 "ingrediente_ids": [],
-                "precos": []
+                "precos": [],
+                "origens": []
             },
             {
                 "id": 2,
@@ -427,7 +429,8 @@
                         "tamanho_id": 2,
                         "preco_centavos": 4290
                     }
-                ]
+                ],
+                "origens": []
             },
             {
                 "id": 7,
@@ -443,7 +446,8 @@
                 "ordem": 1,
                 "preparo_min": null,
                 "ingrediente_ids": [],
-                "precos": []
+                "precos": [],
+                "origens": []
             },
             {
                 "id": 3,
@@ -471,7 +475,8 @@
                         "tamanho_id": 2,
                         "preco_centavos": 4390
                     }
-                ]
+                ],
+                "origens": []
             },
             {
                 "id": 8,
@@ -487,7 +492,8 @@
                 "ordem": 2,
                 "preparo_min": null,
                 "ingrediente_ids": [],
-                "precos": []
+                "precos": [],
+                "origens": []
             },
             {
                 "id": 4,
@@ -514,7 +520,8 @@
                         "tamanho_id": 2,
                         "preco_centavos": 4890
                     }
-                ]
+                ],
+                "origens": []
             },
             {
                 "id": 9,
@@ -530,7 +537,8 @@
                 "ordem": 3,
                 "preparo_min": null,
                 "ingrediente_ids": [],
-                "precos": []
+                "precos": [],
+                "origens": []
             },
             {
                 "id": 5,
@@ -559,7 +567,8 @@
                         "tamanho_id": 2,
                         "preco_centavos": 3990
                     }
-                ]
+                ],
+                "origens": []
             },
             {
                 "id": 10,
@@ -575,7 +584,8 @@
                 "ordem": 4,
                 "preparo_min": null,
                 "ingrediente_ids": [],
-                "precos": []
+                "precos": [],
+                "origens": []
             },
             {
                 "id": 11,
@@ -591,7 +601,8 @@
                 "ordem": 5,
                 "preparo_min": null,
                 "ingrediente_ids": [],
-                "precos": []
+                "precos": [],
+                "origens": []
             },
             {
                 "id": 12,
@@ -607,7 +618,8 @@
                 "ordem": 6,
                 "preparo_min": null,
                 "ingrediente_ids": [],
-                "precos": []
+                "precos": [],
+                "origens": []
             },
             {
                 "id": 13,
@@ -623,7 +635,8 @@
                 "ordem": 7,
                 "preparo_min": null,
                 "ingrediente_ids": [],
-                "precos": []
+                "precos": [],
+                "origens": []
             }
         ]
     },
@@ -1239,7 +1252,8 @@
                             "tamanho_id": 2,
                             "preco_centavos": 3990
                         }
-                    ]
+                    ],
+                    "origens": []
                 },
                 {
                     "id": 6,
@@ -1255,7 +1269,8 @@
                     "ordem": 0,
                     "preparo_min": null,
                     "ingrediente_ids": [],
-                    "precos": []
+                    "precos": [],
+                    "origens": []
                 },
                 {
                     "id": 2,
@@ -1282,7 +1297,8 @@
                             "tamanho_id": 2,
                             "preco_centavos": 4290
                         }
-                    ]
+                    ],
+                    "origens": []
                 },
                 {
                     "id": 7,
@@ -1298,7 +1314,8 @@
                     "ordem": 1,
                     "preparo_min": null,
                     "ingrediente_ids": [],
-                    "precos": []
+                    "precos": [],
+                    "origens": []
                 },
                 {
                     "id": 3,
@@ -1326,7 +1343,8 @@
                             "tamanho_id": 2,
                             "preco_centavos": 4390
                         }
-                    ]
+                    ],
+                    "origens": []
                 },
                 {
                     "id": 8,
@@ -1342,7 +1360,8 @@
                     "ordem": 2,
                     "preparo_min": null,
                     "ingrediente_ids": [],
-                    "precos": []
+                    "precos": [],
+                    "origens": []
                 },
                 {
                     "id": 4,
@@ -1369,7 +1388,8 @@
                             "tamanho_id": 2,
                             "preco_centavos": 4890
                         }
-                    ]
+                    ],
+                    "origens": []
                 },
                 {
                     "id": 9,
@@ -1385,7 +1405,8 @@
                     "ordem": 3,
                     "preparo_min": null,
                     "ingrediente_ids": [],
-                    "precos": []
+                    "precos": [],
+                    "origens": []
                 },
                 {
                     "id": 5,
@@ -1414,7 +1435,8 @@
                             "tamanho_id": 2,
                             "preco_centavos": 3990
                         }
-                    ]
+                    ],
+                    "origens": []
                 },
                 {
                     "id": 10,
@@ -1430,7 +1452,8 @@
                     "ordem": 4,
                     "preparo_min": null,
                     "ingrediente_ids": [],
-                    "precos": []
+                    "precos": [],
+                    "origens": []
                 },
                 {
                     "id": 11,
@@ -1446,7 +1469,8 @@
                     "ordem": 5,
                     "preparo_min": null,
                     "ingrediente_ids": [],
-                    "precos": []
+                    "precos": [],
+                    "origens": []
                 },
                 {
                     "id": 12,
@@ -1462,7 +1486,8 @@
                     "ordem": 6,
                     "preparo_min": null,
                     "ingrediente_ids": [],
-                    "precos": []
+                    "precos": [],
+                    "origens": []
                 },
                 {
                     "id": 13,
@@ -1478,7 +1503,8 @@
                     "ordem": 7,
                     "preparo_min": null,
                     "ingrediente_ids": [],
-                    "precos": []
+                    "precos": [],
+                    "origens": []
                 }
             ]
         },

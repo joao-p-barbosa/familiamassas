@@ -19,6 +19,13 @@ const PASSO = {
 };
 const PASSOS_MONTE = ['massa', 'molho', 'ingredientes', 'tamanho', 'final', 'revisao'].map((id) => PASSO[id]);
 const PASSOS_CASA = ['tamanho', 'final', 'revisao'].map((id) => PASSO[id]);
+// D127: prato da casa com origem configurada (ex.: Panqueca → Recheios): primeiro o cliente escolhe UMA opção daquele grupo.
+const passosDaCasa = (casa) => (casa.origens?.length
+  ? [{ id: 'opcao', rotulo: casa.origens.join(' / '), titulo: '' }, ...PASSOS_CASA]
+  : PASSOS_CASA);
+/** As opções da origem do prato: ingredientes visíveis do grupo configurado, na ordem do cardápio. */
+const opcoesDaOrigem = () => estado.cardapio.ingredientes.filter((i) => m.itemCasa?.origens?.includes(i.grupo));
+const textoDaOrigem = () => (m.itemCasa?.origens ?? []).join(' ou ').toLowerCase();
 let PASSOS = PASSOS_MONTE;   // trocado a cada abertura: prato da casa tem menos passos
 let REVISAO = PASSOS.length - 1;
 const indice = (id) => PASSOS.findIndex((p) => p.id === id);
@@ -46,7 +53,7 @@ const tamanhoVende = (t) => disponivel(t) && (!m.itemCasa || precoDoPrato(m.item
 export function abrirMontador({ itemCasa = null, linha = null } = {}) {
   const c = estado.cardapio;
   const casa = linha ? (linha.item_id ? c.itens.find((i) => i.id === linha.item_id) ?? null : null) : itemCasa;
-  PASSOS = casa ? PASSOS_CASA : PASSOS_MONTE;
+  PASSOS = casa ? passosDaCasa(casa) : PASSOS_MONTE;
   REVISAO = PASSOS.length - 1;
   if (linha) {
     m = { passo: REVISAO, alcancado: REVISAO, itemCasa: casa, uid: linha.uid,
@@ -79,6 +86,8 @@ function limparIndisponiveis() {
   if (!ok(c.massas, m.escolha.massa_id)) m.escolha.massa_id = null;
   m.escolha.molho_ids = m.escolha.molho_ids.filter((id) => ok(c.molhos, id));
   m.escolha.ingrediente_ids = m.escolha.ingrediente_ids.filter((id) => ok(c.ingredientes, id));
+  // Prato da casa: só vale a opção da origem (uma); prato fechado não leva ingrediente escolhido.
+  if (m.itemCasa) m.escolha.ingrediente_ids = m.escolha.ingrediente_ids.filter((id) => opcoesDaOrigem().some((o) => o.id === id)).slice(0, 1);
   if (m.passo === REVISAO && !calculo().completa) {
     m.passo = PASSOS.findIndex((p) => !passoResolvido(p.id));
   }
@@ -88,6 +97,7 @@ function passoResolvido(id) {
   if (id === 'tamanho') return m.escolha.tamanho_id !== null;
   if (id === 'massa') return m.escolha.massa_id !== null;
   if (id === 'molho') return m.escolha.molho_ids.length > 0;
+  if (id === 'opcao') return m.escolha.ingrediente_ids.length === 1;
   return true;
 }
 
@@ -125,7 +135,8 @@ function desenharCasca() {
 function desenharPasso(direcao) {
   const passo = PASSOS[m.passo];
   m.alcancado = Math.max(m.alcancado, m.passo);
-  $('#montador-titulo').textContent = passo.id === 'tamanho' && m.itemCasa ? `${m.itemCasa.nome}: qual o tamanho?` : passo.titulo;
+  $('#montador-titulo').textContent = passo.id === 'opcao' ? `${m.itemCasa.nome}: escolha ${textoDaOrigem()}`
+    : passo.id === 'tamanho' && m.itemCasa ? `${m.itemCasa.nome}: qual o tamanho?` : passo.titulo;
 
   const corpo = $('#montador-corpo');
   corpo.innerHTML = `<div class="montador__conteudo" style="--dir: ${direcao}">${CONTEUDO[passo.id]()}</div>`;
@@ -182,6 +193,25 @@ const CONTEUDO = {
         figura: `<span class="opcao__figura porcao" aria-hidden="true">${iconePorcao(t.nome, 32)}</span>`,
       })).join('')}
     </fieldset>`,
+
+  // D127: as opções do grupo de origem do prato, uma só (ex.: o recheio da panqueca). Esgotada aparece desabilitada.
+  opcao: () => {
+    const opcoes = opcoesDaOrigem();
+    if (!opcoes.some(disponivel)) {
+      return `<p class="montador__aviso" role="status">${icone('info', 18)}<span>Nenhuma opção de ${esc(textoDaOrigem())} disponível agora para ${esc(m.itemCasa.nome)}. Escolha outro prato ou fale com a loja.</span></p>`;
+    }
+    return `
+    <fieldset class="grupo-opcoes">
+      <legend class="so-leitor">Escolha ${esc(textoDaOrigem())}</legend>
+      ${opcoes.map((i) => `
+        <label class="opcao">
+          <input class="opcao__entrada" type="radio" name="opcao" value="${i.id}" ${m.escolha.ingrediente_ids[0] === i.id ? 'checked' : ''} ${disponivel(i) ? '' : 'disabled'}>
+          ${marca}
+          <span class="opcao__corpo"><span class="opcao__titulo">${esc(i.nome)}</span></span>
+          <span class="opcao__lado">${disponivel(i) ? lado(i, 'preco_extra_centavos') : esgotado}</span>
+        </label>`).join('')}
+    </fieldset>`;
+  },
 
   massa: () => `
     <fieldset class="grupo-opcoes grupo-opcoes--duas">
@@ -295,15 +325,24 @@ const CONTEUDO = {
   },
 };
 
-/** Revisão do prato da casa: a receita é fixa, então só o tamanho e a observação mudam. */
+/** Revisão do prato da casa: a receita é fixa; mudam a opção da origem (D127), o tamanho e a observação. */
 function revisaoCasa(r) {
-  const nomes = [r.massa?.nome, r.molho && `molho ${r.molho.nome}`, ...r.inclusos.map((i) => i.nome)].filter(Boolean).map(esc).join(', ');
+  const escolhidos = new Set((r.escolhidos ?? []).map((i) => i.id));
+  const receita = r.inclusos.filter((i) => !escolhidos.has(i.id));
+  const nomes = [r.massa?.nome, r.molho && `molho ${r.molho.nome}`, ...receita.map((i) => i.nome)].filter(Boolean).map(esc).join(', ');
+  const opcao = r.escolhidos?.[0];
   return `
     <dl class="revisao">
       <div class="revisao__linha"><dt>Prato</dt><dd>${esc(m.itemCasa.nome)}${nomes ? `<br><span class="opcao__descricao">${nomes}</span>` : ''}</dd></div>
+      ${opcao ? `
+      <div class="revisao__linha">
+        <dt>${esc(m.itemCasa.origens.join(' / '))}</dt>
+        <dd>${esc(opcao.nome)}${opcao.preco_extra_centavos ? `<span class="revisao__valor numero">${acrescimo(opcao.preco_extra_centavos)}</span>` : ''}</dd>
+        <button type="button" class="revisao__alterar" data-ir="${indice('opcao')}">Alterar<span class="so-leitor"> ${esc(textoDaOrigem())}</span></button>
+      </div>` : ''}
       <div class="revisao__linha">
         <dt>Tamanho</dt>
-        <dd>${esc(r.tamanho.nome)}${r.tamanho.descricao ? ` (${esc(r.tamanho.descricao)})` : ''}<span class="revisao__valor numero">${reais(r.preco)}</span></dd>
+        <dd>${esc(r.tamanho.nome)}${r.tamanho.descricao ? ` (${esc(r.tamanho.descricao)})` : ''}<span class="revisao__valor numero">${reais(r.preco - r.valorExtras)}</span></dd>
         <button type="button" class="revisao__alterar" data-ir="${indice('tamanho')}">Alterar<span class="so-leitor"> tamanho</span></button>
       </div>
       <div class="revisao__linha">
@@ -335,6 +374,7 @@ function valorDoPasso(id) {
   const nome = (lista, chave) => lista.find((o) => o.id === m.escolha[chave])?.nome ?? '';
   switch (id) {
     case 'tamanho': return nome(c.tamanhos, 'tamanho_id');
+    case 'opcao': return c.ingredientes.find((o) => o.id === m.escolha.ingrediente_ids[0])?.nome ?? '';
     case 'massa': return nome(c.massas, 'massa_id');
     case 'molho': return c.molhos.filter((o) => m.escolha.molho_ids.includes(o.id)).map((o) => o.nome).join(', ');
     case 'ingredientes': return m.escolha.ingrediente_ids.length ? plural(m.escolha.ingrediente_ids.length, 'ingrediente', 'ingredientes') : 'Nenhum';
@@ -478,6 +518,8 @@ delegar(dialogo, 'change', 'input, textarea', (e, campo) => {
       }
     }
     m.escolha[chave] = campo.checked ? [...m.escolha[chave], id] : m.escolha[chave].filter((x) => x !== id);
+  } else if (campo.name === 'opcao') {
+    m.escolha.ingrediente_ids = [Number(campo.value)];   // D127: uma opção da origem do prato
   } else if (campo.name === 'observacoes') {
     m.escolha.observacoes = campo.value.trim();
   } else if (campo.type === 'radio') {

@@ -40,6 +40,17 @@ const fixo = calcularMontagem(cardapio, { item_id: nhoque.id, tamanho_id: inteir
 conferir('Preço do Inteiro vem da tabela; ingrediente mandado pelo cliente é ignorado', [fixo.preco, fixo.extras.length, fixo.completa], [4890, 0, true]);
 conferir('Tamanho sem preço na tabela não fecha o prato', calcularMontagem(cardapio, { item_id: nhoque.id, tamanho_id: 999 }).completa, false);
 
+console.log('\nORIGEM DOS INGREDIENTES DO PRATO (D127)');
+const comOrigem = { ...cardapio, itens: cardapio.itens.map((i) => (i.id === nhoque.id ? { ...i, origens: ['Proteínas'] } : i)) };
+const camarao = cardapio.ingredientes.find((i) => i.nome === 'Camarão');
+const bacon2 = cardapio.ingredientes.find((i) => i.nome === 'Bacon');
+const comCamarao = calcularMontagem(comOrigem, { item_id: nhoque.id, tamanho_id: inteiro, ingrediente_ids: [camarao.id] });
+conferir('Com origem: a opção escolhida soma o extra ao preço da tabela e fecha o prato', [comCamarao.preco, comCamarao.escolhidos.map((i) => i.nome), comCamarao.completa], [4890 + camarao.preco_extra_centavos, ['Camarão'], true]);
+conferir('Com origem: sem opção, ou com opção de outro grupo, o prato não fecha', [
+  calcularMontagem(comOrigem, { item_id: nhoque.id, tamanho_id: inteiro, ingrediente_ids: [] }).completa,
+  calcularMontagem(comOrigem, { item_id: nhoque.id, tamanho_id: inteiro, ingrediente_ids: [bacon2.id] }).completa,
+], [false, false]);
+
 console.log('\nLIMITE POR GRUPO (D115)');
 conferir('Acompanhamentos até 8, tempero sem limite, dica igual à do servidor', [limiteDoGrupo('Acompanhamentos'), limiteDoGrupo('Tempero'), dicaDoGrupo('Acompanhamentos'), dicaDoGrupo('Tempero'), dicaDoGrupo('Tempero (quanto quiser)'), dicaDoGrupo('Queijos')],
   [8, null, '(escolha até 8)', '(à vontade, sem limite)', '', '']);

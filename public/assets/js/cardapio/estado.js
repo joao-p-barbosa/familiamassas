@@ -3,7 +3,7 @@
 // então preço alterado ou item esgotado aparece na hora, sem carrinho "velho".
 import { api } from '../shared/api.js';
 import { dadosDaPagina, guardado } from '../shared/dom.js';
-import { calcularMontagem } from '../shared/preco.js';
+import { calcularMontagem, precoDoPrato } from '../shared/preco.js';
 import { taxaDeEntrega } from '../shared/taxa.js';
 import { resumoMontagem } from '../shared/pedido.js';
 
@@ -122,9 +122,12 @@ export function linhasDoCarrinho() {
     if (linha.tipo === 'montado') {
       const m = calcularMontagem(c, linha);
       // Prato da casa tem receita fixa (D87): só o tamanho conta; a cozinha marca o prato inteiro como esgotado.
-      const partes = item ? [m.tamanho] : [m.tamanho, m.massa, ...m.molhos, ...m.inclusos, ...m.extras];
+      // D127: a opção escolhida na origem do prato (ex.: o recheio) também precisa estar disponível.
+      const partes = item ? [m.tamanho, ...(m.escolhidos ?? [])] : [m.tamanho, m.massa, ...m.molhos, ...m.inclusos, ...m.extras];
+      const semOpcao = item && m.origens?.length && !m.escolhidos?.length && precoDoPrato(item, linha.tamanho_id) !== null;
       const faltando = !m.completa || (!item && m.inclusos.length + m.extras.length !== new Set(linha.ingrediente_ids).size);
       const esgotada = partes.find((p) => p && p.estado !== 'disponivel');
+      if (!problema && semOpcao) problema = `Escolha uma opção de ${m.origens.join(' ou ').toLowerCase()} (toque em Editar)`;
       if (!problema && faltando) problema = 'Uma opção deste prato saiu do cardápio';
       if (!problema && esgotada) problema = `${esgotada.nome} esgotou`;
       return {

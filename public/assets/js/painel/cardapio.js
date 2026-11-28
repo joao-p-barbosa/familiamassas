@@ -47,7 +47,7 @@ function metaDe(r) {
   switch (aba) {
     case 'itens':
       return r.tipo === 'prato_casa'
-        ? `Prato da casa · ${r.precos.length ? r.precos.map((p) => `${nomeDe('tamanhos', p.tamanho_id)} ${reais(p.preco_centavos)}`).join(' · ') : 'sem preço: preencha em “Preços dos pratos”'}`
+        ? `Prato da casa · ${r.origens?.length ? `escolha de ${r.origens.join(' / ')} · ` : ''}${r.precos.length ? r.precos.map((p) => `${nomeDe('tamanhos', p.tamanho_id)} ${reais(p.preco_centavos)}`).join(' · ') : 'sem preço: preencha em “Preços dos pratos”'}`
         : reais(r.preco_centavos);
     case 'categorias':
       return plural(dados.itens.filter((i) => i.categoria_id === r.id).length, 'item', 'itens');
@@ -278,6 +278,10 @@ function camposDoRecurso(recurso, r) {
     case 'itens': {
       const tipo = r?.tipo ?? 'simples';
       const marcados = new Set(r?.ingrediente_ids ?? []);
+      // D127: de qual grupo de ingredientes o cliente escolhe a opção principal (ex.: Recheios). Nenhum = prato fechado.
+      const grupos = [...new Set(dados.ingredientes.map((i) => i.grupo).filter(Boolean))];
+      const origem = r?.origens?.[0] ?? '';
+      const origemSumiu = origem !== '' && !grupos.includes(origem);
       return `
         ${campoSelecao('categoria_id', 'Categoria', dados.categorias.map((c) => [c.id, c.nome]), r?.categoria_id)}
         ${nome}
@@ -285,7 +289,17 @@ function camposDoRecurso(recurso, r) {
         ${campoSelecao('tipo', 'Tipo', [['simples', 'Item pronto, com preço fixo (bebida, sobremesa)'], ['prato_casa', 'Prato da casa (receita fixa, preço por tamanho)']], tipo)}
         <div data-so="simples" ${tipo === 'simples' ? '' : 'hidden'}>${campoPreco('preco_centavos', 'Preço (R$)', r?.preco_centavos)}</div>
         <div class="formulario" data-so="prato_casa" ${tipo === 'prato_casa' ? '' : 'hidden'}>
-          <p class="cadastro__nota">O cliente só escolhe o tamanho; a receita não muda. O preço de cada tamanho fica na aba “Preços dos pratos”.</p>
+          <p class="cadastro__nota">A receita não muda. O cliente escolhe o tamanho e, se houver origem dos ingredientes principais, uma opção dela. O preço de cada tamanho fica na aba “Preços dos pratos”.</p>
+          <label class="campo">
+            <span class="campo__rotulo">Origem dos ingredientes principais</span>
+            <select class="entrada" name="origem" aria-describedby="ajuda-origem erro-origens">
+              <option value="" ${origem === '' ? 'selected' : ''}>Nenhuma: prato fechado (o cliente escolhe só o tamanho)</option>
+              ${grupos.map((g) => `<option value="${esc(g)}" ${g === origem ? 'selected' : ''}>${esc(g)}</option>`).join('')}
+              ${origemSumiu ? `<option value="${esc(origem)}" selected>${esc(origem)} (grupo sem ingredientes)</option>` : ''}
+            </select>
+            <span class="campo__ajuda" id="ajuda-origem">Define de qual classificação serão carregadas as opções de ingredientes principais deste prato. O cliente escolhe uma; o valor extra do ingrediente no tamanho é somado ao preço.</span>
+            <span class="campo__erro" id="erro-origens" hidden></span>
+          </label>
           <div class="formulario__par">
             ${campoSelecao('massa_id', 'Massa', dados.massas.map((x) => [x.id, x.nome]), r?.massa_id)}
             ${campoSelecao('molho_id', 'Molho', dados.molhos.map((x) => [x.id, x.nome]), r?.molho_id)}
@@ -378,6 +392,7 @@ function lerFormulario(form) {
         v.massa_id = Number(form.massa_id.value);
         v.molho_id = Number(form.molho_id.value);
         v.preparo_min = form.preparo_min.value.trim();
+        v.origens = form.origem.value ? [form.origem.value] : [];   // D127: um grupo por enquanto
       }
       v.ingrediente_ids = [...form.querySelectorAll('[name="ingrediente"]:checked')].map((c) => Number(c.value));
       break;

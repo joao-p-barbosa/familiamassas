@@ -35,7 +35,9 @@ function linhaDoPedido(item) {
   const base = { tipo: item.tipo, item_id: item.item_id ?? null, quantidade: item.quantidade, observacoes: item.observacoes ?? '' };
   const m = item.montagem;
   if (item.tipo !== 'montado' || !m) return base;
-  if (item.item_id) return { ...base, tamanho_id: m.tamanho?.id ?? null, massa_id: null, molho_ids: [], ingrediente_ids: [] };   // prato da casa
+  if (item.item_id) {   // prato da casa: só o tamanho e, com origem (D127), a opção escolhida
+    return { ...base, tamanho_id: m.tamanho?.id ?? null, massa_id: null, molho_ids: [], ingrediente_ids: (m.escolhidos ?? []).map((i) => i.id) };
+  }
   return {
     ...base,
     tamanho_id: m.tamanho?.id ?? null,
