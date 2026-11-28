@@ -172,6 +172,22 @@ function desenhar() {
   }
   const linhas = linhasDaAba();
   const grupos = [...new Set(linhas.map((l) => l.grupo))];
+  // D128: o "Monte sua massa" não é um item cadastrado; a linha fixa dele abre a escolha dos grupos que aparecem para o cliente.
+  const monte = aba === 'itens' && ehAdmin ? `
+    <h2 class="cadastro__grupo">Monte sua massa</h2>
+    <ul class="lista-cadastro">
+      <li class="linha-cadastro">
+        <div class="linha-cadastro__texto">
+          <div>
+            <p class="linha-cadastro__nome">Monte sua massa</p>
+            <p class="linha-cadastro__meta">${dados.monte_grupos?.length ? `Grupos de ingredientes: ${esc(dados.monte_grupos.join(' · '))}` : 'Sem ingredientes: o cliente escolhe massa, molho e tamanho'}</p>
+          </div>
+        </div>
+        <div class="linha-cadastro__acoes">
+          <button type="button" class="botao botao--fantasma botao--icone" data-editar-monte aria-label="Editar os grupos do Monte sua massa">${icone('editar', 18)}</button>
+        </div>
+      </li>
+    </ul>` : '';
   const lista = linhas.length === 0
     ? `<div class="vazio"><span class="vazio__icone">${icone('livro', 40)}</span><p class="vazio__titulo">Nenhum cadastro aqui ainda</p>${
         ehAdmin ? `<p>${aba === 'itens' && dados.categorias.length === 0 ? 'Crie primeiro uma categoria, depois os itens dela.' : `Comece pelo botão “${info.novo}”.`}</p>` : ''}</div>`
@@ -185,9 +201,35 @@ function desenhar() {
       ${topo}
       <div role="tabpanel">
         <p class="cadastro__nota">${aba === 'categorias' ? 'Categoria desligada some do cardápio com todos os itens dela.' : 'Desligue o que acabou: no cardápio do cliente aparece como esgotado na hora.'}</p>
-        ${lista}
+        ${monte}${lista}
       </div>
     </div>`;
+}
+
+/** D128: quais grupos de ingredientes aparecem no "Monte sua massa". */
+function abrirMonte() {
+  const grupos = [...new Set(dados.ingredientes.map((i) => i.grupo).filter(Boolean))];
+  const marcados = new Set(dados.monte_grupos ?? grupos);
+  editando = null;
+  lateral.innerHTML = `
+    <header class="folha__topo">
+      <h2 class="folha__titulo" id="folha-lateral-titulo">Monte sua massa</h2>
+      <button type="button" class="botao botao--fantasma botao--icone" data-fechar aria-label="Fechar sem salvar">${icone('fechar')}</button>
+    </header>
+    <form class="folha__corpo formulario" id="form-monte" novalidate>
+      <fieldset class="campo" style="border: 0; padding: 0; margin: 0;">
+        <legend class="campo__rotulo">Grupos de ingredientes que aparecem no prato</legend>
+        <span class="campo__ajuda">Só os grupos marcados aparecem para o cliente montar a massa. Deixe de fora os que são de outros pratos (ex.: Recheios das panquecas). Um grupo novo só aparece aqui depois de marcado.</span>
+        <div class="formulario__marcar">
+          ${grupos.map((g) => `<label><input type="checkbox" name="grupo_monte" value="${esc(g)}" ${marcados.has(g) ? 'checked' : ''}><span>${esc(g)}</span></label>`).join('')}
+        </div>
+        <span class="campo__erro" id="erro-grupos" hidden></span>
+      </fieldset>
+    </form>
+    <footer class="folha__rodape">
+      <button type="submit" form="form-monte" class="botao botao--g botao--bloco">Salvar alterações</button>
+    </footer>`;
+  abrirFolha(lateral);
 }
 
 async function carregar() {
@@ -425,6 +467,24 @@ delegar(conteudo, 'click', '[data-novo]', () => {
     return;
   }
   abrirFormulario(aba);
+});
+delegar(conteudo, 'click', '[data-editar-monte]', () => abrirMonte());
+lateral.addEventListener('submit', async (e) => {
+  if (e.target.id !== 'form-monte') return;
+  e.preventDefault();
+  const botao = lateral.querySelector('button[type="submit"]');
+  botao.setAttribute('aria-busy', 'true');
+  try {
+    const grupos = [...e.target.querySelectorAll('[name="grupo_monte"]:checked')].map((c) => c.value);
+    dados = await api('/api/admin/cardapio-monte', { metodo: 'PUT', corpo: { grupos } });
+    await fecharFolha(lateral);
+    avisar('Grupos do Monte sua massa salvos');
+    desenhar();
+  } catch (erro) {
+    botao.removeAttribute('aria-busy');
+    if (erro.codigo === 'validacao') mostrarErrosDoFormulario(erro.campos);
+    else mostrarErro(erro);
+  }
 });
 delegar(conteudo, 'click', '[data-editar]', (e, botao) => {
   const id = Number(botao.closest('[data-id]').dataset.id);

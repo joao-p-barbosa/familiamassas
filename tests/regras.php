@@ -280,6 +280,24 @@ $gravarOrigem->invoke($ctrlOrigem, 'itens', $carbonara, ['tipo' => 'prato_casa']
 $gravarOrigem->invoke($ctrlOrigem, 'itens', $carbonara, ['tipo' => 'simples'], []);
 conferir('Item que deixa de ser prato da casa perde a origem', $origemDoPrato(), []);
 
+echo "\nGRUPOS DO MONTE SUA MASSA (D128)\n";
+$monte = static fn (array $ids, ?array $c = null): array => $preco->montar($c ?? $repoOrigem->publico(), ['tamanho_id' => $id('tamanhos', 'Meio'), 'massa_id' => $id('massas', 'Penne'), 'molho_id' => $id('molhos', 'Sugo'), 'ingrediente_ids' => $ids]);
+conferir('Nunca configurado: o Monte sua massa mostra todos os grupos, como antes', $repoOrigem->publico()['monte_grupos'], $repoOrigem->gruposDeIngredientes());
+Banco::transacao(fn () => $repoOrigem->atualizar('ingredientes', $id('ingredientes', 'Muçarela'), ['grupo' => 'Recheios']));
+Banco::transacao(fn () => $repoOrigem->definirGruposDoMonte(['Proteínas', 'Acompanhamentos', 'Queijos']));
+$cardMonte = $repoOrigem->publico();
+conferir('Configurado sem Recheios: o cardápio manda só os grupos marcados, na ordem do cardápio', $cardMonte['monte_grupos'], ['Proteínas', 'Acompanhamentos', 'Queijos']);
+conferir('Ingrediente de um grupo fora do Monte (Recheios) é recusado pelo servidor', codigoDoErro(fn () => $monte($ing('Muçarela'), $cardMonte)), '422 montagem_invalida');
+conferir('Os grupos marcados continuam valendo no Monte', $nomes($monte($ing('Bacon', 'Carne seca'), $cardMonte)['montagem']['inclusos'] + $monte($ing('Bacon', 'Carne seca'), $cardMonte)['montagem']['extras']) !== [], true);
+Banco::transacao(fn () => $repoOrigem->definirOrigensDoItem($carbonara, ['Recheios']));
+conferir('O grupo fora do Monte continua valendo como origem do prato da casa', $nomes($casaCom($ing('Muçarela'), 'Meio', $repoOrigem->publico())['montagem']['escolhidos']), ['Muçarela']);
+Banco::transacao(fn () => $repoOrigem->definirOrigensDoItem($carbonara, []));
+Banco::transacao(fn () => $repoOrigem->atualizar('ingredientes', $id('ingredientes', 'Muçarela'), ['grupo' => 'Queijos']));
+Banco::transacao(fn () => $repoOrigem->definirGruposDoMonte([]));
+conferir('Nenhum grupo marcado: o Monte fica só com massa, molho e tamanho', [$repoOrigem->publico()['monte_grupos'], codigoDoErro(fn () => $monte($ing('Bacon'))), $monte([])['preco_centavos'] > 0], [[], '422 montagem_invalida', true]);
+Banco::conexao()->exec("DELETE FROM configuracoes WHERE chave = 'monte_grupos'");   // volta ao padrão (todos) para as seções seguintes
+App\Repositories\ConfigRepository::esquecer();
+
 // D108: acréscimo por tamanho gravado no banco. Bacon 6 no Inteiro (no Meio, o cadastro: 3).
 $baconId = $id('ingredientes', 'Bacon');
 Banco::transacao(fn () => $repoPrecos->definirPrecos([], [], ['ingredientes' => [$baconId => [$id('tamanhos', 'Inteiro') => 600, $id('tamanhos', 'Meio') => null]]]));

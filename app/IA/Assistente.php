@@ -436,10 +436,12 @@ final class Assistente
         }
         $grupos = [];
         foreach ($d['ingredientes'] as $i) {
-            $grupos[$i['grupo']][] = $cod('I', $i) . $i['nome'] . $porTamanho($i, 'preco_extra_centavos') . $marca($i);
+            if (in_array($i['grupo'], $d['monte_grupos'] ?? [$i['grupo']], true)) {   // D128: só os grupos do "Monte sua massa"
+                $grupos[$i['grupo']][] = $cod('I', $i) . $i['nome'] . $porTamanho($i, 'preco_extra_centavos') . $marca($i);
+            }
         }
         foreach ($grupos as $grupo => $nomes) {
-            $l[] = "Ingredientes ({$grupo}): " . implode('; ', $nomes) . '.';
+            $l[] = "Ingredientes do \"Monte sua massa\" ({$grupo}): " . implode('; ', $nomes) . '.';
         }
         if ($grupos !== []) {
             $l[] = 'No "Monte sua massa", o ingrediente sem valor entre parênteses vem sem custo; o que tem valor é somado ao preço base.';
