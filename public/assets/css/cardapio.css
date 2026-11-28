@@ -1576,3 +1576,14 @@ details.bloco[open] > summary svg {
   background: var(--cor-acento);
   color: var(--cor-acento-texto);
 }
+
+/* D127: prato da casa cuja origem não tem nenhuma opção disponível agora. */
+.montador__aviso {
+  display: flex;
+  gap: var(--e-3);
+  align-items: flex-start;
+  padding: var(--e-4);
+  border-radius: var(--raio-2, 12px);
+  background: var(--cor-alerta-suave);
+  color: var(--cor-texto);
+}

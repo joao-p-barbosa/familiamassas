@@ -38,6 +38,7 @@ final class AdminCardapioController
         $id = Banco::transacao(function () use ($recurso, $valores, $dados): int {
             $id = $this->repo->criar($recurso, $valores);
             $this->gravarIngredientesDoItem($recurso, $id, $valores, $dados);
+            $this->gravarOrigensDoItem($recurso, $id, $valores, $dados);
             return $id;
         });
         Resposta::json($this->repo->buscar($recurso, $id), 201);
@@ -54,6 +55,7 @@ final class AdminCardapioController
         Banco::transacao(function () use ($recurso, $id, $valores, $dados): void {
             $this->repo->atualizar($recurso, $id, $valores);
             $this->gravarIngredientesDoItem($recurso, $id, $valores, $dados);
+            $this->gravarOrigensDoItem($recurso, $id, $valores, $dados);
             if (array_key_exists('preparo_min', $valores)) {
                 TempoDePreparo::recalcularFila(Banco::conexao());   // tempo de preparo mudou: a fila refaz as previsões (D100)
             }
@@ -221,6 +223,35 @@ final class AdminCardapioController
         $ids = ($valores['tipo'] ?? '') === 'prato_casa' ? array_map('intval', (array) $dados['ingrediente_ids']) : [];
         $existentes = array_column($this->repo->completo()['ingredientes'], 'id');
         $this->repo->definirIngredientesDoItem($id, array_values(array_intersect($ids, $existentes)));
+    }
+
+    /** Quantos grupos um prato pode ter como origem. Hoje um (D127); a tabela item_origens já aceita mais. */
+    public const MAXIMO_DE_ORIGENS = 1;
+
+    /**
+     * Origem dos ingredientes principais do prato da casa (D127): o grupo de onde o cliente escolhe a opção principal.
+     * Só o prato da casa tem origem; item simples (ou prato que virou simples) fica sem. O grupo precisa existir nos ingredientes.
+     */
+    private function gravarOrigensDoItem(string $recurso, int $id, array $valores, array $dados): void
+    {
+        if ($recurso !== 'itens') {
+            return;
+        }
+        $casa = ($valores['tipo'] ?? '') === 'prato_casa';
+        if ($casa && !array_key_exists('origens', $dados)) {
+            return;   // edição que não mexeu na origem
+        }
+        $grupos = $casa ? array_values(array_unique(array_filter(array_map(static fn (mixed $g): string => trim((string) $g), (array) $dados['origens'])))) : [];
+        if (count($grupos) > self::MAXIMO_DE_ORIGENS) {
+            throw ErroHttp::validacao(['origens' => 'Escolha um grupo só.']);
+        }
+        $existentes = $this->repo->gruposDeIngredientes();
+        foreach ($grupos as $grupo) {
+            if (!in_array($grupo, $existentes, true)) {
+                throw ErroHttp::validacao(['origens' => "O grupo \"{$grupo}\" não existe mais nos ingredientes. Escolha outro."]);
+            }
+        }
+        $this->repo->definirOrigensDoItem($id, $grupos);
     }
 
     /**

@@ -39,6 +39,10 @@ final class CardapioRepository
         foreach ($pdo->query('SELECT item_id, ingrediente_id FROM item_ingredientes ORDER BY ingrediente_id') as $linha) {
             $porItem[(int) $linha['item_id']][] = (int) $linha['ingrediente_id'];
         }
+        $origens = [];
+        foreach ($pdo->query('SELECT item_id, grupo FROM item_origens ORDER BY grupo') as $linha) {
+            $origens[(int) $linha['item_id']][] = (string) $linha['grupo'];
+        }
         $precos = [];
         foreach ($pdo->query('SELECT item_id, tamanho_id, preco_centavos FROM item_precos ORDER BY tamanho_id') as $linha) {
             $precos[(int) $linha['item_id']][] = ['tamanho_id' => (int) $linha['tamanho_id'], 'preco_centavos' => (int) $linha['preco_centavos']];
@@ -46,6 +50,7 @@ final class CardapioRepository
         foreach ($dados['itens'] as &$item) {
             $item['ingrediente_ids'] = $porItem[$item['id']] ?? [];
             $item['precos'] = $precos[$item['id']] ?? [];   // prato da casa: preço fixo por tamanho (D87)
+            $item['origens'] = $origens[$item['id']] ?? [];   // D127: grupo de onde o cliente escolhe a opção principal; [] = prato fechado
         }
         unset($item);
         // D108: acréscimo por tamanho de massas, molhos e ingredientes. Só os tamanhos preenchidos; o resto usa o valor do cadastro.
@@ -135,6 +140,23 @@ final class CardapioRepository
         foreach (array_unique($ingredienteIds) as $ingredienteId) {
             $insere->execute([$itemId, $ingredienteId]);
         }
+    }
+
+    /** Origem dos ingredientes principais do prato (D127). @param list<string> $grupos [] = prato fechado */
+    public function definirOrigensDoItem(int $itemId, array $grupos): void
+    {
+        $pdo = Banco::conexao();
+        $pdo->prepare('DELETE FROM item_origens WHERE item_id = ?')->execute([$itemId]);
+        $insere = $pdo->prepare('INSERT INTO item_origens (item_id, grupo) VALUES (?, ?)');
+        foreach (array_unique($grupos) as $grupo) {
+            $insere->execute([$itemId, $grupo]);
+        }
+    }
+
+    /** Os grupos de ingredientes que existem (inclusive os de ingredientes ocultos), na ordem do cardápio. @return list<string> */
+    public function gruposDeIngredientes(): array
+    {
+        return array_values(array_unique(array_map('strval', Banco::conexao()->query('SELECT grupo FROM ingredientes ORDER BY ordem, id')->fetchAll(\PDO::FETCH_COLUMN))));
     }
 
     /**

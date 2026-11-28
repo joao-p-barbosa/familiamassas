@@ -96,6 +96,12 @@ CREATE TABLE item_ingredientes (     -- ingredientes sugeridos de um prato da ca
   PRIMARY KEY (item_id, ingrediente_id)
 );
 
+CREATE TABLE item_origens (         -- grupo de ingredientes de onde o cliente escolhe a opção principal do prato da casa (D127)
+  item_id        INTEGER NOT NULL REFERENCES itens (id) ON DELETE CASCADE,
+  grupo          TEXT NOT NULL,                             -- o mesmo texto de ingredientes.grupo; sem linha = prato fechado
+  PRIMARY KEY (item_id, grupo)
+);
+
 CREATE TABLE item_precos (           -- preço fixo de um prato da casa em cada tamanho (Meio, Inteiro...)
   item_id        INTEGER NOT NULL REFERENCES itens (id) ON DELETE CASCADE,
   tamanho_id     INTEGER NOT NULL REFERENCES tamanhos (id) ON DELETE CASCADE,

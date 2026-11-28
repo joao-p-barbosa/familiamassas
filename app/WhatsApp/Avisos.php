@@ -201,6 +201,8 @@ final class Avisos
                 if ($ingredientes !== []) {
                     $l[] = '   com ' . PrecoService::juntar($ingredientes);
                 }
+            } elseif (is_array($m) && ($m['escolhidos'] ?? []) !== []) {   // prato da casa com origem (D127): a opção escolhida
+                $l[] = '   com ' . PrecoService::juntar(array_map(static fn (array $e): string => (string) $e['nome'], $m['escolhidos']));
             }
             if (trim((string) ($i['observacoes'] ?? '')) !== '') {
                 $l[] = '   Obs.: ' . trim((string) $i['observacoes']);

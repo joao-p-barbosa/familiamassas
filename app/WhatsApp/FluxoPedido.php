@@ -35,7 +35,7 @@ final class FluxoPedido
     public const VALIDADE_SEGUNDOS = 1800;   // 30 min parado: o pedido em andamento some e o bot volta ao silêncio
     private const ROTULO_PAGAMENTO = ['pix' => 'Pix', 'cartao' => 'Cartão', 'dinheiro' => 'Dinheiro'];
     private const DESCRICAO_DO_PASSO = [
-        'menu' => 'escolhendo um item do cardápio', 'prato_tamanho' => 'escolhendo o tamanho do prato', 'monte_tamanho' => 'escolhendo o tamanho da massa',
+        'menu' => 'escolhendo um item do cardápio', 'prato_opcao' => 'escolhendo a opção principal do prato (ex.: o recheio)', 'prato_tamanho' => 'escolhendo o tamanho do prato', 'monte_tamanho' => 'escolhendo o tamanho da massa',
         'monte_massa' => 'escolhendo a massa', 'monte_molho' => 'escolhendo o molho', 'monte_grupo' => 'escolhendo os ingredientes',
         'simples' => 'escolhendo bebida ou sobremesa', 'quantidade' => 'dizendo a quantidade', 'mais' => 'decidindo se pede mais itens',
         'tipo' => 'escolhendo entrega ou retirada', 'nome' => 'dizendo o nome', 'local' => 'mandando a localização', 'endereco' => 'digitando o endereço', 'local_confirma' => 'mandando a localização (o endereço não foi achado no mapa) ou respondendo 0', 'endereco_numero' => 'dizendo o número da casa e o complemento',
@@ -128,6 +128,17 @@ final class FluxoPedido
                 $s['atual'] = $tipo === 'prato' ? ['item_id' => $id] : [];
                 $s['categoria'] = $tipo === 'simples' ? $id : null;   // bebidas, sobremesas...: uma opção do menu por categoria
                 $s['etapa'] = ['prato' => 'prato_tamanho', 'monte' => 'monte_massa', 'simples' => 'simples', 'fechar' => 'tipo'][$tipo];
+                if ($tipo === 'prato' && ($this->itemDoCardapio($id)['origens'] ?? []) !== []) {
+                    $s['etapa'] = 'prato_opcao';   // D127: antes do tamanho, uma opção do grupo de origem (ex.: o recheio)
+                }
+                return true;
+
+            case 'prato_opcao':
+                if ($escolhida === null) {
+                    return false;
+                }
+                $s['atual']['ingrediente_ids'] = [$escolhida];
+                $s['etapa'] = 'prato_tamanho';
                 return true;
 
             case 'prato_tamanho':
@@ -451,7 +462,7 @@ final class FluxoPedido
         $endereco = 'O endereço de entrega, separado por vírgulas: rua, número, bairro, complemento. Rua, número e bairro são obrigatórios; '
             . 'o complemento (apartamento, bloco, ponto de referência) é opcional. Ex.: Rua das Flores, 120, Vila Nova, portão azul';
         return match ($s['etapa']) {
-            'menu', 'prato_tamanho', 'monte_tamanho', 'monte_massa', 'simples', 'mais', 'tipo', 'pagamento'
+            'menu', 'prato_opcao', 'prato_tamanho', 'monte_tamanho', 'monte_massa', 'simples', 'mais', 'tipo', 'pagamento'
                 => $opcoes !== '' ? "Só o número da opção escolhida (ex.: 2). As opções:\n{$opcoes}" : null,
             'monte_molho' => "Os números dos molhos escolhidos, separados por vírgula (ex.: 1 ou 1, 3). Pelo menos um. As opções:\n{$opcoes}",
             'monte_grupo' => "Os números dos ingredientes escolhidos, separados por vírgula (ex.: 1, 3), ou 0 para nenhum deste grupo. As opções:\n{$opcoes}",
@@ -494,7 +505,7 @@ final class FluxoPedido
                 $linhas[] = '';
                 $linhas[] = '*Pratos da casa*';
                 foreach ($this->itens($catalogo, 'prato_casa') as $i) {
-                    if ($i['estado'] !== 'disponivel') {
+                    if ($i['estado'] !== 'disponivel' || ($i['origens'] !== [] && $this->opcoesDaOrigem($catalogo, $i) === [])) {
                         $linhas[] = "~{$i['nome']}~ (esgotado hoje)";
                         continue;
                     }
@@ -515,13 +526,23 @@ final class FluxoPedido
                 $linhas[] = 'A qualquer momento: *cancelar* ou *atendente*.';
                 break;
 
+            case 'prato_opcao':
+                $prato = $this->itemDoCardapio($s['atual']['item_id']);
+                $linhas[] = "*{$prato['nome']}*. Escolha " . mb_strtolower(PrecoService::juntar($prato['origens'])) . ':';
+                foreach ($this->opcoesDaOrigem($catalogo, $prato) as $i) {
+                    $lista($i['id'], $i['nome'] . self::acrescimoTexto($i, 'preco_extra_centavos', $catalogo['tamanhos']));
+                }
+                break;
+
             case 'prato_tamanho':
                 $prato = $this->itemDoCardapio($s['atual']['item_id']);
                 $linhas[] = "*{$prato['nome']}*. Qual tamanho?";
                 $precos = array_column($prato['precos'], 'preco_centavos', 'tamanho_id');
                 foreach ($this->disponiveis($catalogo['tamanhos']) as $t) {
                     if (isset($precos[$t['id']])) {   // tamanho sem preço cadastrado não é vendido para este prato
-                        $lista($t['id'], "{$t['nome']}" . ($t['descricao'] !== '' ? " ({$t['descricao']})" : '') . ' — ' . self::reais($precos[$t['id']]));
+                        // Com a opção da origem (D127), o preço já soma o extra dela neste tamanho.
+                        $preco = $prato['origens'] !== [] ? $this->precoMontado($catalogo, ['tamanho_id' => $t['id']] + $s['atual']) : $precos[$t['id']];
+                        $lista($t['id'], "{$t['nome']}" . ($t['descricao'] !== '' ? " ({$t['descricao']})" : '') . ' — ' . self::reais($preco));
                     }
                 }
                 break;
@@ -786,6 +807,12 @@ final class FluxoPedido
         throw new ErroHttp(409, 'item_removido', 'Esse item saiu do cardápio.');
     }
 
+    /** As opções disponíveis do grupo de origem de um prato da casa (D127), na ordem do cardápio. */
+    private function opcoesDaOrigem(array $catalogo, array $prato): array
+    {
+        return $this->disponiveis(array_filter($catalogo['ingredientes'], static fn (array $i): bool => in_array($i['grupo'], $prato['origens'] ?? [], true)));
+    }
+
     private function precoMontado(array $catalogo, array $escolha): int
     {
         return $this->preco->montar($catalogo, $escolha)['preco_centavos'];
@@ -808,6 +835,7 @@ final class FluxoPedido
         $ingredientes = array_map([PrecoService::class, 'nomeComPorcoes'], array_merge($m['inclusos'], $m['extras']));
         $nome = isset($atual['item_id'])
             ? $this->itemDoCardapio($atual['item_id'])['nome'] . " ({$m['tamanho']['nome']})"
+                . (($m['escolhidos'] ?? []) !== [] ? ' com ' . PrecoService::juntar(array_column($m['escolhidos'], 'nome')) : '')
             : "Monte a sua massa ({$m['tamanho']['nome']}): {$m['massa']['nome']}, " . (count($m['molhos'] ?? []) > 1 ? 'molhos ' : 'molho ') . "{$m['molho']['nome']}" . ($ingredientes !== [] ? ', ' . implode(', ', $ingredientes) : '');
         return ['payload' => ['tipo' => 'montado', 'item_id' => $atual['item_id'] ?? null, 'tamanho_id' => $atual['tamanho_id'], 'massa_id' => $atual['massa_id'] ?? null,
             'molho_ids' => PrecoService::idsDosMolhos($atual), 'ingrediente_ids' => $atual['ingrediente_ids'] ?? [], 'quantidade' => $quantidade, 'observacoes' => ''],

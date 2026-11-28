@@ -464,6 +464,14 @@ final class Assistente
                     ]);
                     $precos = implode(', ', array_map(static fn (array $p): string => ($comCodigos ? "[T{$p['tamanho_id']}] " : '') . ($tamanhos[$p['tamanho_id']] ?? '') . ' ' . self::reais($p['preco_centavos']), $i['precos']));
                     $l[] = '- ' . $cod('P', $i) . "{$i['nome']} (prato da casa, receita fixa" . ($comp !== [] ? ': ' . implode(', ', $comp) : '') . ')' . ($precos !== '' ? ": {$precos}" : '') . ($i['descricao'] !== '' ? " — {$i['descricao']}" : '') . $marca($i);
+                    // D127: prato com origem: o cliente escolhe UMA opção deste grupo (ex.: o recheio); vai em ingrediente_ids.
+                    if (($i['origens'] ?? []) !== []) {
+                        $opcoes = array_filter($d['ingredientes'], static fn (array $o): bool => in_array($o['grupo'], $i['origens'], true));
+                        $l[] = '  escolha obrigatória de UMA opção de ' . implode(' ou ', $i['origens']) . ': ' . implode(', ', array_map(
+                            static fn (array $o): string => $cod('I', $o) . $o['nome'] . ($o['preco_extra_centavos'] > 0 ? ' (+' . self::reais((int) $o['preco_extra_centavos']) . ')' : '') . $marca($o),
+                            $opcoes,
+                        ));
+                    }
                 } else {
                     $l[] = '- ' . $cod('P', $i) . "{$i['nome']}: " . self::reais($i['preco_centavos']) . ($i['descricao'] !== '' ? " — {$i['descricao']}" : '') . $marca($i);
                 }

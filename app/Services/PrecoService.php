@@ -30,7 +30,7 @@ final class PrecoService
     {
         $tamanho = $this->disponivel($cardapio['tamanhos'], $escolha['tamanho_id'] ?? null, 'tamanho');
         if (isset($escolha['item_id'])) {
-            return $this->pratoDaCasa($cardapio, (int) $escolha['item_id'], $tamanho);
+            return $this->pratoDaCasa($cardapio, (int) $escolha['item_id'], $tamanho, $escolha);
         }
         $massa = $this->disponivel($cardapio['massas'], $escolha['massa_id'] ?? null, 'massa');
         $molhos = [];
@@ -91,8 +91,13 @@ final class PrecoService
         ];
     }
 
-    /** Prato da casa: preço fixo do tamanho; a montagem vai pronta para a cozinha ler (massa, molho e ingredientes do prato). */
-    private function pratoDaCasa(array $cardapio, int $itemId, array $tamanho): array
+    /**
+     * Prato da casa: preço fixo do tamanho; a montagem vai pronta para a cozinha ler (massa, molho e ingredientes do prato).
+     * D127: prato com origem configurada (item_origens) pede UMA opção daquele grupo (ex.: o recheio da panqueca). Ela entra
+     * em "escolhidos" e também em inclusos/extras (a comanda e o painel já leem esses dois); o valor extra dela no tamanho é
+     * somado ao preço do prato. Prato sem origem continua fechado: a escolha que vier é ignorada, como antes.
+     */
+    private function pratoDaCasa(array $cardapio, int $itemId, array $tamanho, array $escolha = []): array
     {
         $item = null;
         foreach ($cardapio['itens'] as $i) {
@@ -110,16 +115,52 @@ final class PrecoService
         $porId = static fn (string $lista, mixed $id): ?array => array_column($cardapio[$lista], null, 'id')[(int) $id] ?? null;
         $nome = static fn (?array $o): array => ['id' => $o['id'] ?? null, 'nome' => $o['nome'] ?? '—', 'acrescimo_centavos' => 0];
         $ingredientes = array_values(array_filter(array_map(static fn (int $id): ?array => $porId('ingredientes', $id), $item['ingrediente_ids'])));
-        return [
-            'preco_centavos' => $preco,
-            'montagem' => [
-                'tamanho' => self::tamanho($tamanho, $preco),
-                'massa'   => $nome($porId('massas', $item['massa_id'])),
-                'molho'   => $nome($porId('molhos', $item['molho_id'])),
-                'inclusos' => array_map(static fn (array $i): array => ['id' => $i['id'], 'nome' => $i['nome'], 'preco_extra_centavos' => 0], $ingredientes),
-                'extras'   => [],
-            ],
+        $inclusos = array_map(static fn (array $i): array => ['id' => $i['id'], 'nome' => $i['nome'], 'preco_extra_centavos' => 0], $ingredientes);
+        $extras = [];
+        $escolhidos = [];
+        $tamanhoDoPrato = self::tamanho($tamanho, $preco);
+        if (($item['origens'] ?? []) !== []) {
+            $opcao = $this->opcaoDaOrigem($cardapio, $item, $escolha, (int) $tamanho['id']);
+            $escolhidos[] = self::resumo($opcao);
+            if ($opcao['preco_extra_centavos'] > 0) {
+                $extras[] = self::resumo($opcao);
+                $preco += $opcao['preco_extra_centavos'];
+            } else {
+                $inclusos[] = self::resumo($opcao);
+            }
+        }
+        $montagem = [
+            'tamanho' => $tamanhoDoPrato,
+            'massa'   => $nome($porId('massas', $item['massa_id'])),
+            'molho'   => $nome($porId('molhos', $item['molho_id'])),
+            'inclusos' => $inclusos,
+            'extras'   => $extras,
         ];
+        if ($escolhidos !== []) {
+            $montagem['escolhidos'] = $escolhidos;   // a opção que o cliente escolheu (o resto é a receita fixa)
+        }
+        return ['preco_centavos' => $preco, 'montagem' => $montagem];
+    }
+
+    /**
+     * A opção que o cliente escolheu no grupo de origem do prato (D127): exatamente uma, disponível e daquele grupo.
+     * O servidor recusa o que não pertence à origem, mesmo que o navegador (ou o bot) mande.
+     */
+    private function opcaoDaOrigem(array $cardapio, array $item, array $escolha, int $tamanhoId): array
+    {
+        $origens = $item['origens'];
+        $ids = $escolha['ingrediente_ids'] ?? [];
+        $nomeDaOrigem = mb_strtolower(self::juntar($origens));
+        if (!is_array($ids) || count($ids) !== 1) {
+            throw new ErroHttp(422, 'montagem_invalida', "Escolha uma opção de {$nomeDaOrigem} para {$item['nome']}.");
+        }
+        $opcao = $this->disponivel($cardapio['ingredientes'], $ids[array_key_first($ids)], 'ingrediente');
+        if (!in_array((string) $opcao['grupo'], $origens, true)) {
+            throw new ErroHttp(422, 'montagem_invalida', "{$opcao['nome']} não é uma opção de {$nomeDaOrigem} para {$item['nome']}.");
+        }
+        $opcao['preco_extra_centavos'] = self::noTamanho($opcao, 'preco_extra_centavos', $tamanhoId);
+        $opcao['quantidade'] = 1;
+        return $opcao;
     }
 
     /** Os molhos escolhidos (D110): a lista molho_ids ou, no formato antigo, o molho_id. Sem repetir. @return list<int> */
