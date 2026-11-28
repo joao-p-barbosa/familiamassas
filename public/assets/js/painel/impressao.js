@@ -78,6 +78,7 @@ export function comandaHtml(pedido, { largura = ajustes.comanda_largura_mm, comP
     <div class="comanda ${largura === 58 ? 'comanda--58' : ''} ${['gg', 'xg'].includes(ajustes.comanda_fonte) ? `comanda--${ajustes.comanda_fonte}` : ''}">
       <p class="comanda__loja">${esc(ajustes.nome_loja)}</p>
       <p class="comanda__numero">#${pedido.id}</p>
+      ${pedido.editado_em ? `<p class="comanda__tipo">Pedido alterado · ${hora(pedido.editado_em)}</p>` : ''}
       ${doIfood}
       <p class="comanda__tipo">${esc(tipo)}</p>
       <p class="comanda__meta"><span>${dataHora(pedido.criado_em)}</span><span>${esc(ORIGENS[pedido.origem] ?? pedido.origem)}</span></p>

@@ -44,4 +44,18 @@ function segundosDe(ts) {
   return Number.isFinite(n) ? n : 0;
 }
 
-module.exports = { telefoneDe, textoDe, localDe, segundosDe, audioDe, AUDIO_MAX_SEGUNDOS, AUDIO_MAX_BYTES };
+/**
+ * Os jeitos de escrever um celular brasileiro no WhatsApp: como veio e com ou sem o 9 depois do DDD (D126). O número
+ * digitado no cardápio tem o 9, mas muita conta antiga do WhatsApp foi registrada sem ele; o conector pergunta ao WhatsApp
+ * qual existe. Fixo (8 dígitos começando de 2 a 5) e número de fora do Brasil vão como vieram.
+ */
+function variantesDoTelefone(telefone) {
+  const d = String(telefone ?? '').replace(/\D/g, '');
+  const m = d.match(/^55(\d{2})(9?)(\d{8})$/);
+  if (!m) return [d];
+  const [, ddd, nove, resto] = m;
+  if (nove) return [d, `55${ddd}${resto}`];
+  return /^[6-9]/.test(resto) ? [d, `55${ddd}9${resto}`] : [d];
+}
+
+module.exports = { telefoneDe, textoDe, localDe, segundosDe, audioDe, variantesDoTelefone, AUDIO_MAX_SEGUNDOS, AUDIO_MAX_BYTES };

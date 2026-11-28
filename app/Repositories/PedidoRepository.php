@@ -59,18 +59,55 @@ final class PedidoRepository
         $colunas = array_keys($pedido);
         $id = Banco::inserir($pdo, sprintf('INSERT INTO pedidos (%s) VALUES (%s)', implode(', ', $colunas), implode(', ', array_fill(0, count($colunas), '?'))), array_values($pedido));
 
-        $insere = $pdo->prepare('INSERT INTO itens_pedido (pedido_id, item_id, tipo, nome, quantidade, preco_unit_centavos, montagem, observacoes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
-        foreach ($itens as $item) {
-            $insere->execute([
-                $id, $item['item_id'], $item['tipo'], $item['nome'], $item['quantidade'], $item['preco_unit_centavos'],
-                $item['montagem'] === null ? null : json_encode($item['montagem'], JSON_UNESCAPED_UNICODE), $item['observacoes'],
-            ]);
-        }
+        self::inserirItens($pdo, $id, $itens);
         $pdo->prepare('INSERT INTO pedido_status_historico (pedido_id, status, motivo, usuario_id, criado_em) VALUES (?, ?, NULL, ?, ?)')
             ->execute([$id, 'novo', $usuarioId, $agora]);
         TempoDePreparo::recalcularFila($pdo, null, $id);   // a previsão dele, atrás de quem já estava na fila (D100)
 
         return ['id' => $id, 'codigo' => $pedido['codigo']];
+    }
+
+    private static function inserirItens(\PDO $pdo, int $pedidoId, array $itens): void
+    {
+        $insere = $pdo->prepare('INSERT INTO itens_pedido (pedido_id, item_id, tipo, nome, quantidade, preco_unit_centavos, montagem, observacoes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+        foreach ($itens as $item) {
+            $insere->execute([
+                $pedidoId, $item['item_id'], $item['tipo'], $item['nome'], $item['quantidade'], $item['preco_unit_centavos'],
+                $item['montagem'] === null ? null : json_encode($item['montagem'], JSON_UNESCAPED_UNICODE), $item['observacoes'],
+            ]);
+        }
+    }
+
+    /**
+     * Pedido editado no painel (D125): troca os itens e grava os valores novos, numa transação.
+     * Só vale enquanto o pedido está no status que a tela viu ($status): concluído, cancelado ou movido no meio do caminho
+     * devolve false e nada muda. Se o pedido ainda está na cozinha, a comanda volta para a fila de impressão (sai de novo).
+     * @param array{subtotal_centavos:int, total_centavos:int, pagamento:string, troco_para_centavos:?int} $valores
+     */
+    public function editar(int $id, string $status, array $valores, array $itens): bool
+    {
+        return Banco::transacao(static function (\PDO $pdo) use ($id, $status, $valores, $itens): bool {
+            $agora = Relogio::agora();
+            $reimprime = in_array($status, TempoDePreparo::CONTADOS, true);
+            $sql = $pdo->prepare('UPDATE pedidos SET subtotal_centavos = ?, total_centavos = ?, pagamento = ?, troco_para_centavos = ?, editado_em = ?, atualizado_em = ?'
+                . ($reimprime ? ', impresso_em = NULL, impresso_por = NULL' : '') . " WHERE id = ? AND status = ? AND status NOT IN ('concluido', 'cancelado')");
+            $sql->execute([$valores['subtotal_centavos'], $valores['total_centavos'], $valores['pagamento'], $valores['troco_para_centavos'], $agora, $agora, $id, $status]);
+            if ($sql->rowCount() === 0) {
+                return false;
+            }
+            $pdo->prepare('DELETE FROM itens_pedido WHERE pedido_id = ?')->execute([$id]);
+            self::inserirItens($pdo, $id, $itens);
+            TempoDePreparo::recalcularFila($pdo);   // outros pratos: a previsão dele e a de quem está atrás mudam
+            return true;
+        });
+    }
+
+    /** Alguma unidade deste pedido já foi cancelada na tela Vendas (D101)? Então os itens não são mais trocados. */
+    public function temItemCancelado(int $id): bool
+    {
+        $sql = Banco::conexao()->prepare('SELECT COUNT(*) FROM itens_pedido WHERE pedido_id = ? AND quantidade_cancelada > 0');
+        $sql->execute([$id]);
+        return (int) $sql->fetchColumn() > 0;
     }
 
     public function porCodigo(string $codigo): ?array
@@ -227,6 +264,7 @@ final class PedidoRepository
         foreach ($sql as $item) {
             $itens[(int) $item['pedido_id']][] = [
                 'id' => (int) $item['id'],
+                'item_id' => $item['item_id'] === null ? null : (int) $item['item_id'],   // D125: a edição remonta o carrinho com ele
                 'tipo' => $item['tipo'],
                 'nome' => $item['nome'],
                 'quantidade' => (int) $item['quantidade'],
@@ -274,7 +312,7 @@ final class PedidoRepository
             foreach (['entrega_lat', 'entrega_lng'] as $coluna) {
                 $p[$coluna] = $p[$coluna] === null ? null : (float) $p[$coluna];
             }
-            foreach (['impresso_em', 'status_atualizado_em', 'atualizado_em', 'criado_em'] as $coluna) {
+            foreach (['impresso_em', 'status_atualizado_em', 'atualizado_em', 'criado_em', 'editado_em'] as $coluna) {
                 $p[$coluna] = Relogio::iso($p[$coluna]);
             }
             $p['itens'] = $itens[$id] ?? [];

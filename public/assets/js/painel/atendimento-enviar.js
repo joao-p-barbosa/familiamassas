@@ -2,20 +2,23 @@
 //   * atendimento novo: abre a conta (nome e modalidade vêm do assistente) e registra o primeiro pedido;
 //   * conta aberta: soma mais um pedido à mesma conta.
 // Aqui NÃO há forma de pagamento: ela só é registrada quando a conta é fechada.
+// Edição de um pedido em andamento (D125): a mesma tela de produtos termina aqui, em "Salvar alterações". Na entrega e na
+// retirada dá para trocar também a forma de pagamento; o cliente com telefone recebe o resumo novo pelo WhatsApp.
 import { $, esc, delegar } from '../shared/dom.js';
 import { icone } from '../shared/icones.js';
-import { reais, plural } from '../shared/formato.js';
+import { reais, plural, centavosDeTexto, textoDeCentavos } from '../shared/formato.js';
 import { api } from '../shared/api.js';
 import { abrirFolha, fecharFolha } from '../shared/folha.js';
 import { avisar } from '../shared/avisos.js';
 import { estado, totaisDoCarrinho, esvaziarCarrinho, recarregarCardapio } from '../cardapio/estado.js';
 import { rotuloDaModalidade } from '../shared/atendimento.js';
+import { PAGAMENTOS, PAGAMENTOS_DO_CLIENTE, rotuloDoTipo } from '../shared/pedido.js';
 import { mostrarErro } from './casca.js';
 import { navegar } from './roteador.js';
 import { CHAVE_RASCUNHO } from './salao-novo.js';
 
 const dialogo = $('#folha-enviar');
-let contexto = null;   // { tipo: 'novo', rascunho } | { tipo: 'existente', atendimento }
+let contexto = null;   // { tipo: 'novo', rascunho } | { tipo: 'existente', atendimento } | { tipo: 'edicao', pedido }
 let enviando = false;
 
 /** A tela de produtos diz para quem são os produtos (muda a cada vez que ela abre). */
@@ -23,8 +26,117 @@ export const definirContexto = (novo) => (contexto = novo);
 
 const dono = () => (contexto.tipo === 'novo' ? contexto.rascunho : contexto.atendimento);
 
+const linhasHtml = (linhas) => `
+  <ul class="conta-linhas" aria-label="Produtos deste pedido">
+    ${linhas.map((l) => `
+      <li class="conta-linha">
+        <span class="conta-linha__nome"><span class="numero">${l.quantidade}×</span> ${esc(l.nome)}${l.resumo ? `<small>${esc(l.resumo)}</small>` : ''}</span>
+        <strong class="conta-linha__total numero">${reais(l.total)}</strong>
+      </li>`).join('')}
+  </ul>`;
+
+/** Os valores do pedido editado: os itens com o preço de agora + a taxa de entrega que já foi cobrada. */
+function totaisDaEdicao() {
+  const t = totaisDoCarrinho('salao');
+  const taxa = contexto.pedido.taxa_entrega_centavos ?? 0;
+  return { ...t, taxa, total: t.subtotal + taxa };
+}
+
+function abrirEdicao() {
+  const p = contexto.pedido;
+  const t = totaisDaEdicao();
+  const comPagamento = p.atendimento_id == null;   // o salão paga no fechamento da conta
+  const trocoAtual = p.pagamento === 'dinheiro' && p.troco_para_centavos ? textoDeCentavos(p.troco_para_centavos) : '';
+  dialogo.innerHTML = `
+    <header class="folha__topo">
+      <h2 class="folha__titulo" id="enviar-titulo">Salvar alterações do pedido #${p.id}</h2>
+      <button type="button" class="botao botao--fantasma botao--icone" data-fechar aria-label="Fechar">${icone('fechar')}</button>
+    </header>
+    <form class="folha__corpo enviar" id="form-edicao" novalidate>
+      <p class="enviar__quem"><strong>${esc(p.cliente_nome)}</strong> · ${esc(rotuloDoTipo(p))}<br>
+        <span>${p.cliente_telefone && p.origem !== 'balcao' ? 'O cliente recebe o resumo novo pelo WhatsApp.' : 'Os itens do pedido são trocados por estes.'}</span></p>
+      ${linhasHtml(t.linhas)}
+      <dl class="totais">
+        ${t.taxa ? `<div><dt>Taxa de entrega</dt><dd class="numero">${reais(t.taxa)}</dd></div>` : ''}
+        <div><dt>Antes</dt><dd class="numero">${reais(p.total_centavos)}</dd></div>
+        <div class="totais__total"><dt>Novo total</dt><dd class="numero">${reais(t.total)}</dd></div>
+      </dl>
+      ${comPagamento ? `
+      <fieldset class="grupo-opcoes grupo-opcoes--tres">
+        <legend class="campo__rotulo">Pagamento</legend>
+        ${PAGAMENTOS_DO_CLIENTE.map((forma) => `
+          <label class="opcao opcao--figura">
+            <input class="opcao__entrada" type="radio" name="pagamento" value="${forma}" ${p.pagamento === forma ? 'checked' : ''}>
+            <span class="opcao__marca">${icone('check', 14)}</span>
+            <span class="opcao__figura">${icone(forma, 22)}</span>
+            <span class="opcao__corpo"><span class="opcao__titulo">${PAGAMENTOS[forma]}</span></span>
+          </label>`).join('')}
+      </fieldset>
+      <label class="campo" id="campo-troco-edicao" ${p.pagamento === 'dinheiro' ? '' : 'hidden'}>
+        <span class="campo__rotulo">Troco para quanto? (vazio = sem troco)</span>
+        <input class="entrada" name="troco" value="${esc(trocoAtual)}" inputmode="decimal" placeholder="Ex.: 100,00" autocomplete="off">
+      </label>` : '<p class="campo__ajuda">O pagamento é registrado só quando a conta for fechada.</p>'}
+      <p class="campo__erro" id="erro-enviar" role="alert" hidden></p>
+    </form>
+    <footer class="folha__rodape">
+      <button type="submit" form="form-edicao" class="botao botao--g botao--bloco botao--com-valor" id="confirmar-envio"><span>Salvar alterações</span><span class="botao__valor">${reais(t.total)}</span></button>
+    </footer>`;
+  enviando = false;
+  abrirFolha(dialogo);
+}
+
+function mostrarErroDoEnvio(mensagem) {
+  const aviso = $('#erro-enviar');
+  aviso.hidden = false;
+  aviso.textContent = mensagem;
+}
+
+async function salvarEdicao() {
+  if (enviando || contexto?.tipo !== 'edicao') return;
+  const p = contexto.pedido;
+  const t = totaisDaEdicao();
+  const form = $('#form-edicao');
+  const corpo = { itens: estado.carrinho.map(({ uid, ...linha }) => linha), total_esperado_centavos: t.total };
+  if (p.atendimento_id == null) {
+    const forma = form.pagamento.value;
+    const troco = forma === 'dinheiro' && form.troco.value.trim() ? centavosDeTexto(form.troco.value) : null;
+    if (forma === 'dinheiro' && form.troco.value.trim() && (troco === null || troco < t.total)) {
+      mostrarErroDoEnvio(`O troco precisa ser um valor maior que o novo total (${reais(t.total)}).`);
+      return;
+    }
+    corpo.pagamento = { forma, troco_para_centavos: troco };
+  }
+  enviando = true;
+  const botao = $('#confirmar-envio');
+  botao.setAttribute('aria-busy', 'true');
+  try {
+    await api(`/api/admin/pedidos/${p.id}`, { metodo: 'PUT', corpo });
+    esvaziarCarrinho();
+    contexto = null;
+    await fecharFolha(dialogo);
+    avisar(`Pedido #${p.id} atualizado`);
+    navegar('/painel/pedidos');
+  } catch (erro) {
+    enviando = false;
+    botao.removeAttribute('aria-busy');
+    if (erro.status === 401) {
+      mostrarErro(erro);
+      return;
+    }
+    if (['total_mudou', 'esgotado', 'item_removido', 'montagem_invalida'].includes(erro.codigo)) await recarregarCardapio().catch(() => {});
+    mostrarErroDoEnvio(Object.keys(erro.campos ?? {}).length ? Object.values(erro.campos).join(' ') : erro.message);
+    if (['pedido_encerrado', 'conta_encerrada', 'pedido_ifood', 'item_cancelado'].includes(erro.codigo)) {
+      botao.replaceWith(Object.assign(document.createElement('a'), { className: 'botao botao--g botao--bloco', href: '/painel/pedidos', textContent: 'Voltar aos pedidos' }));
+    }
+  }
+}
+
 export function abrirEnvio() {
   if (!contexto) return;
+  if (contexto.tipo === 'edicao') {
+    abrirEdicao();
+    return;
+  }
   const t = totaisDoCarrinho('salao');
   const d = dono();
   const nome = contexto.tipo === 'novo' ? d.nome : d.cliente_nome;
@@ -98,4 +210,15 @@ async function enviar() {
   }
 }
 
-delegar(dialogo, 'click', '#confirmar-envio', enviar);
+delegar(dialogo, 'click', '#confirmar-envio', (e) => {
+  if (contexto?.tipo === 'edicao') return;   // a edição salva pelo envio do formulário (abaixo)
+  enviar();
+});
+dialogo.addEventListener('submit', (e) => {
+  e.preventDefault();
+  salvarEdicao();
+});
+delegar(dialogo, 'change', 'input[name="pagamento"]', (e, entrada) => {
+  const troco = $('#campo-troco-edicao');
+  if (troco) troco.hidden = entrada.value !== 'dinheiro';
+});

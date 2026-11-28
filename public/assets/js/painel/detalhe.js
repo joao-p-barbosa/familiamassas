@@ -5,9 +5,10 @@ import { reais, hora, telefone } from '../shared/formato.js';
 import { api } from '../shared/api.js';
 import { abrirFolha, fecharFolha } from '../shared/folha.js';
 import { avisar } from '../shared/avisos.js';
-import { FLUXOS, STATUS, ACAO_PARA, TIPOS, ORIGENS, PAGAMENTOS, encerrado, proximaEtapa, etapaAnterior, linhasMontagem, rotuloDoTipo, linkDoPonto } from '../shared/pedido.js';
+import { FLUXOS, STATUS, ACAO_PARA, TIPOS, ORIGENS, PAGAMENTOS, encerrado, proximaEtapa, etapaAnterior, linhasMontagem, rotuloDoTipo, linkDoPonto, podeEditar } from '../shared/pedido.js';
 import { mostrarErro } from './casca.js';
 import { reimprimir } from './impressao.js';
+import { navegar } from './roteador.js';
 
 const lateral = $('#folha-lateral');
 const dialogo = $('#folha-dialogo');
@@ -127,6 +128,7 @@ function desenhar() {
     <footer class="folha__rodape">
       ${proxima ? `<button type="button" class="botao botao--g botao--bloco" data-detalhe="avancar" data-para="${proxima}">${ACAO_PARA[proxima]}${icone('seta-dir', 20)}</button>` : ''}
       <div class="detalhe__acoes">
+        ${podeEditar(p) ? `<button type="button" class="botao botao--secundario" data-detalhe="editar">${icone('editar', 18)}Editar pedido</button>` : ''}
         <button type="button" class="botao botao--secundario" data-detalhe="reimprimir">${icone('impressora', 18)}${p.impresso_em ? 'Reimprimir' : 'Imprimir'}</button>
         ${!fechado && anterior ? `<button type="button" class="botao botao--secundario" data-detalhe="voltar" data-para="${anterior}">${icone('desfazer', 18)}Voltar etapa</button>` : ''}
         ${!fechado ? `<button type="button" class="botao botao--perigo-suave" data-detalhe="cancelar">Cancelar pedido</button>` : ''}
@@ -242,6 +244,10 @@ delegar(lateral, 'click', '[data-detalhe]', async (e, botao) => {
     }
     case 'cancelar':
       pedirCancelamento(p.id);
+      break;
+    case 'editar':   // D125: a tela de produtos abre com os itens do pedido
+      await fecharFolha(lateral);
+      navegar(`/painel/atendimento?editar=${p.id}`);
       break;
   }
 });

@@ -757,7 +757,8 @@ conferir('Fora da janela de 24 h: o aviso vai pelo template aprovado (número e 
 
 $pedidoSemBot = $pedidos->criar($base);
 $pedidos->mudarStatus($pedidoSemBot['id'], 'em_preparo', null, $atendente);
-conferir('Pedido feito direto no cardápio (sem o bot): nenhum aviso pelo WhatsApp', count($avisosWa->pendentes()), 0);
+conferir('Pedido feito direto no cardápio (sem o bot): também entra na fila de avisos do WhatsApp (D126)', array_column($avisosWa->pendentes(), 'tipo'), ['em_preparo', 'novo']);
+App\Core\Banco::conexao()->exec('DELETE FROM whatsapp_envios_pendentes');   // os testes de falha abaixo contam só os avisos deles
 
 // Falhas: tentativa de novo (com espera) quando a falha é passageira; desiste quando é definitiva.
 $webhook->processar($mensagemWa('wamid.oi.2', 'oi de novo'));   // reabre a janela
@@ -935,6 +936,98 @@ Env::definir('CONECTOR_URL', 'http://127.0.0.1:9');
 $falhaDeEnvio = (new App\WhatsApp\MensageiroConector())->enviar($foneQr, App\WhatsApp\WhatsApp::texto('oi'));
 conferir('Conector fora do ar: o envio falha como transitório (a fila tenta de novo)', [$falhaDeEnvio['ok'], $falhaDeEnvio['transitorio']], [false, true]);
 Env::definir('CONECTOR_URL', '');
+
+
+echo "\nRESUMO PELO WHATSAPP NO PEDIDO DO CARDÁPIO E PEDIDO EDITADO NO PAINEL (D125, D126)\n";
+$pdoQr->exec('DELETE FROM whatsapp_envios_pendentes');
+(new ConfigRepository())->salvar(['funcionamento' => 'aberta']);
+$rs = static fn (int $c): string => 'R$ ' . number_format($c / 100, 2, ',', '.');
+$textoWa = static fn (): string => (string) ($ultimaWa()['text']['body'] ?? '');
+$penne = ['tipo' => 'montado', 'item_id' => null, 'tamanho_id' => $id('tamanhos', 'Meio'), 'massa_id' => $id('massas', 'Penne'),
+          'molho_ids' => [$id('molhos', 'Sugo')], 'ingrediente_ids' => $ing('Bacon'), 'quantidade' => 1, 'observacoes' => 'sem cebola'];
+$tiramisuCd = ['tipo' => 'simples', 'item_id' => $id('itens', 'Tiramisù'), 'quantidade' => 1];
+$pedidoCd = $pedidos->criar(['tipo' => 'retirada', 'cliente' => ['nome' => 'Carla Dias', 'telefone' => '(11) 95555-0001'], 'pagamento' => ['forma' => 'pix'],
+                             'itens' => [$penne, $tiramisuCd]]);
+$salvoCd = $repo->porId($pedidoCd['id']);
+$antes = count($falsoWhats->enviadas);
+$avisosWa->processar(10);
+$msgCd = $textoWa();
+conferir('Pedido feito direto no cardápio (origem "cardapio"): o resumo vai para o WhatsApp que o cliente digitou', [
+    $salvoCd['origem'], count($falsoWhats->enviadas) - $antes, $ultimaWa()['para'] ?? null, str_contains($msgCd, "Recebemos seu pedido #{$pedidoCd['id']}"),
+], ['cardapio', 1, '5511955550001', true]);
+conferir('O resumo tem cada item com a montagem, a observação, o total, o pagamento, como recebe e o link', [
+    str_contains($msgCd, '1x Monte seu prato (Meio · Penne · Sugo)'), str_contains($msgCd, 'com Bacon'), str_contains($msgCd, 'Obs.: sem cebola'),
+    str_contains($msgCd, '1x Tiramisù — R$ 16,90'), str_contains($msgCd, '*Total: ' . $rs($salvoCd['total_centavos']) . '*'),
+    str_contains($msgCd, 'Pagamento: Pix, na retirada'), str_contains($msgCd, 'Retirada no balcão, em nome de Carla Dias'), str_contains($msgCd, "https://exemplo.test/pedido/{$salvoCd['codigo']}"),
+], [true, true, true, true, true, true, true, true]);
+$pedidos->mudarStatus($pedidoCd['id'], 'em_preparo', null, $atendente);
+$avisosWa->processar(10);
+conferir('E cada etapa do Kanban também chega a ele', str_contains($textoWa(), "Seu pedido #{$pedidoCd['id']} está em preparo"), true);
+
+$pedidoMesaCd = $pedidos->criar(['tipo' => 'mesa', 'cliente' => ['nome' => 'Rui'], 'itens' => [$tiramisuCd]]);
+conferir('Pedido de mesa pelo cardápio (sem telefone): nenhum aviso', count($avisosWa->pendentes()), 0);
+
+// Edição (D125)
+$repo->reivindicarImpressao($pedidoCd['id'], 'estacao-teste');   // a comanda já saiu na cozinha
+$unitPenne = $salvoCd['itens'][0]['preco_unit_centavos'];
+$editado = $pedidos->editar($pedidoCd['id'], ['itens' => [array_merge($penne, ['quantidade' => 2])], 'pagamento' => ['forma' => 'dinheiro', 'troco_para_centavos' => 20000],
+                                              'total_esperado_centavos' => 2 * $unitPenne]);
+conferir('Editar: os itens são trocados, o total é recalculado com o cardápio e o pagamento muda', [
+    count($editado['itens']), $editado['itens'][0]['quantidade'], $editado['itens'][0]['item_id'], $editado['subtotal_centavos'], $editado['total_centavos'], $editado['pagamento'], $editado['troco_para_centavos'],
+], [1, 2, null, 2 * $unitPenne, 2 * $unitPenne, 'dinheiro', 20000]);
+conferir('O pedido continua o mesmo (número, código e etapa) e fica marcado como editado', [$editado['id'], $editado['codigo'], $editado['status'], $editado['editado_em'] !== null], [$pedidoCd['id'], $salvoCd['codigo'], 'em_preparo', true]);
+$linhasEd = App\Impressao\Comanda::linhas($editado, ['nome_loja' => 'Família Massas', 'com_preco' => true]);
+conferir('A comanda impressa volta para a fila (o pedido está na cozinha) e sai com "PEDIDO ALTERADO"', [
+    $editado['impresso_em'], count(array_filter($linhasEd, static fn (array $l): bool => str_starts_with((string) $l['t'], 'PEDIDO ALTERADO'))),
+], [null, 1]);
+$antes = count($falsoWhats->enviadas);
+$avisosWa->processar(10);
+$msgEd = $textoWa();
+conferir('O cliente recebe pelo WhatsApp o resumo como ficou', [
+    count($falsoWhats->enviadas) - $antes, str_contains($msgEd, "Seu pedido #{$pedidoCd['id']} foi alterado"), str_contains($msgEd, '2x Monte seu prato'),
+    str_contains($msgEd, 'Tiramisù'), str_contains($msgEd, 'Pagamento: Dinheiro (troco para R$ 200,00), na retirada'),
+], [1, true, true, false, true]);
+$pedidos->editar($pedidoCd['id'], ['itens' => [$penne]]);
+$pedidos->editar($pedidoCd['id'], ['itens' => [$penne, $tiramisuCd]]);
+conferir('Duas edições antes do envio: um aviso só (o texto sai com o pedido como estiver)', array_column($avisosWa->pendentes(), 'tipo'), ['editado']);
+conferir('Sem o campo de pagamento, fica o que era', [$repo->porId($pedidoCd['id'])['pagamento'], $repo->porId($pedidoCd['id'])['troco_para_centavos']], ['dinheiro', 20000]);
+$pdoQr->exec('DELETE FROM whatsapp_envios_pendentes');
+conferir('Troco menor que o novo total é recusado', array_keys(camposDoErro(fn () => $pedidos->editar($pedidoCd['id'], ['itens' => [$penne], 'pagamento' => ['forma' => 'dinheiro', 'troco_para_centavos' => 100]]))), ['troco']);
+conferir('Total esperado diferente (o preço mudou enquanto editava) é recusado', codigoDoErro(fn () => $pedidos->editar($pedidoCd['id'], ['itens' => [$penne], 'total_esperado_centavos' => 1])), '409 total_mudou');
+conferir('Sem itens é recusado', codigoDoErro(fn () => $pedidos->editar($pedidoCd['id'], ['itens' => []])), '422 carrinho_vazio');
+conferir('Forma de pagamento inválida é recusada', array_keys(camposDoErro(fn () => $pedidos->editar($pedidoCd['id'], ['itens' => [$penne], 'pagamento' => ['forma' => 'caixa']]))), ['pagamento']);
+$pedidos->mudarStatus($pedidoCd['id'], 'cancelado', 'Teste', $atendente);
+conferir('Pedido cancelado (ou concluído) não é mais editado', codigoDoErro(fn () => $pedidos->editar($pedidoCd['id'], ['itens' => [$penne]])), '409 pedido_encerrado');
+$pdoQr->exec('DELETE FROM whatsapp_envios_pendentes');
+
+$pedidoNovoCd = $pedidos->criar(['tipo' => 'retirada', 'cliente' => ['nome' => 'Davi', 'telefone' => '(11) 95555-0002'], 'pagamento' => ['forma' => 'cartao'], 'itens' => [$tiramisuCd]]);
+$pedidos->editar($pedidoNovoCd['id'], ['itens' => [array_merge($tiramisuCd, ['quantidade' => 3])]]);
+$antes = count($falsoWhats->enviadas);
+$avisosWa->processar(10);
+conferir('Editado antes do "Recebemos" sair: vai um aviso só, já com o pedido novo', [
+    count($falsoWhats->enviadas) - $antes, str_contains($textoWa(), "Recebemos seu pedido #{$pedidoNovoCd['id']}"), str_contains($textoWa(), '3x Tiramisù'), count($avisosWa->pendentes()),
+], [1, true, true, 0]);
+$pdoQr->prepare("UPDATE pedidos SET origem = 'ifood' WHERE id = ?")->execute([$pedidoNovoCd['id']]);
+conferir('Pedido do iFood não é editado pelo painel', codigoDoErro(fn () => $pedidos->editar($pedidoNovoCd['id'], ['itens' => [$tiramisuCd]])), '409 pedido_ifood');
+
+$contaEd = $salao->abrir(['cliente' => ['nome' => 'Eva'], 'modalidade' => 'mesa', 'mesa' => null, 'itens' => $tiramisu], $atendente);
+$pedidoSalaoEd = $pedidos->editar($contaEd['pedido_id'], ['itens' => $doisTiramisus, 'pagamento' => ['forma' => 'pix']]);
+conferir('Pedido do salão com a conta aberta: edita os itens; o pagamento continua "na conta" e a conta soma o novo valor', [
+    $pedidoSalaoEd['total_centavos'], $pedidoSalaoEd['pagamento'], $salao->detalhe($contaEd['id'])['total_centavos'], count($avisosWa->pendentes()),
+], [3380, 'caixa', 3380, 0]);
+
+$resumoEntrega = App\WhatsApp\Avisos::resumo(['tipo' => 'entrega', 'cliente_nome' => 'Ana', 'observacoes' => '', 'pagamento' => 'dinheiro', 'troco_para_centavos' => null,
+    'subtotal_centavos' => 600, 'taxa_entrega_centavos' => 700, 'total_centavos' => 1300,
+    'endereco_rua' => 'Rua A', 'endereco_numero' => '12', 'endereco_bairro' => 'Centro', 'endereco_complemento' => 'ap 3',
+    'itens' => [['item_id' => 9, 'nome' => 'Refrigerante', 'quantidade' => 1, 'preco_unit_centavos' => 600, 'montagem' => null, 'observacoes' => '']]]);
+conferir('Resumo da entrega: subtotal, taxa, total, pagamento sem troco e o endereço', [
+    str_contains($resumoEntrega, 'Subtotal: R$ 6,00'), str_contains($resumoEntrega, 'Taxa de entrega: R$ 7,00'), str_contains($resumoEntrega, '*Total: R$ 13,00*'),
+    str_contains($resumoEntrega, 'Pagamento: Dinheiro (sem troco), na entrega'), str_contains($resumoEntrega, 'Entrega em: Rua A, 12, Centro, ap 3'),
+], [true, true, true, true, true]);
+conferir('Entrega com a taxa a confirmar (sem localização, D112): o resumo diz "a confirmar"', str_contains(App\WhatsApp\Avisos::resumo(['tipo' => 'entrega', 'cliente_nome' => 'Ana',
+    'observacoes' => App\Services\PedidoService::TAXA_A_CONFIRMAR, 'pagamento' => 'pix', 'troco_para_centavos' => null, 'subtotal_centavos' => 600, 'taxa_entrega_centavos' => 0, 'total_centavos' => 600,
+    'endereco_rua' => 'Rua A', 'endereco_numero' => '12', 'endereco_bairro' => 'Centro', 'endereco_complemento' => null, 'itens' => []]), 'Taxa de entrega: a confirmar'), true);
+$pdoQr->exec('DELETE FROM whatsapp_envios_pendentes');
 
 $pdoQr->exec('DELETE FROM whatsapp_conector');
 $pdoQr->exec('DELETE FROM whatsapp_envios_pendentes');
@@ -2025,7 +2118,7 @@ foreach ([['A1', 'Mesa 5', 'local', '5', 'pix', 'concluido', 'balcao'], ['A2', '
 }
 
 $aplicadas = App\Core\Banco::migrar($antigo, $arquivoAntigo);
-conferir('Banco da versão 1 recebe as migrações 002 a 013', $aplicadas, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
+conferir('Banco da versão 1 recebe as migrações 002 a 014', $aplicadas, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
 conferir('A versão do banco passa a ser a atual', (int) $antigo->query('PRAGMA user_version')->fetchColumn(), App\Core\Banco::VERSAO_DO_ESQUEMA);
 conferir('Uma cópia do banco antigo foi guardada antes de mexer', count(glob($pastaMigracao . '/backups/antigo-antes-da-v2-*.sqlite') ?: []), 1);
 conferir('Rodar de novo não faz nada', App\Core\Banco::migrar($antigo, $arquivoAntigo), []);

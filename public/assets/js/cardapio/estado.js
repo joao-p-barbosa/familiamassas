@@ -100,6 +100,11 @@ export function esvaziarCarrinho() {
   estado.carrinho = [];
   salvar();
 }
+/** Põe no carrinho as linhas de um pedido que já existe (edição pelo painel, D125). */
+export function preencherCarrinho(linhas) {
+  estado.carrinho = linhas.map((linha) => ({ ...linha, uid: novoUid() }));
+  salvar();
+}
 
 /**
  * Carrinho pronto para mostrar: cada linha com nome, resumo, preço atual e, se houver, o problema

@@ -8,12 +8,14 @@ use App\Core\Relogio;
 use App\Repositories\ConfigRepository;
 use App\Repositories\PedidoRepository;
 use App\Services\PedidoService;
+use App\Services\PrecoService;
 
 /**
  * Avisos de status ao cliente pelo WhatsApp ("Recebemos seu pedido", "Em preparo", "Saiu para entrega"...).
  *
- * Só para pedidos com origem "whatsapp": foi o cliente quem chamou a loja no WhatsApp e abriu o cardápio pelo link do bot.
- * Quem pediu direto pelo cardápio informou o número para contato, mas não pediu para receber mensagens.
+ * Para os pedidos do cliente com telefone: os que vieram pelo link do bot (origem "whatsapp") e, desde D126, também os feitos
+ * direto no cardápio digital (origem "cardapio"). O primeiro aviso ("Recebemos seu pedido") leva o resumo completo; o pedido
+ * editado no painel (D125) manda o resumo novo. Pedido do salão sem telefone e pedido do iFood não recebem nada daqui.
  *
  * Todo aviso passa pela fila whatsapp_envios_pendentes: a mudança de status não espera a Meta responder, e o que falha é
  * tentado de novo (1, 5, 15, 60 e 240 minutos; depois disso a fila desiste e a tela WhatsApp mostra o erro). A fila é
@@ -32,17 +34,49 @@ final class Avisos
         private readonly ConfigRepository $config = new ConfigRepository(),
     ) {}
 
-    /** Pedido criado ou com status novo: põe o aviso na fila (se for um pedido que veio do WhatsApp). */
+    /** Origens que recebem os avisos: o pedido que o próprio cliente fez (pelo link do bot ou direto no cardápio, D126). */
+    public const ORIGENS_AVISADAS = ['whatsapp', 'cardapio'];
+
+    /** O pedido é de quem recebe aviso? (cliente que pediu pelo bot ou pelo cardápio e deixou o telefone) */
+    public static function avisaCliente(array $pedido): bool
+    {
+        return in_array($pedido['origem'] ?? '', self::ORIGENS_AVISADAS, true) && ($pedido['cliente_telefone'] ?? '') !== '';
+    }
+
+    /** Pedido criado ou com status novo: põe o aviso na fila. */
     public function pedidoMudou(array $pedido): void
     {
-        if (($pedido['origem'] ?? '') !== 'whatsapp' || ($pedido['cliente_telefone'] ?? '') === '' || !isset(PedidoService::ROTULOS[$pedido['status']])) {
+        if (!self::avisaCliente($pedido) || !isset(PedidoService::ROTULOS[$pedido['status']])) {
             return;
         }
         if ($pedido['status'] === 'novo') {
             $this->conversas->definirUltimoPedido($pedido['cliente_telefone'], (int) $pedido['id']);
         }
+        $this->enfileirar($pedido, $pedido['status']);
+    }
+
+    /**
+     * Pedido editado no painel (D125): o cliente recebe o resumo novo. Se o "Recebemos seu pedido" ainda não saiu, ele mesmo já
+     * leva o pedido como ficou (o texto é montado na hora do envio) e não vai um segundo aviso. Várias edições seguidas: um aviso só.
+     */
+    public function pedidoEditado(?array $pedido): void
+    {
+        if ($pedido === null || !self::avisaCliente($pedido)) {
+            return;
+        }
+        $pdo = Banco::conexao();
+        $pendente = $pdo->prepare("SELECT COUNT(*) FROM whatsapp_envios_pendentes WHERE pedido_id = ? AND tipo IN ('novo', 'editado') AND proxima_tentativa_em <> ?");
+        $pendente->execute([(int) $pedido['id'], self::DESISTIU]);
+        if ((int) $pendente->fetchColumn() > 0) {
+            return;
+        }
+        $this->enfileirar($pedido, 'editado');
+    }
+
+    private function enfileirar(array $pedido, string $tipo): void
+    {
         Banco::conexao()->prepare('INSERT INTO whatsapp_envios_pendentes (telefone, pedido_id, tipo, tentativas, proxima_tentativa_em, criado_em) VALUES (?, ?, ?, 0, ?, ?)')
-            ->execute([$pedido['cliente_telefone'], (int) $pedido['id'], $pedido['status'], Relogio::agora(), Relogio::agora()]);
+            ->execute([$pedido['cliente_telefone'], (int) $pedido['id'], $tipo, Relogio::agora(), Relogio::agora()]);
     }
 
     /** Envia os avisos que estão na hora. @return int quantos foram entregues à Meta (ou ao simulador) */
@@ -84,7 +118,13 @@ final class Avisos
         $id = (int) $aviso['id'];
         $pedido = $this->pedidos->porId((int) $aviso['pedido_id']);
         // Pedido apagado, ou o status já andou (ex.: "Pronto" e logo "Aguardando retirada"): vale só o aviso mais novo.
-        if ($pedido === null || ($aviso['tipo'] !== 'novo' && $aviso['tipo'] !== $pedido['status'])) {
+        // A edição (D125) não é um status: vale enquanto o pedido não foi encerrado.
+        $valeAinda = match ($aviso['tipo']) {
+            'novo' => true,
+            'editado' => $pedido !== null && !in_array($pedido['status'], PedidoRepository::ENCERRADOS, true),
+            default => $pedido !== null && $aviso['tipo'] === $pedido['status'],
+        };
+        if ($pedido === null || !$valeAinda) {
             $this->apagar($id);
             return false;
         }
@@ -92,7 +132,7 @@ final class Avisos
         if (Conector::ativo() || $this->conversas->janelaAberta($telefone)) {   // no canal QR não há janela de 24 h nem template
             $mensagem = WhatsApp::texto($this->texto($pedido, $aviso['tipo']));
         } elseif (($modelo = WhatsApp::modeloDeStatus()) !== null) {
-            $mensagem = WhatsApp::modelo($modelo, [(string) $pedido['id'], PedidoService::ROTULOS[$aviso['tipo']]]);
+            $mensagem = WhatsApp::modelo($modelo, [(string) $pedido['id'], PedidoService::ROTULOS[$aviso['tipo']] ?? self::ROTULO_EDITADO]);
         } else {
             $this->apagar($id);
             (new Conversas())->registrarEvento('sem_janela.' . bin2hex(random_bytes(8)), $telefone, 'out', 'falha', [
@@ -118,15 +158,22 @@ final class Avisos
         return false;
     }
 
-    /** O texto do aviso (dentro da janela de 24 h). */
+    /** Rótulo do aviso de pedido editado no template de status (o {{2}}), que só conhece os status. */
+    public const ROTULO_EDITADO = 'Pedido alterado';
+
+    /** O texto do aviso (dentro da janela de 24 h, ou sempre no canal QR). */
     public function texto(array $pedido, string $tipo): string
     {
         $n = $pedido['id'];
         $link = WhatsApp::urlDoSite() . '/pedido/' . $pedido['codigo'];
+        $previsao = ($pedido['previsao_minutos'] ?? 0) > 0 && in_array($pedido['status'], ['novo', 'em_preparo'], true)
+            ? "\nFica pronto em cerca de {$pedido['previsao_minutos']} minutos" . ($pedido['tipo'] === 'entrega' ? ' e então sai para entrega' : '') . '.'
+            : '';
         return match ($tipo) {
-            'novo' => "Recebemos seu pedido #{$n}! Total: R$ " . number_format($pedido['total_centavos'] / 100, 2, ',', '.') . '. '
-                . (($pedido['previsao_minutos'] ?? 0) > 0 ? "Fica pronto em cerca de {$pedido['previsao_minutos']} minutos" . ($pedido['tipo'] === 'entrega' ? ' e então sai para entrega' : '') . '. ' : '')
-                . "\nAcompanhe: {$link}",
+            'novo' => "Recebemos seu pedido #{$n}! Confira o resumo:\n\n" . self::resumo($pedido) . "\n{$previsao}"
+                . "\nVamos avisando por aqui a cada etapa. Acompanhe também: {$link}",
+            'editado' => "Seu pedido #{$n} foi alterado pela loja. Veja como ficou:\n\n" . self::resumo($pedido) . "\n{$previsao}"
+                . "\nSe algo não estiver certo, responda esta mensagem. Acompanhe: {$link}",
             'em_preparo' => "Seu pedido #{$n} está em preparo.",
             'pronto' => $pedido['tipo'] === 'entrega' ? "Seu pedido #{$n} está pronto e já vai sair para entrega." : "Seu pedido #{$n} está pronto.",
             'saiu_entrega' => "Seu pedido #{$n} saiu para entrega.",
@@ -135,6 +182,71 @@ final class Avisos
             'cancelado' => "Seu pedido #{$n} foi cancelado." . (($motivo = $this->motivoDoCancelamento($pedido)) !== '' ? " Motivo: {$motivo}." : '') . "\nSe precisar, fale com a gente por aqui.",
             default => "Pedido #{$n}: " . (PedidoService::ROTULOS[$tipo] ?? $tipo) . '.',
         };
+    }
+
+    private const PAGAMENTOS = ['pix' => 'Pix', 'cartao' => 'Cartão', 'dinheiro' => 'Dinheiro'];
+
+    /**
+     * O resumo do pedido em texto de WhatsApp (D126): itens com a montagem, valores, pagamento e como recebe.
+     * Montado a cada envio, com o pedido como está agora (vale também para o pedido editado).
+     */
+    public static function resumo(array $pedido): string
+    {
+        $l = [];
+        foreach ($pedido['itens'] ?? [] as $i) {
+            $l[] = "• {$i['quantidade']}x " . self::nomeDoItem($i) . ' — ' . self::reais((int) $i['preco_unit_centavos'] * (int) $i['quantidade']);
+            $m = $i['montagem'] ?? null;
+            if (is_array($m) && $i['item_id'] === null) {   // Monte sua massa: as escolhas do cliente (prato da casa tem receita fixa)
+                $ingredientes = array_map([PrecoService::class, 'nomeComPorcoes'], [...($m['inclusos'] ?? []), ...($m['extras'] ?? [])]);
+                if ($ingredientes !== []) {
+                    $l[] = '   com ' . PrecoService::juntar($ingredientes);
+                }
+            }
+            if (trim((string) ($i['observacoes'] ?? '')) !== '') {
+                $l[] = '   Obs.: ' . trim((string) $i['observacoes']);
+            }
+        }
+        $l[] = '';
+        $taxa = (int) ($pedido['taxa_entrega_centavos'] ?? 0);
+        if ($pedido['tipo'] === 'entrega') {
+            $l[] = 'Subtotal: ' . self::reais((int) $pedido['subtotal_centavos']);
+            $aConfirmar = str_starts_with((string) ($pedido['observacoes'] ?? ''), PedidoService::TAXA_A_CONFIRMAR);
+            $l[] = 'Taxa de entrega: ' . ($aConfirmar ? 'a confirmar' : ($taxa > 0 ? self::reais($taxa) : 'grátis'));
+        }
+        $l[] = '*Total: ' . self::reais((int) $pedido['total_centavos']) . '*';
+        if (isset(self::PAGAMENTOS[$pedido['pagamento']])) {
+            $troco = $pedido['pagamento'] === 'dinheiro'
+                ? ($pedido['troco_para_centavos'] ? ' (troco para ' . self::reais((int) $pedido['troco_para_centavos']) . ')' : ' (sem troco)')
+                : '';
+            $l[] = 'Pagamento: ' . self::PAGAMENTOS[$pedido['pagamento']] . $troco . ', na ' . ($pedido['tipo'] === 'entrega' ? 'entrega' : 'retirada');
+        }
+        $l[] = match ($pedido['tipo']) {
+            'entrega' => 'Entrega em: ' . implode(', ', array_filter([
+                trim(($pedido['endereco_rua'] ?? '') . ', ' . ($pedido['endereco_numero'] ?? ''), ', '), $pedido['endereco_bairro'] ?? '', $pedido['endereco_complemento'] ?? '',
+            ], static fn (?string $p): bool => trim((string) $p) !== '')),
+            'retirada' => 'Retirada no balcão, em nome de ' . $pedido['cliente_nome'],
+            default => 'No salão, em nome de ' . $pedido['cliente_nome'],
+        };
+        return implode("\n", $l);
+    }
+
+    /** "Monte sua massa (Meio · Penne · Sugo)", "Carbonara (Inteiro)" ou o nome do item simples. */
+    private static function nomeDoItem(array $i): string
+    {
+        $m = $i['montagem'] ?? null;
+        if (!is_array($m)) {
+            return (string) $i['nome'];
+        }
+        $partes = $i['item_id'] === null
+            ? [$m['tamanho']['nome'] ?? '', $m['massa']['nome'] ?? '', $m['molho']['nome'] ?? '']
+            : [$m['tamanho']['nome'] ?? ''];
+        $partes = array_values(array_filter($partes, static fn (string $p): bool => $p !== '' && $p !== '—'));
+        return $i['nome'] . ($partes !== [] ? ' (' . implode(' · ', $partes) . ')' : '');
+    }
+
+    private static function reais(int $centavos): string
+    {
+        return 'R$ ' . number_format($centavos / 100, 2, ',', '.');
     }
 
     private function motivoDoCancelamento(array $pedido): string
