@@ -40,7 +40,7 @@ if ($Instalar) {
     Write-Host ''
     exit 0
 }
-$VERSAO = 5
+$VERSAO = 6
 $LOG = Join-Path $PSScriptRoot 'agente.log'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 Add-Type -AssemblyName System.Drawing
@@ -273,6 +273,8 @@ function Escolhida($ajustes, $lista) {
 # pequeno, linha (separador), espaco.
 # Lista de marcar (v4, D95): a linha traz c = 'cheia' | 'vazia' e n = o texto sem o simbolo. O agente desenha o quadrado (cheio ou so
 # o contorno) do tamanho da letra e escreve o texto ao lado. Agente antigo ignora c e n e imprime t, que ja traz o simbolo como texto.
+# Circulo (v6, D131): a linha traz o = true; o texto da direita (numero do pedido) sai maior, dentro de um circulo.
+# Agente antigo ignora o e imprime o texto da direita sem o circulo.
 function Fonte([string]$estilo, [double]$base) {
     $negrito = [System.Drawing.FontStyle]::Bold
     $normal = [System.Drawing.FontStyle]::Regular
@@ -321,12 +323,21 @@ function Linha($g, $linha, [double]$x, [double]$y, [double]$largura, [double]$ba
     $larguraTexto = $largura - $recuo
     $folga = 0.0
     if ($estilo -eq 'caixa') { $folga = 1.2 }
+    $diametro = 0.0
     if ($direita) {
-        $tamDireita = $g.MeasureString($direita, $fonte)
-        $larguraTexto = [Math]::Max(10.0, $largura - $tamDireita.Width - 1.5)
+        if ($linha.o) {
+            $fonteCirculo = New-Object System.Drawing.Font('Arial', [single]($base * 1.5), [System.Drawing.FontStyle]::Bold)
+            $tamDireita = $g.MeasureString($direita, $fonteCirculo)
+            $diametro = [Math]::Max([double]$tamDireita.Width, [double]$tamDireita.Height) + 1.0
+            $larguraTexto = [Math]::Max(10.0, $largura - $diametro - 1.5)
+        } else {
+            $tamDireita = $g.MeasureString($direita, $fonte)
+            $larguraTexto = [Math]::Max(10.0, $largura - $tamDireita.Width - 1.5)
+        }
     }
     $tam = $g.MeasureString($texto, $fonte, [System.Drawing.SizeF]::new([single]($larguraTexto - 2 * $folga), [single]1000), $formato)
     $altura = [double]$tam.Height + 2 * $folga
+    if ($diametro) { $altura = [Math]::Max($altura, $diametro + 0.6) }
     if ($desenhar) {
         $area = New-Object System.Drawing.RectangleF([single]($x + $folga + $recuo), [single]($y + $folga), [single]($larguraTexto - 2 * $folga), [single]($altura - 2 * $folga))
         $g.DrawString($texto, $fonte, [System.Drawing.Brushes]::Black, $area, $formato)
@@ -341,7 +352,17 @@ function Linha($g, $linha, [double]$x, [double]$y, [double]$largura, [double]$ba
                 $contorno.Dispose()
             }
         }
-        if ($direita) {
+        if ($diametro) {
+            $circulo = New-Object System.Drawing.RectangleF([single]($x + $largura - $diametro - 0.3), [single]($y + 0.3), [single]$diametro, [single]$diametro)
+            $caneta = New-Object System.Drawing.Pen([System.Drawing.Color]::Black, [single]0.6)
+            $g.DrawEllipse($caneta, $circulo)
+            $caneta.Dispose()
+            $centro = New-Object System.Drawing.StringFormat
+            $centro.Alignment = [System.Drawing.StringAlignment]::Center
+            $centro.LineAlignment = [System.Drawing.StringAlignment]::Center
+            $g.DrawString($direita, $fonteCirculo, [System.Drawing.Brushes]::Black, $circulo, $centro)
+            $fonteCirculo.Dispose()
+        } elseif ($direita) {
             $formatoD = New-Object System.Drawing.StringFormat
             $formatoD.Alignment = [System.Drawing.StringAlignment]::Far
             $g.DrawString($direita, $fonte, [System.Drawing.Brushes]::Black, (New-Object System.Drawing.RectangleF([single]$x, [single]$y, [single]$largura, [single]$altura)), $formatoD)
@@ -353,6 +374,7 @@ function Linha($g, $linha, [double]$x, [double]$y, [double]$largura, [double]$ba
         }
     }
     $fonte.Dispose()
+    if ($diametro -and -not $desenhar) { $fonteCirculo.Dispose() }
     $espaco = 0.6
     if ($estilo -eq 'numero' -or $estilo -eq 'caixa') { $espaco = 1.5 }
     return $altura + $espaco

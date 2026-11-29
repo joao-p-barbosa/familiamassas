@@ -10,7 +10,7 @@ use App\Services\PedidoService;
 /**
  * A comanda como uma lista de linhas, para o agente de impressão desenhar (D80). É o mesmo conteúdo da comanda do navegador
  * (public/assets/js/painel/impressao.js), mas sem HTML: o agente não abre navegador nenhum, só escreve texto na impressora.
- * Cada linha: {"t": texto, "e": estilo, "a": alinhamento, "d": texto à direita (opcional)}.
+ * Cada linha: {"t": texto, "e": estilo, "a": alinhamento, "d": texto à direita (opcional), "o": o texto à direita vai num círculo (opcional)}.
  *   estilos: loja | numero | caixa (tipo do pedido, em destaque) | destaque | negrito | normal | pequeno | linha (separador) | espaco
  *   alinhamento: e (esquerda, padrão) | c (centro)
  *
@@ -32,7 +32,7 @@ final class Comanda
     /**
      * @param array<string,mixed> $pedido como o PedidoRepository devolve (com itens e, se do iFood, o bloco "ifood")
      * @param array{nome_loja:string, com_preco:bool, reimpressao?:bool} $opcoes
-     * @return list<array{t:string, e:string, a?:string, d?:string, c?:string, n?:string}>
+     * @return list<array{t:string, e:string, a?:string, d?:string, o?:bool, c?:string, n?:string}>
      */
     public static function linhas(array $pedido, array $opcoes): array
     {
@@ -89,7 +89,13 @@ final class Comanda
             if ($n > 0) {
                 $l[] = ['t' => '', 'e' => 'linha'];   // D112: um traço separa um prato do outro
             }
-            $l[] = ['t' => $item['quantidade'] . 'x ' . $item['nome'], 'e' => 'destaque'];   // o valor vai no resumo (D111)
+            $nome = ['t' => $item['quantidade'] . 'x ' . $item['nome'], 'e' => 'destaque'];   // o valor vai no resumo (D111)
+            // D131: com 2 ou mais pratos, cada um leva o número do pedido no alto à direita, para destacar e entregar a cada cozinheira.
+            if (count($pedido['itens']) > 1) {
+                $nome['d'] = '#' . $pedido['id'];
+                $nome['o'] = true;   // dentro de um círculo (agente v6)
+            }
+            $l[] = $nome;
             $m = $item['montagem'];
             if (is_array($m)) {
                 $catalogo ??= (new CardapioRepository())->publico();

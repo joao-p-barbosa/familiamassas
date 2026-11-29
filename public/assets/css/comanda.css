@@ -83,6 +83,19 @@
   font-size: 1.15em;
   font-weight: 900;
 }
+/* D131: número do pedido no alto à direita de cada prato, quando há mais de um. */
+.comanda__item-pedido {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  align-self: flex-start;
+  width: 3em;
+  height: 3em;
+  border: 0.6mm solid #000000;
+  border-radius: 50%;
+  font-size: 1.1em;
+}
 /* Lista de marcar do prato montado (D95): todas as opções, a escolhida com o quadrado cheio e em negrito. */
 .comanda__opcao {
   display: flex;

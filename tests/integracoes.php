@@ -513,7 +513,9 @@ conferir('Fim da comanda: taxa, TOTAL e pagamento, depois dos pratos; nada de re
     $posTotal > $posUltimoPrato && $posTotal < $posPagamento, $textos[$posTotal - 1] ?? null, in_array('RESUMO DO PEDIDO', $textos, true),
     count(array_filter($textos, static fn (string $t): bool => str_contains($t, '91234-5678') || str_starts_with($t, 'CLIENTE:'))), $textos[5] ?? null,
 ], [true, 'Taxa de entrega', false, 0, 'Comanda de teste']);
-conferir('Os pratos saem sem valor', array_values(array_filter($linhasTeste, static fn (array $l): bool => $l['t'] === '1x Monte seu prato'))[0]['d'] ?? null, null);
+conferir('Com 2 ou mais pratos, cada um leva o número do pedido à direita, sem valor (D131)', array_column(array_filter($linhasTeste, static fn (array $l): bool => preg_match('/^\d+x /', $l['t']) === 1), 'd'), ['#0', '#0', '#0']);
+conferir('O número vai num círculo (D131)', count(array_filter($linhasTeste, static fn (array $l): bool => ($l['o'] ?? false) === true)), 3);
+conferir('Com um prato só, nada à direita do nome (D131)', array_column(array_filter(Comanda::linhas($comum, ['nome_loja' => 'X', 'com_preco' => true]), static fn (array $l): bool => preg_match('/^\d+x /', $l['t']) === 1), 'd'), []);
 conferir('Comanda de teste tem acentos (o agente precisa imprimi-los)', str_contains($texto(Comanda::teste(['nome_loja' => 'X', 'com_preco' => true])), 'ação, pão'), true);
 
 echo "\nCOMANDA COMO LISTA DE MARCAR (D95)\n";
