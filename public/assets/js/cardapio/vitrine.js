@@ -4,7 +4,7 @@
 import { $, $$, esc, delegar, menosMovimento } from '../shared/dom.js';
 import { icone, iconeMassa } from '../shared/icones.js';
 import { reais, semAcento } from '../shared/formato.js';
-import { precoMinimo } from '../shared/preco.js';
+import { precoMinimo, itemCustomizavelPadrao } from '../shared/preco.js';
 import { miniatura } from '../shared/miniatura.js';
 import { estado, assinar, recarregarCardapio, itemPorId } from './estado.js';
 import { abrirMontador } from './montador.js';
@@ -59,10 +59,9 @@ function desenharLoja() {
 
 // ---------- Seções ----------
 function produtoHtml(item) {
-  const fora = item.estado !== 'disponivel';
-  const casa = item.tipo === 'prato_casa';
-  const minimo = casa ? precoMinimo(estado.cardapio, item) : null;
-  const preco = casa
+  const minimo = item.tipo === 'customizavel' ? precoMinimo(estado.cardapio, item) : null;
+  const fora = item.estado !== 'disponivel' || (item.tipo === 'customizavel' && minimo === null);   // nenhum tamanho à venda
+  const preco = item.tipo === 'customizavel'
     ? minimo === null ? '' : `<small>a partir de</small> ${reais(minimo)}`
     : reais(item.preco_centavos);
   return `
@@ -80,8 +79,11 @@ function produtoHtml(item) {
     </li>`;
 }
 
+// O destaque do topo abre o primeiro item customizável com massa (o "Monte sua massa", D129). Sem nenhum, não aparece.
 function destaqueHtml() {
-  const minimo = precoMinimo(estado.cardapio);
+  const monte = itemCustomizavelPadrao(estado.cardapio);
+  if (!monte) return '';
+  const minimo = monte.estado === 'disponivel' ? precoMinimo(estado.cardapio, monte) : null;
   const massas = estado.cardapio.massas.slice(0, 5);
   return `
     <section class="destaque" id="secao-monte" data-secao="monte" aria-labelledby="titulo-monte">
@@ -98,7 +100,6 @@ function destaqueHtml() {
 function desenharSecoes() {
   const c = estado.cardapio;
   const termo = semAcento(busca.trim());
-  const casa = (item) => (item.tipo === 'prato_casa' ? 'Escolha o tamanho: o prato vem pronto, do jeito da casa.' : '');
   const secoes = c.categorias
     .map((categoria) => ({
       categoria,
@@ -108,7 +109,7 @@ function desenharSecoes() {
 
   nav.innerHTML = termo ? '' : `
     <ul class="categorias__lista">
-      <li><a class="chip" href="#secao-monte" data-alvo="monte">Monte seu prato</a></li>
+      ${itemCustomizavelPadrao(c) ? '<li><a class="chip" href="#secao-monte" data-alvo="monte">Monte seu prato</a></li>' : ''}
       ${secoes.map((s) => `<li><a class="chip" href="#secao-${s.categoria.id}" data-alvo="${s.categoria.id}">${esc(s.categoria.nome)}</a></li>`).join('')}
     </ul>`;
 
@@ -116,7 +117,6 @@ function desenharSecoes() {
   html += secoes.map((s) => `
     <section class="secao" id="secao-${s.categoria.id}" data-secao="${s.categoria.id}" aria-labelledby="titulo-${s.categoria.id}">
       <h2 class="secao__titulo" id="titulo-${s.categoria.id}">${esc(s.categoria.nome)}</h2>
-      ${casa(s.itens[0]) ? `<p class="secao__nota">${casa(s.itens[0])}</p>` : ''}
       <ul class="lista-produtos">${s.itens.map(produtoHtml).join('')}</ul>
     </section>`).join('');
 
@@ -157,17 +157,20 @@ function espiar() {
     if (visivel) marcar(visivel.target.dataset.secao);
   }, { rootMargin: '-25% 0px -65% 0px' });
   $$('[data-secao]').forEach((secao) => espiao.observe(secao));
-  marcar('monte');
+  marcar(chips[0].dataset.alvo);
 }
 
 // ---------- Eventos ----------
 delegar(lista, 'click', '[data-item]', (e, botao) => {
   const item = itemPorId(Number(botao.dataset.item));
   if (!item) return;
-  if (item.tipo === 'prato_casa') abrirMontador({ itemCasa: item });
+  if (item.tipo === 'customizavel') abrirMontador({ item });
   else abrirItem(item);
 });
-delegar(lista, 'click', '[data-acao="montar"]', () => abrirMontador());
+delegar(lista, 'click', '[data-acao="montar"]', () => {
+  const monte = itemCustomizavelPadrao(estado.cardapio);
+  if (monte) abrirMontador({ item: monte });
+});
 delegar(lista, 'click', '[data-acao="limpar-busca"]', () => {
   busca = '';
   $('#busca').value = '';

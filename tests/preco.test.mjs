@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs';
 import { calcularMontagem, precoMinimo, faixa, limiteDoGrupo, dicaDoGrupo } from '../public/assets/js/shared/preco.js';
 
-const { cardapio, casos, por_tamanho: porTamanho } = JSON.parse(readFileSync(new URL('./casos-preco.json', import.meta.url), 'utf8'));
+const { cardapio, casos, por_tamanho: porTamanho, customizavel } = JSON.parse(readFileSync(new URL('./casos-preco.json', import.meta.url), 'utf8'));
 let falhas = 0;
 const conferir = (descricao, obtido, esperado) => {
   const ok = JSON.stringify(obtido) === JSON.stringify(esperado);
@@ -30,26 +30,22 @@ const semTamanho = calcularMontagem(porTamanho.cardapio, { ...porTamanho.casos[0
 conferir('Sem tamanho escolhido ainda: vale o valor do cadastro (Bacon 3)', semTamanho.extras.map((i) => i.preco_extra_centavos), [300]);
 
 console.log('\n"A PARTIR DE"');
-conferir('Monte seu prato: menor tamanho disponível', precoMinimo(cardapio), 2490);
-const nhoque = cardapio.itens.find((i) => i.nome === 'Nhoque quatro queijos');
-conferir('Prato da casa: o menor preço da tabela dele (D87)', precoMinimo(cardapio, nhoque), 3390);
+conferir('Monte sua massa: menor tamanho disponível', precoMinimo(cardapio), 2490);
+const monte = cardapio.itens.find((i) => i.nome === 'Monte sua massa');
+conferir('O mesmo, pelo item', precoMinimo(cardapio, monte), 2490);
+const acai = customizavel.cardapio.itens.find((i) => i.nome === 'Açaí');
+conferir('Customizável sem Tamanho: o preço base', precoMinimo(customizavel.cardapio, acai), 1500);
 
-console.log('\nPRATO DA CASA (PREÇO FIXO POR TAMANHO)');
+console.log('\nITEM CUSTOMIZÁVEL (D129)');
+for (const caso of customizavel.casos) {
+  const r = calcularMontagem(customizavel.cardapio, caso.escolha);
+  conferir(caso.descricao, [r.preco, r.extras.map((i) => i.nome), r.completa], [caso.preco, caso.extras, caso.completa]);
+}
 const inteiro = cardapio.tamanhos.find((t) => t.nome === 'Inteiro').id;
-const fixo = calcularMontagem(cardapio, { item_id: nhoque.id, tamanho_id: inteiro, ingrediente_ids: [999] });
-conferir('Preço do Inteiro vem da tabela; ingrediente mandado pelo cliente é ignorado', [fixo.preco, fixo.extras.length, fixo.completa], [4890, 0, true]);
-conferir('Tamanho sem preço na tabela não fecha o prato', calcularMontagem(cardapio, { item_id: nhoque.id, tamanho_id: 999 }).completa, false);
-
-console.log('\nORIGEM DOS INGREDIENTES DO PRATO (D127)');
-const comOrigem = { ...cardapio, itens: cardapio.itens.map((i) => (i.id === nhoque.id ? { ...i, origens: ['Proteínas'] } : i)) };
-const camarao = cardapio.ingredientes.find((i) => i.nome === 'Camarão');
-const bacon2 = cardapio.ingredientes.find((i) => i.nome === 'Bacon');
-const comCamarao = calcularMontagem(comOrigem, { item_id: nhoque.id, tamanho_id: inteiro, ingrediente_ids: [camarao.id] });
-conferir('Com origem: a opção escolhida soma o extra ao preço da tabela e fecha o prato', [comCamarao.preco, comCamarao.escolhidos.map((i) => i.nome), comCamarao.completa], [4890 + camarao.preco_extra_centavos, ['Camarão'], true]);
-conferir('Com origem: sem opção, ou com opção de outro grupo, o prato não fecha', [
-  calcularMontagem(comOrigem, { item_id: nhoque.id, tamanho_id: inteiro, ingrediente_ids: [] }).completa,
-  calcularMontagem(comOrigem, { item_id: nhoque.id, tamanho_id: inteiro, ingrediente_ids: [bacon2.id] }).completa,
-], [false, false]);
+const comItem = calcularMontagem(cardapio, { ...casos[0].escolha, item_id: monte.id });
+conferir('Com o código do Monte sua massa ou sem código: mesmo preço', comItem.preco, casos[0].preco);
+conferir('Tamanho sem preço no item não fecha o prato', calcularMontagem(cardapio, { ...casos[0].escolha, item_id: monte.id, tamanho_id: 999 }).completa, false);
+conferir('Sem massa no Monte sua massa: não fecha', calcularMontagem(cardapio, { ...casos[0].escolha, item_id: monte.id, massa_id: null, tamanho_id: inteiro }).completa, false);
 
 console.log('\nLIMITE POR GRUPO (D115)');
 conferir('Acompanhamentos até 8, tempero sem limite, dica igual à do servidor', [limiteDoGrupo('Acompanhamentos'), limiteDoGrupo('Tempero'), dicaDoGrupo('Acompanhamentos'), dicaDoGrupo('Tempero'), dicaDoGrupo('Tempero (quanto quiser)'), dicaDoGrupo('Queijos')],

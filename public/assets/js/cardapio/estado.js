@@ -3,7 +3,7 @@
 // então preço alterado ou item esgotado aparece na hora, sem carrinho "velho".
 import { api } from '../shared/api.js';
 import { dadosDaPagina, guardado } from '../shared/dom.js';
-import { calcularMontagem, precoDoPrato } from '../shared/preco.js';
+import { calcularMontagem } from '../shared/preco.js';
 import { taxaDeEntrega } from '../shared/taxa.js';
 import { resumoMontagem } from '../shared/pedido.js';
 
@@ -119,23 +119,20 @@ export function linhasDoCarrinho() {
     if (linha.item_id && !item) problema = 'Saiu do cardápio';
     else if (item && item.estado !== 'disponivel') problema = 'Esgotado';
 
-    if (linha.tipo === 'montado') {
+    // D129: o item customizável vai montado. Um antigo prato da casa salvo como "montado" (hoje padrão) vale pelo preço dele,
+    // como item simples; sem item_id é o "Monte sua massa" de antes de ele virar item.
+    if (linha.tipo === 'montado' && (!item || item.tipo === 'customizavel')) {
       const m = calcularMontagem(c, linha);
-      // Prato da casa tem receita fixa (D87): só o tamanho conta; a cozinha marca o prato inteiro como esgotado.
-      // D127: a opção escolhida na origem do prato (ex.: o recheio) também precisa estar disponível.
-      const partes = item ? [m.tamanho, ...(m.escolhidos ?? [])] : [m.tamanho, m.massa, ...m.molhos, ...m.inclusos, ...m.extras];
-      const semOpcao = item && m.origens?.length && !m.escolhidos?.length && precoDoPrato(item, linha.tamanho_id) !== null;
-      const faltando = !m.completa || (!item && m.inclusos.length + m.extras.length !== new Set(linha.ingrediente_ids).size);
+      if (!problema && !m.item) problema = 'Saiu do cardápio';
+      else if (!problema && m.item.estado !== 'disponivel') problema = 'Esgotado';
+      const partes = [m.tamanho, m.massa, ...m.molhos, ...m.inclusos, ...m.extras];
+      const faltando = !m.completa || m.inclusos.length + m.extras.length !== new Set(linha.ingrediente_ids ?? []).size;
       const esgotada = partes.find((p) => p && p.estado !== 'disponivel');
-      // D128: no "Monte sua massa", ingrediente de um grupo que não aparece mais nele (o carrinho é de antes da mudança).
-      const foraDoMonte = !item && c.monte_grupos ? [...m.inclusos, ...m.extras].find((i) => !c.monte_grupos.includes(i.grupo)) : null;
-      if (!problema && foraDoMonte) problema = `${foraDoMonte.nome} não faz parte do Monte sua massa (toque em Editar)`;
-      if (!problema && semOpcao) problema = `Escolha uma opção de ${m.origens.join(' ou ').toLowerCase()} (toque em Editar)`;
       if (!problema && faltando) problema = 'Uma opção deste prato saiu do cardápio';
       if (!problema && esgotada) problema = `${esgotada.nome} esgotou`;
       return {
         ...linha,
-        nome: item?.nome ?? 'Monte seu prato',
+        nome: m.item?.nome ?? 'Monte seu prato',
         resumo: resumoMontagem({ tamanho: m.tamanho, massa: m.massa, molho: m.molho }),
         montagem: m,
         precoUnit: m.preco,

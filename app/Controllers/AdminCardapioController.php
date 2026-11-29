@@ -9,6 +9,7 @@ use App\Core\Requisicao;
 use App\Core\Resposta;
 use App\Core\Sessao;
 use App\Repositories\CardapioRepository;
+use App\Services\PrecoService;
 use App\Services\TempoDePreparo;
 use App\Repositories\ImagemRepository;
 
@@ -16,6 +17,8 @@ use App\Repositories\ImagemRepository;
 final class AdminCardapioController
 {
     private CardapioRepository $repo;
+    /** Preço base por tamanho do item customizável que está sendo salvo (D129); null = não mexer. @var array<int,?int>|null */
+    private ?array $precosDoItem = null;
 
     public function __construct()
     {
@@ -35,10 +38,9 @@ final class AdminCardapioController
         $dados = $req->json();
         $valores = $this->validar($recurso, $dados, null);
         $valores['ordem'] ??= $this->repo->proximaOrdem($recurso);
-        $id = Banco::transacao(function () use ($recurso, $valores, $dados): int {
+        $id = Banco::transacao(function () use ($recurso, $valores): int {
             $id = $this->repo->criar($recurso, $valores);
-            $this->gravarIngredientesDoItem($recurso, $id, $valores, $dados);
-            $this->gravarOrigensDoItem($recurso, $id, $valores, $dados);
+            $this->gravarPrecosDoItem($recurso, $id);
             return $id;
         });
         Resposta::json($this->repo->buscar($recurso, $id), 201);
@@ -52,10 +54,9 @@ final class AdminCardapioController
         $atual = $this->repo->buscar($recurso, $id) ?? throw ErroHttp::naoEncontrado('Este cadastro não existe mais.');
         $dados = $req->json();
         $valores = $this->validar($recurso, $dados, $atual);
-        Banco::transacao(function () use ($recurso, $id, $valores, $dados): void {
+        Banco::transacao(function () use ($recurso, $id, $valores): void {
             $this->repo->atualizar($recurso, $id, $valores);
-            $this->gravarIngredientesDoItem($recurso, $id, $valores, $dados);
-            $this->gravarOrigensDoItem($recurso, $id, $valores, $dados);
+            $this->gravarPrecosDoItem($recurso, $id);
             if (array_key_exists('preparo_min', $valores)) {
                 TempoDePreparo::recalcularFila(Banco::conexao());   // tempo de preparo mudou: a fila refaz as previsões (D100)
             }
@@ -95,10 +96,10 @@ final class AdminCardapioController
     }
 
     /**
-     * PUT /api/admin/cardapio-precos   corpo: {"monte": {tamanho_id: centavos}, "pratos": {item_id: {tamanho_id: centavos|null}},
+     * PUT /api/admin/cardapio-precos   corpo: {"pratos": {item_id: {tamanho_id: centavos|null}},
      *                                          "acrescimos": {"massas"|"molhos"|"ingredientes": {id: {tamanho_id: centavos|null}}}}
-     * A tabela de preços (D87): "Monte sua massa" e cada prato da casa em cada tamanho. null num prato = tamanho não vendido.
-     * Acréscimos por tamanho (D108): null = usa o valor do cadastro da massa, do molho ou do ingrediente.
+     * A tabela de preços (D87, D129): o preço base de cada item customizável com o grupo Tamanho, em cada tamanho.
+     * null = tamanho não vendido para o item. Acréscimos por tamanho (D108): null = usa o valor do cadastro.
      */
     public function precos(Requisicao $req): void
     {
@@ -106,7 +107,7 @@ final class AdminCardapioController
         $d = $req->json();
         $cardapio = $this->repo->completo();
         $tamanhos = array_column($cardapio['tamanhos'], 'id');
-        $pratos = array_column(array_filter($cardapio['itens'], static fn (array $i): bool => $i['tipo'] === 'prato_casa'), 'id');
+        $pratos = array_column(array_filter($cardapio['itens'], static fn (array $i): bool => PrecoService::usa($i, PrecoService::GRUPO_TAMANHO)), 'id');
         $erros = [];
         $valor = static function (mixed $v, string $campo, bool $vazioPode) use (&$erros): ?int {
             if ($vazioPode && ($v === null || $v === '')) {
@@ -118,12 +119,6 @@ final class AdminCardapioController
             }
             return (int) $v;
         };
-        $monte = [];
-        foreach ((array) ($d['monte'] ?? []) as $tamanhoId => $v) {
-            if (in_array((int) $tamanhoId, $tamanhos, true)) {
-                $monte[(int) $tamanhoId] = $valor($v, "monte.{$tamanhoId}", false) ?? 0;
-            }
-        }
         $porPrato = [];
         foreach ((array) ($d['pratos'] ?? []) as $itemId => $porTamanho) {
             if (!in_array((int) $itemId, $pratos, true) || !is_array($porTamanho)) {
@@ -152,7 +147,7 @@ final class AdminCardapioController
         if ($erros !== []) {
             throw ErroHttp::validacao($erros);
         }
-        Banco::transacao(fn () => $this->repo->definirPrecos($monte, $porPrato, $acrescimos));
+        Banco::transacao(fn () => $this->repo->definirPrecos($porPrato, $acrescimos));
         Resposta::json($this->repo->completo());
     }
 
@@ -215,65 +210,12 @@ final class AdminCardapioController
         return [$tipo, $extensao];
     }
 
-    private function gravarIngredientesDoItem(string $recurso, int $id, array $valores, array $dados): void
+    /** Grava o preço base por tamanho do item customizável (D129), se o formulário mandou. */
+    private function gravarPrecosDoItem(string $recurso, int $id): void
     {
-        if ($recurso !== 'itens' || !array_key_exists('ingrediente_ids', $dados)) {
-            return;
+        if ($recurso === 'itens' && $this->precosDoItem !== null) {
+            $this->repo->definirPrecos([$id => $this->precosDoItem]);
         }
-        $ids = ($valores['tipo'] ?? '') === 'prato_casa' ? array_map('intval', (array) $dados['ingrediente_ids']) : [];
-        $existentes = array_column($this->repo->completo()['ingredientes'], 'id');
-        $this->repo->definirIngredientesDoItem($id, array_values(array_intersect($ids, $existentes)));
-    }
-
-    /**
-     * PUT /api/admin/cardapio-monte   corpo: {"grupos": ["Proteínas", "Acompanhamentos", ...]}
-     * Os grupos de ingredientes que aparecem no "Monte sua massa" (D128). Lista vazia = o cliente escolhe só massa, molho e tamanho.
-     */
-    public function monte(Requisicao $req): void
-    {
-        Sessao::exigir($req, ['admin'], true);
-        $grupos = $req->json()['grupos'] ?? null;
-        if (!is_array($grupos)) {
-            throw ErroHttp::validacao(['grupos' => 'Marque os grupos do Monte sua massa.']);
-        }
-        $grupos = array_values(array_unique(array_filter(array_map(static fn (mixed $g): string => trim((string) $g), $grupos))));
-        $existentes = $this->repo->gruposDeIngredientes();
-        foreach ($grupos as $grupo) {
-            if (!in_array($grupo, $existentes, true)) {
-                throw ErroHttp::validacao(['grupos' => "O grupo \"{$grupo}\" não existe mais nos ingredientes."]);
-            }
-        }
-        $this->repo->definirGruposDoMonte($grupos);
-        Resposta::json($this->repo->completo());
-    }
-
-    /** Quantos grupos um prato pode ter como origem. Hoje um (D127); a tabela item_origens já aceita mais. */
-    public const MAXIMO_DE_ORIGENS = 1;
-
-    /**
-     * Origem dos ingredientes principais do prato da casa (D127): o grupo de onde o cliente escolhe a opção principal.
-     * Só o prato da casa tem origem; item simples (ou prato que virou simples) fica sem. O grupo precisa existir nos ingredientes.
-     */
-    private function gravarOrigensDoItem(string $recurso, int $id, array $valores, array $dados): void
-    {
-        if ($recurso !== 'itens') {
-            return;
-        }
-        $casa = ($valores['tipo'] ?? '') === 'prato_casa';
-        if ($casa && !array_key_exists('origens', $dados)) {
-            return;   // edição que não mexeu na origem
-        }
-        $grupos = $casa ? array_values(array_unique(array_filter(array_map(static fn (mixed $g): string => trim((string) $g), (array) $dados['origens'])))) : [];
-        if (count($grupos) > self::MAXIMO_DE_ORIGENS) {
-            throw ErroHttp::validacao(['origens' => 'Escolha um grupo só.']);
-        }
-        $existentes = $this->repo->gruposDeIngredientes();
-        foreach ($grupos as $grupo) {
-            if (!in_array($grupo, $existentes, true)) {
-                throw ErroHttp::validacao(['origens' => "O grupo \"{$grupo}\" não existe mais nos ingredientes. Escolha outro."]);
-            }
-        }
-        $this->repo->definirOrigensDoItem($id, $grupos);
     }
 
     /**
@@ -340,33 +282,53 @@ final class AdminCardapioController
                 $v['preco_extra_centavos'] = $dinheiro('preco_extra_centavos', false);
                 break;
             case 'itens':
+                // D129: ordem do formulário: nome, descrição, categoria, tipo (padrão ou customizável), grupos, preço, foto e situação.
                 $cardapio = $this->repo->completo();
                 $existe = static fn (string $lista, mixed $id): bool => in_array((int) $id, array_column($cardapio[$lista], 'id'), true);
                 $v['descricao'] = $texto('descricao', 160);
                 $v['categoria_id'] = (int) ($d['categoria_id'] ?? $atual['categoria_id'] ?? 0);
                 if (!$existe('categorias', $v['categoria_id'])) { $erros['categoria_id'] = 'Escolha a categoria.'; }
-                $v['tipo'] = (string) ($d['tipo'] ?? $atual['tipo'] ?? 'simples');
-                if (!in_array($v['tipo'], ['simples', 'prato_casa'], true)) { $erros['tipo'] = 'Tipo de item não aceito.'; }
+                $v['tipo'] = (string) ($d['tipo'] ?? $atual['tipo'] ?? 'padrao');
+                if (!in_array($v['tipo'], ['padrao', 'customizavel'], true)) { $erros['tipo'] = 'Escolha Padrão ou Customizável.'; }
                 $imagem = array_key_exists('imagem', $d) ? $d['imagem'] : ($atual['imagem'] ?? null);
                 if ($imagem !== null && $imagem !== '' && !preg_match('#^/uploads/[a-f0-9]{24}\.(webp|jpg|png)$#', (string) $imagem)) {
                     $erros['imagem'] = 'Envie a foto de novo.';
                 }
                 $v['imagem'] = $imagem ?: null;
-                if ($v['tipo'] === 'prato_casa') {
-                    $v['preco_centavos'] = 0;   // o preço é fixo por tamanho, na aba Preços (item_precos, D87)
-                    $v['massa_id'] = (int) ($d['massa_id'] ?? $atual['massa_id'] ?? 0);
-                    $v['molho_id'] = (int) ($d['molho_id'] ?? $atual['molho_id'] ?? 0);
-                    if (!$existe('massas', $v['massa_id'])) { $erros['massa_id'] = 'Escolha a massa do prato.'; }
-                    if (!$existe('molhos', $v['molho_id'])) { $erros['molho_id'] = 'Escolha o molho do prato.'; }
-                    // Tempo próprio (ex.: lasanha); em branco = o da massa (D100).
-                    $preparo = array_key_exists('preparo_min', $d) ? $d['preparo_min'] : ($atual['preparo_min'] ?? null);
-                    if ($preparo !== null && $preparo !== '' && (!is_numeric($preparo) || (int) $preparo < 1 || (int) $preparo > 180)) { $erros['preparo_min'] = 'Informe de 1 a 180 minutos, ou deixe em branco.'; }
-                    $v['preparo_min'] = $preparo === null || $preparo === '' ? null : (int) $preparo;
+                // Tempo na cozinha (D100): opcional. Customizável sem ele usa o da massa; padrão sem ele não ocupa a cozinha.
+                $preparo = array_key_exists('preparo_min', $d) ? $d['preparo_min'] : ($atual['preparo_min'] ?? null);
+                if ($preparo !== null && $preparo !== '' && (!is_numeric($preparo) || (int) $preparo < 1 || (int) $preparo > 180)) { $erros['preparo_min'] = 'Informe de 1 a 180 minutos, ou deixe em branco.'; }
+                $v['preparo_min'] = $preparo === null || $preparo === '' ? null : (int) $preparo;
+                if ($v['tipo'] === 'customizavel') {
+                    // Só grupos que existem, na ordem em que o cliente escolhe (massa, molho, ingredientes, tamanho).
+                    $pedidos = array_map('strval', (array) (array_key_exists('grupos', $d) ? $d['grupos'] : ($atual['grupos'] ?? [])));
+                    $grupos = array_values(array_filter(array_column(PrecoService::gruposExistentes($cardapio), 'chave'), static fn (string $c): bool => in_array($c, $pedidos, true)));
+                    if ($grupos === []) { $erros['grupos'] = 'Ligue pelo menos um grupo para o cliente escolher.'; }
+                    $v['grupos'] = json_encode($grupos, JSON_UNESCAPED_UNICODE);
+                    if (in_array(PrecoService::GRUPO_TAMANHO, $grupos, true)) {
+                        $v['preco_centavos'] = 0;   // o preço base é por tamanho (item_precos)
+                        if (array_key_exists('precos', $d)) {
+                            $this->precosDoItem = [];
+                            foreach (array_column($cardapio['tamanhos'], 'id') as $tamanhoId) {
+                                $p = ((array) $d['precos'])[$tamanhoId] ?? null;
+                                if ($p === null || $p === '') {
+                                    $this->precosDoItem[$tamanhoId] = null;
+                                } elseif (!is_numeric($p) || (int) $p < 0 || (int) $p > 1_000_000) {
+                                    $erros["precos.{$tamanhoId}"] = 'Informe um valor em reais, de 0 a 10.000.';
+                                } else {
+                                    $this->precosDoItem[$tamanhoId] = (int) $p;
+                                }
+                            }
+                            if (array_filter($this->precosDoItem, static fn (?int $p): bool => $p !== null) === [] && !isset($erros['grupos'])) {
+                                $erros['precos'] = 'Preencha o preço de pelo menos um tamanho.';
+                            }
+                        }
+                    } else {
+                        $v['preco_centavos'] = $dinheiro('preco_centavos', true);
+                    }
                 } else {
+                    $v['grupos'] = null;
                     $v['preco_centavos'] = $dinheiro('preco_centavos', true);
-                    $v['massa_id'] = null;
-                    $v['molho_id'] = null;
-                    $v['preparo_min'] = null;
                 }
                 break;
         }

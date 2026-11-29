@@ -218,18 +218,19 @@ final class PedidoService
                 throw new ErroHttp(409, 'esgotado', "{$doCardapio['nome']} acabou de esgotar. Tire do carrinho para continuar.");
             }
 
-            if (($enviado['tipo'] ?? '') === 'montado') {
-                if ($doCardapio !== null && $doCardapio['tipo'] !== 'prato_casa') {
-                    throw new ErroHttp(422, 'item_invalido', 'Um item do carrinho não é válido.');
-                }
-                $montado = $this->preco->montar($catalogo, $enviado);
+            // D129: item customizável vai montado; item padrão vai simples. Um carrinho salvo antes do D129 pode trazer um antigo
+            // prato da casa (hoje padrão) como "montado": ele entra pelo preço único, sem montagem.
+            if ($doCardapio !== null && $doCardapio['tipo'] === 'customizavel' && ($enviado['tipo'] ?? '') !== 'montado') {
+                throw new ErroHttp(422, 'item_invalido', "Escolha as opções de {$doCardapio['nome']} antes de pôr no carrinho.");
+            }
+            if (($enviado['tipo'] ?? '') === 'montado' && ($doCardapio === null || $doCardapio['tipo'] === 'customizavel')) {
+                $montado = $this->preco->montar($catalogo, $enviado);   // sem item_id: o "Monte sua massa" (carrinho antigo)
                 $linha = [
-                    'item_id' => $itemId, 'tipo' => 'montado',
-                    'nome' => $doCardapio['nome'] ?? 'Monte seu prato',
+                    'item_id' => $montado['item_id'], 'tipo' => 'montado', 'nome' => $montado['nome'],
                     'preco_unit_centavos' => $montado['preco_centavos'], 'montagem' => $montado['montagem'],
                 ];
             } else {
-                if ($doCardapio === null || $doCardapio['tipo'] !== 'simples') {
+                if ($doCardapio === null || $doCardapio['tipo'] !== 'padrao') {
                     throw new ErroHttp(422, 'item_invalido', 'Um item do carrinho não é válido.');
                 }
                 $linha = [

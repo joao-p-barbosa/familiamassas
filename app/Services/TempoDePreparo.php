@@ -145,13 +145,22 @@ final class TempoDePreparo
         }
         $ids = array_map(static fn (array $l): int => (int) $l['id'], $linhas);
         // shortcut: itens do iFood chegam como "simples" e não ocupam boca; mapear o catálogo do iFood quando a loja vender por lá.
-        $itens = $pdo->prepare("SELECT pedido_id, item_id, quantidade, montagem FROM itens_pedido WHERE tipo = 'montado' AND pedido_id IN ("
+        $itens = $pdo->prepare('SELECT pedido_id, item_id, tipo, quantidade, montagem FROM itens_pedido WHERE pedido_id IN ('
             . implode(', ', array_fill(0, count($ids), '?')) . ') ORDER BY id');
         $itens->execute($ids);
         $pratos = [];
         foreach ($itens->fetchAll() as $l) {
-            $massa = (int) (json_decode((string) $l['montagem'], true)['massa']['id'] ?? 0);
-            $minutos = ($l['item_id'] !== null ? ($pratosDaCasa[(int) $l['item_id']] ?? null) : null) ?? $massas[$massa] ?? self::PREPARO_PADRAO_MIN;
+            $doItem = $l['item_id'] !== null ? ($pratosDaCasa[(int) $l['item_id']] ?? null) : null;
+            if ($l['tipo'] !== 'montado') {
+                // D129: item padrão só ocupa a cozinha com tempo de preparo cadastrado (a panqueca sim, o refrigerante não).
+                if ($doItem === null) {
+                    continue;
+                }
+                $minutos = $doItem;
+            } else {
+                $massa = (int) (json_decode((string) $l['montagem'], true)['massa']['id'] ?? 0);
+                $minutos = $doItem ?? $massas[$massa] ?? self::PREPARO_PADRAO_MIN;
+            }
             for ($n = 0; $n < (int) $l['quantidade']; $n++) {
                 $pratos[(int) $l['pedido_id']][] = $minutos;
             }

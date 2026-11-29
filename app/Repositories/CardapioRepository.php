@@ -19,7 +19,8 @@ final class CardapioRepository
         'massas'       => ['colunas' => ['nome', 'descricao', 'acrescimo_centavos', 'preparo_min', 'ordem', 'estado'], 'estados' => ['disponivel', 'esgotado', 'oculto']],
         'molhos'       => ['colunas' => ['nome', 'descricao', 'acrescimo_centavos', 'cor', 'ordem', 'estado'], 'estados' => ['disponivel', 'esgotado', 'oculto']],
         'ingredientes' => ['colunas' => ['nome', 'grupo', 'preco_extra_centavos', 'ordem', 'estado'], 'estados' => ['disponivel', 'esgotado', 'oculto']],
-        'itens'        => ['colunas' => ['categoria_id', 'tipo', 'nome', 'descricao', 'preco_centavos', 'imagem', 'massa_id', 'molho_id', 'preparo_min', 'ordem', 'estado'], 'estados' => ['disponivel', 'esgotado', 'oculto']],
+        // D129: massa_id e molho_id (a receita do antigo prato da casa) ficam no banco sem uso e não são mais gravados.
+        'itens'        => ['colunas' => ['categoria_id', 'tipo', 'nome', 'descricao', 'preco_centavos', 'imagem', 'preparo_min', 'ordem', 'estado', 'grupos'], 'estados' => ['disponivel', 'esgotado', 'oculto']],
     ];
 
     /** Cadastros cujo valor pode mudar com o tamanho do prato (D108), na tabela acrescimo_precos. */
@@ -35,22 +36,12 @@ final class CardapioRepository
         foreach (array_keys(self::RECURSOS) as $recurso) {
             $dados[$recurso] = array_map([$this, 'tipar'], $pdo->query("SELECT * FROM {$recurso} ORDER BY ordem, id")->fetchAll());
         }
-        $porItem = [];
-        foreach ($pdo->query('SELECT item_id, ingrediente_id FROM item_ingredientes ORDER BY ingrediente_id') as $linha) {
-            $porItem[(int) $linha['item_id']][] = (int) $linha['ingrediente_id'];
-        }
-        $origens = [];
-        foreach ($pdo->query('SELECT item_id, grupo FROM item_origens ORDER BY grupo') as $linha) {
-            $origens[(int) $linha['item_id']][] = (string) $linha['grupo'];
-        }
         $precos = [];
         foreach ($pdo->query('SELECT item_id, tamanho_id, preco_centavos FROM item_precos ORDER BY tamanho_id') as $linha) {
             $precos[(int) $linha['item_id']][] = ['tamanho_id' => (int) $linha['tamanho_id'], 'preco_centavos' => (int) $linha['preco_centavos']];
         }
         foreach ($dados['itens'] as &$item) {
-            $item['ingrediente_ids'] = $porItem[$item['id']] ?? [];
-            $item['precos'] = $precos[$item['id']] ?? [];   // prato da casa: preço fixo por tamanho (D87)
-            $item['origens'] = $origens[$item['id']] ?? [];   // D127: grupo de onde o cliente escolhe a opção principal; [] = prato fechado
+            $item['precos'] = $precos[$item['id']] ?? [];   // customizável com o grupo Tamanho: preço base por tamanho (D129)
         }
         unset($item);
         // D108: acréscimo por tamanho de massas, molhos e ingredientes. Só os tamanhos preenchidos; o resto usa o valor do cadastro.
@@ -64,29 +55,7 @@ final class CardapioRepository
             }
             unset($opcao);
         }
-        $dados['monte_grupos'] = $this->gruposDoMonte();   // D128: os grupos que aparecem no "Monte sua massa"
         return $dados;
-    }
-
-    /** Chave da configuração com os grupos do "Monte sua massa" (D128), em JSON. Sem ela, valem todos os grupos (como antes). */
-    public const CHAVE_GRUPOS_DO_MONTE = 'monte_grupos';
-
-    /**
-     * Grupos de ingredientes que aparecem no "Monte sua massa" (D128), na ordem do cardápio. Nunca configurado: todos.
-     * Grupo que deixou de existir sai sozinho. Grupo novo só aparece depois de marcado (ex.: "Recheios", que é das panquecas).
-     * @return list<string>
-     */
-    public function gruposDoMonte(): array
-    {
-        $todos = $this->gruposDeIngredientes();
-        $salvo = json_decode((new ConfigRepository())->get(self::CHAVE_GRUPOS_DO_MONTE, ''), true);
-        return is_array($salvo) ? array_values(array_filter($todos, static fn (string $g): bool => in_array($g, $salvo, true))) : $todos;
-    }
-
-    /** @param list<string> $grupos */
-    public function definirGruposDoMonte(array $grupos): void
-    {
-        (new ConfigRepository())->salvar([self::CHAVE_GRUPOS_DO_MONTE => json_encode(array_values(array_unique($grupos)), JSON_UNESCAPED_UNICODE)]);
     }
 
     /** Cardápio que o cliente vê: sem nada oculto. Esgotados continuam (aparecem desabilitados). */
@@ -94,8 +63,8 @@ final class CardapioRepository
     {
         $dados = $this->completo();
         $visivel = static fn (array $linha): bool => $linha['estado'] !== 'oculto';
-        foreach (array_keys(self::RECURSOS) as $recurso) {
-            $dados[$recurso] = array_values(array_filter($dados[$recurso], $visivel));
+        foreach ($dados as $recurso => $linhas) {
+            $dados[$recurso] = array_values(array_filter($linhas, $visivel));
         }
         $categorias = array_column($dados['categorias'], null, 'id');
         $dados['itens'] = array_values(array_filter($dados['itens'], static fn (array $item): bool => isset($categorias[$item['categoria_id']])));
@@ -153,48 +122,15 @@ final class CardapioRepository
         return (int) $sql->fetchColumn();
     }
 
-    /** @param list<int> $ingredienteIds */
-    public function definirIngredientesDoItem(int $itemId, array $ingredienteIds): void
-    {
-        $pdo = Banco::conexao();
-        $pdo->prepare('DELETE FROM item_ingredientes WHERE item_id = ?')->execute([$itemId]);
-        $insere = $pdo->prepare('INSERT INTO item_ingredientes (item_id, ingrediente_id) VALUES (?, ?)');
-        foreach (array_unique($ingredienteIds) as $ingredienteId) {
-            $insere->execute([$itemId, $ingredienteId]);
-        }
-    }
-
-    /** Origem dos ingredientes principais do prato (D127). @param list<string> $grupos [] = prato fechado */
-    public function definirOrigensDoItem(int $itemId, array $grupos): void
-    {
-        $pdo = Banco::conexao();
-        $pdo->prepare('DELETE FROM item_origens WHERE item_id = ?')->execute([$itemId]);
-        $insere = $pdo->prepare('INSERT INTO item_origens (item_id, grupo) VALUES (?, ?)');
-        foreach (array_unique($grupos) as $grupo) {
-            $insere->execute([$itemId, $grupo]);
-        }
-    }
-
-    /** Os grupos de ingredientes que existem (inclusive os de ingredientes ocultos), na ordem do cardápio. @return list<string> */
-    public function gruposDeIngredientes(): array
-    {
-        return array_values(array_unique(array_map('strval', Banco::conexao()->query('SELECT grupo FROM ingredientes ORDER BY ordem, id')->fetchAll(\PDO::FETCH_COLUMN))));
-    }
-
     /**
-     * Grava a tabela de preços (D87): o "Monte sua massa" em cada tamanho e cada prato da casa em cada tamanho.
-     * Valor null num prato = aquele tamanho não é vendido para ele.
-     * @param array<int,int> $monte tamanho_id => centavos
+     * Grava a tabela de preços (D87, D129): o preço base de cada item customizável com o grupo Tamanho, em cada tamanho.
+     * Valor null = aquele tamanho não é vendido para o item.
      * @param array<int,array<int,?int>> $pratos item_id => [tamanho_id => centavos|null]
      * @param array<string,array<int,array<int,?int>>> $acrescimos massas|molhos|ingredientes => [id => [tamanho_id => centavos|null]] (D108)
      */
-    public function definirPrecos(array $monte, array $pratos, array $acrescimos = []): void
+    public function definirPrecos(array $pratos, array $acrescimos = []): void
     {
         $pdo = Banco::conexao();
-        $tamanho = $pdo->prepare('UPDATE tamanhos SET preco_centavos = ? WHERE id = ?');
-        foreach ($monte as $tamanhoId => $centavos) {
-            $tamanho->execute([$centavos, $tamanhoId]);
-        }
         $apaga = $pdo->prepare('DELETE FROM item_precos WHERE item_id = ? AND tamanho_id = ?');
         $insere = $pdo->prepare('INSERT INTO item_precos (item_id, tamanho_id, preco_centavos) VALUES (?, ?, ?)');
         foreach ($pratos as $itemId => $porTamanho) {
@@ -233,9 +169,13 @@ final class CardapioRepository
         return array_intersect_key($valores, array_flip(self::RECURSOS[$recurso]['colunas']));
     }
 
-    /** O PDO devolve tudo como texto no SQLite antigo; aqui números viram números de verdade. */
+    /** O PDO devolve tudo como texto no SQLite antigo; aqui números viram números de verdade e os grupos do item, uma lista. */
     private function tipar(array $linha): array
     {
+        if (array_key_exists('grupos', $linha)) {
+            $grupos = is_string($linha['grupos']) ? json_decode($linha['grupos'], true) : null;
+            $linha['grupos'] = is_array($grupos) ? array_values($grupos) : [];
+        }
         foreach (self::INTEIROS as $coluna) {
             if (array_key_exists($coluna, $linha) && $linha[$coluna] !== null) {
                 $linha[$coluna] = (int) $linha[$coluna];

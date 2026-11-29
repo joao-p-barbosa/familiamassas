@@ -36,7 +36,7 @@ function linhaHtml(l) {
           <output class="quantidade__valor">${l.quantidade}</output>
           <button type="button" class="quantidade__botao" data-acao="mais" aria-label="Aumentar" ${l.quantidade >= 20 ? 'disabled' : ''}>${icone('mais', 16)}</button>
         </div>
-        ${l.tipo === 'montado' ? '<button type="button" class="botao botao--fantasma botao--p" data-acao="editar">Editar</button>' : ''}
+        ${l.montagem ? '<button type="button" class="botao botao--fantasma botao--p" data-acao="editar">Editar</button>' : ''}
       </div>
     </li>`;
 }

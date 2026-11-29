@@ -1,10 +1,10 @@
-// "Monte seu prato": massa → molho → ingredientes → tamanho → finalização → revisão.
-// Prato da casa (receita fixa, D87): tamanho → finalização → revisão.
+// Montador do item customizável (D129): massa → molho → ingredientes → tamanho → finalização → revisão, só com os passos dos
+// grupos ligados no item (o "Monte sua massa" tem todos; um açaí pode ter só tamanho e coberturas).
 // As escolhas ficam em `m.escolha` e nunca se perdem ao ir e voltar entre os passos.
 import { $, $$, esc, delegar } from '../shared/dom.js';
 import { icone, iconeMassa, iconePorcao } from '../shared/icones.js';
 import { reais, acrescimo, plural } from '../shared/formato.js';
-import { calcularMontagem, precoDoPrato, noTamanho, faixa, idsDosMolhos, limiteDoGrupo, dicaDoGrupo, repeteNoGrupo, nomeComPorcoes } from '../shared/preco.js';
+import { calcularMontagem, precoDoPrato, noTamanho, faixa, idsDosMolhos, limiteDoGrupo, dicaDoGrupo, repeteNoGrupo, nomeComPorcoes, usa, gruposDeIngredientes, itemCustomizavelPadrao, GRUPO_TAMANHO, GRUPO_MASSA, GRUPO_MOLHO } from '../shared/preco.js';
 import { abrirFolha, fecharFolha } from '../shared/folha.js';
 import { avisar } from '../shared/avisos.js';
 import { estado, adicionarAoCarrinho, atualizarLinha } from './estado.js';
@@ -17,24 +17,23 @@ const PASSO = {
   final: { id: 'final', rotulo: 'Finalização', titulo: 'Para finalizar' },
   revisao: { id: 'revisao', rotulo: 'Revisão', titulo: 'Confira seu prato' },
 };
-const PASSOS_MONTE = ['massa', 'molho', 'ingredientes', 'tamanho', 'final', 'revisao'].map((id) => PASSO[id]);
-const PASSOS_CASA = ['tamanho', 'final', 'revisao'].map((id) => PASSO[id]);
-// D127: prato da casa com origem configurada (ex.: Panqueca → Recheios): primeiro o cliente escolhe UMA opção daquele grupo.
-const passosDaCasa = (casa) => (casa.origens?.length
-  ? [{ id: 'opcao', rotulo: casa.origens.join(' / '), titulo: '' }, ...PASSOS_CASA]
-  : PASSOS_CASA);
-/** As opções da origem do prato: ingredientes visíveis do grupo configurado, na ordem do cardápio. */
-const opcoesDaOrigem = () => estado.cardapio.ingredientes.filter((i) => m.itemCasa?.origens?.includes(i.grupo));
-const textoDaOrigem = () => (m.itemCasa?.origens ?? []).join(' ou ').toLowerCase();
-let PASSOS = PASSOS_MONTE;   // trocado a cada abertura: prato da casa tem menos passos
-let REVISAO = PASSOS.length - 1;
+/** Os passos do item: só os grupos ligados nele, mais finalização e revisão. */
+const passosDoItem = (item) => [
+  usa(item, GRUPO_MASSA) && 'massa',
+  usa(item, GRUPO_MOLHO) && 'molho',
+  gruposDeIngredientes(estado.cardapio, item).length > 0 && 'ingredientes',
+  usa(item, GRUPO_TAMANHO) && 'tamanho',
+  'final', 'revisao',
+].filter(Boolean).map((id) => PASSO[id]);
+let PASSOS = [];   // trocado a cada abertura, conforme o item
+let REVISAO = 0;
 const indice = (id) => PASSOS.findIndex((p) => p.id === id);
 
 const dialogo = $('#folha-montador');
 const escolhaVazia = () => ({ tamanho_id: null, massa_id: null, molho_ids: [], ingrediente_ids: [], observacoes: '', quantidade: 1 });
 
 let m = null;          // montagem em andamento
-let rascunho = null;   // última montagem livre fechada sem adicionar: volta ao reabrir
+let rascunho = null;   // última montagem fechada sem adicionar: volta ao reabrir o mesmo item
 
 /** Esquece a montagem que ficou pela metade (ao trocar de atendimento, ela não é da conta nova). */
 export function limparRascunho() {
@@ -42,37 +41,38 @@ export function limparRascunho() {
 }
 
 const disponivel = (o) => o && o.estado === 'disponivel';
-const calculo = (escolha = m.escolha) => calcularMontagem(estado.cardapio, { ...escolha, item_id: m.itemCasa?.id ?? null });
-/** Tamanho que pode ser pedido agora: disponível e, no prato da casa, com preço cadastrado. */
-const tamanhoVende = (t) => disponivel(t) && (!m.itemCasa || precoDoPrato(m.itemCasa, t.id) !== null);
+const calculo = (escolha = m.escolha) => calcularMontagem(estado.cardapio, { ...escolha, item_id: m.item.id });
+/** Tamanho que pode ser pedido agora: disponível e com preço cadastrado no item. */
+const tamanhoVende = (t) => disponivel(t) && precoDoPrato(m.item, t.id) !== null;
 
 /**
- * @param {{ itemCasa?: object, linha?: object }} opcoes
- *   itemCasa: prato da casa que serve de ponto de partida;  linha: linha do carrinho sendo editada.
+ * @param {{ item?: object, linha?: object }} opcoes
+ *   item: o item customizável a montar;  linha: linha do carrinho sendo editada (sem item_id: o "Monte sua massa" de antes do D129).
  */
-export function abrirMontador({ itemCasa = null, linha = null } = {}) {
+export function abrirMontador({ item = null, linha = null } = {}) {
   const c = estado.cardapio;
-  const casa = linha ? (linha.item_id ? c.itens.find((i) => i.id === linha.item_id) ?? null : null) : itemCasa;
-  PASSOS = casa ? passosDaCasa(casa) : PASSOS_MONTE;
+  const doItem = (linha ? c.itens.find((i) => i.id === linha.item_id) : item) ?? itemCustomizavelPadrao(c);
+  if (!doItem) return;
+  PASSOS = passosDoItem(doItem);
   REVISAO = PASSOS.length - 1;
   if (linha) {
-    m = { passo: REVISAO, alcancado: REVISAO, itemCasa: casa, uid: linha.uid,
+    m = { passo: REVISAO, alcancado: REVISAO, item: doItem, uid: linha.uid,
           escolha: { ...escolhaVazia(), ...structuredClone(linha) } };
     m.escolha.molho_ids = idsDosMolhos(m.escolha);
     delete m.escolha.molho_id;
-  } else if (itemCasa) {
-    m = { passo: 0, alcancado: 0, itemCasa, uid: null, escolha: escolhaVazia() };
-  } else {
-    m = rascunho ?? { passo: 0, alcancado: 0, itemCasa: null, uid: null, escolha: escolhaVazia() };
+  } else if (rascunho?.item.id === doItem.id) {
+    m = rascunho;
     rascunho = null;
+  } else {
+    m = { passo: 0, alcancado: 0, item: doItem, uid: null, escolha: escolhaVazia() };
   }
   limparIndisponiveis();
   desenharCasca();
   desenharPasso(0);
   abrirFolha(dialogo, {
     aoFechar: () => {
-      // Fechou sem adicionar uma montagem livre: guarda para a pessoa não recomeçar do zero.
-      if (m && !m.uid && !m.itemCasa && m.escolha.massa_id) rascunho = m;
+      // Fechou sem adicionar: guarda para a pessoa não recomeçar do zero.
+      if (m && !m.uid && m.alcancado > 0) rascunho = m;
       m = null;
     },
   });
@@ -86,10 +86,6 @@ function limparIndisponiveis() {
   if (!ok(c.massas, m.escolha.massa_id)) m.escolha.massa_id = null;
   m.escolha.molho_ids = m.escolha.molho_ids.filter((id) => ok(c.molhos, id));
   m.escolha.ingrediente_ids = m.escolha.ingrediente_ids.filter((id) => ok(c.ingredientes, id));
-  // Monte sua massa: tira o ingrediente de um grupo que deixou de aparecer nele (D128).
-  if (!m.itemCasa && c.monte_grupos) m.escolha.ingrediente_ids = m.escolha.ingrediente_ids.filter((id) => c.monte_grupos.includes(c.ingredientes.find((o) => o.id === id)?.grupo));
-  // Prato da casa: só vale a opção da origem (uma); prato fechado não leva ingrediente escolhido.
-  if (m.itemCasa) m.escolha.ingrediente_ids = m.escolha.ingrediente_ids.filter((id) => opcoesDaOrigem().some((o) => o.id === id)).slice(0, 1);
   if (m.passo === REVISAO && !calculo().completa) {
     m.passo = PASSOS.findIndex((p) => !passoResolvido(p.id));
   }
@@ -99,7 +95,6 @@ function passoResolvido(id) {
   if (id === 'tamanho') return m.escolha.tamanho_id !== null;
   if (id === 'massa') return m.escolha.massa_id !== null;
   if (id === 'molho') return m.escolha.molho_ids.length > 0;
-  if (id === 'opcao') return m.escolha.ingrediente_ids.length === 1;
   return true;
 }
 
@@ -137,8 +132,7 @@ function desenharCasca() {
 function desenharPasso(direcao) {
   const passo = PASSOS[m.passo];
   m.alcancado = Math.max(m.alcancado, m.passo);
-  $('#montador-titulo').textContent = passo.id === 'opcao' ? `${m.itemCasa.nome}: escolha ${textoDaOrigem()}`
-    : passo.id === 'tamanho' && m.itemCasa ? `${m.itemCasa.nome}: qual o tamanho?` : passo.titulo;
+  $('#montador-titulo').textContent = m.passo === 0 && passo.id !== 'massa' && passo.id !== 'final' ? `${m.item.nome}: ${passo.titulo.toLowerCase()}` : passo.titulo;
 
   const corpo = $('#montador-corpo');
   corpo.innerHTML = `<div class="montador__conteudo" style="--dir: ${direcao}">${CONTEUDO[passo.id]()}</div>`;
@@ -196,25 +190,6 @@ const CONTEUDO = {
       })).join('')}
     </fieldset>`,
 
-  // D127: as opções do grupo de origem do prato, uma só (ex.: o recheio da panqueca). Esgotada aparece desabilitada.
-  opcao: () => {
-    const opcoes = opcoesDaOrigem();
-    if (!opcoes.some(disponivel)) {
-      return `<p class="montador__aviso" role="status">${icone('info', 18)}<span>Nenhuma opção de ${esc(textoDaOrigem())} disponível agora para ${esc(m.itemCasa.nome)}. Escolha outro prato ou fale com a loja.</span></p>`;
-    }
-    return `
-    <fieldset class="grupo-opcoes">
-      <legend class="so-leitor">Escolha ${esc(textoDaOrigem())}</legend>
-      ${opcoes.map((i) => `
-        <label class="opcao">
-          <input class="opcao__entrada" type="radio" name="opcao" value="${i.id}" ${m.escolha.ingrediente_ids[0] === i.id ? 'checked' : ''} ${disponivel(i) ? '' : 'disabled'}>
-          ${marca}
-          <span class="opcao__corpo"><span class="opcao__titulo">${esc(i.nome)}</span></span>
-          <span class="opcao__lado">${disponivel(i) ? lado(i, 'preco_extra_centavos') : esgotado}</span>
-        </label>`).join('')}
-    </fieldset>`;
-  },
-
   massa: () => `
     <fieldset class="grupo-opcoes grupo-opcoes--duas">
       <legend class="so-leitor">Massa</legend>
@@ -242,13 +217,10 @@ const CONTEUDO = {
     </fieldset>`,
 
   ingredientes: () => {
-    const grupos = new Map();
-    // D128: só os grupos marcados para o "Monte sua massa" (ex.: Recheios é das panquecas e fica de fora).
-    const doMonte = estado.cardapio.monte_grupos;
-    for (const i of estado.cardapio.ingredientes.filter((x) => !doMonte || doMonte.includes(x.grupo))) {
-      if (!grupos.has(i.grupo)) grupos.set(i.grupo, []);
-      grupos.get(i.grupo).push(i);
-    }
+    // D129: só os grupos ligados no item, na ordem do cadastro.
+    const ligados = gruposDeIngredientes(estado.cardapio, m.item);
+    const grupos = new Map(ligados.map((g) => [g, []]));
+    for (const i of estado.cardapio.ingredientes) grupos.get(i.grupo)?.push(i);
     return `
       <div class="contador" id="montador-contador" role="status" aria-live="polite"></div>
       ${[...grupos].map(([grupo, lista]) => `
@@ -305,7 +277,7 @@ const CONTEUDO = {
 
   revisao: () => {
     const r = calculo();
-    if (m.itemCasa) return revisaoCasa(r);
+    const tem = (id) => indice(id) >= 0;
     const linha = (rotulo, valor, passo, lado = '') => `
       <div class="revisao__linha">
         <dt>${rotulo}</dt>
@@ -315,11 +287,11 @@ const CONTEUDO = {
     const nomes = (lista) => lista.map((i) => esc(nomeComPorcoes(i))).join(', ');
     return `
       <dl class="revisao">
-        ${linha('Massa', esc(r.massa.nome), indice('massa'), acrescimo(r.massa.acrescimo_centavos))}
-        ${linha(r.molhos.length > 1 ? 'Molhos' : 'Molho', esc(r.molho.nome), indice('molho'), acrescimo(r.molho.acrescimo_centavos))}
-        ${r.inclusos.length || !r.extras.length ? linha('Ingredientes', r.inclusos.length ? nomes(r.inclusos) : 'Nenhum', indice('ingredientes')) : ''}
-        ${r.extras.length ? linha('Extras', nomes(r.extras), indice('ingredientes'), `+ ${reais(r.valorExtras)}`) : ''}
-        ${linha('Tamanho', `${esc(r.tamanho.nome)}${r.tamanho.descricao ? ` (${esc(r.tamanho.descricao)})` : ''}`, indice('tamanho'), reais(r.tamanho.preco_centavos))}
+        ${tem('massa') ? linha('Massa', esc(r.massa.nome), indice('massa'), acrescimo(r.massa.acrescimo_centavos)) : ''}
+        ${tem('molho') ? linha(r.molhos.length > 1 ? 'Molhos' : 'Molho', esc(r.molho.nome), indice('molho'), acrescimo(r.molho.acrescimo_centavos)) : ''}
+        ${tem('ingredientes') && (r.inclusos.length || !r.extras.length) ? linha('Ingredientes', r.inclusos.length ? nomes(r.inclusos) : 'Nenhum', indice('ingredientes')) : ''}
+        ${tem('ingredientes') && r.extras.length ? linha('Extras', nomes(r.extras), indice('ingredientes'), `+ ${reais(r.valorExtras)}`) : ''}
+        ${tem('tamanho') ? linha('Tamanho', `${esc(r.tamanho.nome)}${r.tamanho.descricao ? ` (${esc(r.tamanho.descricao)})` : ''}`, indice('tamanho'), reais(r.tamanho.preco_centavos)) : ''}
         ${linha('Observações', m.escolha.observacoes ? esc(m.escolha.observacoes) : 'Nenhuma', indice('final'))}
       </dl>
       <div class="montador__quantidade">
@@ -328,37 +300,6 @@ const CONTEUDO = {
       </div>`;
   },
 };
-
-/** Revisão do prato da casa: a receita é fixa; mudam a opção da origem (D127), o tamanho e a observação. */
-function revisaoCasa(r) {
-  const escolhidos = new Set((r.escolhidos ?? []).map((i) => i.id));
-  const receita = r.inclusos.filter((i) => !escolhidos.has(i.id));
-  const nomes = [r.massa?.nome, r.molho && `molho ${r.molho.nome}`, ...receita.map((i) => i.nome)].filter(Boolean).map(esc).join(', ');
-  const opcao = r.escolhidos?.[0];
-  return `
-    <dl class="revisao">
-      <div class="revisao__linha"><dt>Prato</dt><dd>${esc(m.itemCasa.nome)}${nomes ? `<br><span class="opcao__descricao">${nomes}</span>` : ''}</dd></div>
-      ${opcao ? `
-      <div class="revisao__linha">
-        <dt>${esc(m.itemCasa.origens.join(' / '))}</dt>
-        <dd>${esc(opcao.nome)}${opcao.preco_extra_centavos ? `<span class="revisao__valor numero">${acrescimo(opcao.preco_extra_centavos)}</span>` : ''}</dd>
-        <button type="button" class="revisao__alterar" data-ir="${indice('opcao')}">Alterar<span class="so-leitor"> ${esc(textoDaOrigem())}</span></button>
-      </div>` : ''}
-      <div class="revisao__linha">
-        <dt>Tamanho</dt>
-        <dd>${esc(r.tamanho.nome)}${r.tamanho.descricao ? ` (${esc(r.tamanho.descricao)})` : ''}<span class="revisao__valor numero">${reais(r.preco - r.valorExtras)}</span></dd>
-        <button type="button" class="revisao__alterar" data-ir="${indice('tamanho')}">Alterar<span class="so-leitor"> tamanho</span></button>
-      </div>
-      <div class="revisao__linha">
-        <dt>Observações</dt><dd>${m.escolha.observacoes ? esc(m.escolha.observacoes) : 'Nenhuma'}</dd>
-        <button type="button" class="revisao__alterar" data-ir="${indice('final')}">Alterar<span class="so-leitor"> observações</span></button>
-      </div>
-    </dl>
-    <div class="montador__quantidade">
-      <span class="campo__rotulo" id="rotulo-quantidade">Quantidade</span>
-      ${quantidadeHtml()}
-    </div>`;
-}
 
 function quantidadeHtml() {
   return `
@@ -378,7 +319,6 @@ function valorDoPasso(id) {
   const nome = (lista, chave) => lista.find((o) => o.id === m.escolha[chave])?.nome ?? '';
   switch (id) {
     case 'tamanho': return nome(c.tamanhos, 'tamanho_id');
-    case 'opcao': return c.ingredientes.find((o) => o.id === m.escolha.ingrediente_ids[0])?.nome ?? '';
     case 'massa': return nome(c.massas, 'massa_id');
     case 'molho': return c.molhos.filter((o) => m.escolha.molho_ids.includes(o.id)).map((o) => o.nome).join(', ');
     case 'ingredientes': return m.escolha.ingrediente_ids.length ? plural(m.escolha.ingrediente_ids.length, 'ingrediente', 'ingredientes') : 'Nenhum';
@@ -419,7 +359,7 @@ function atualizar() {
   const avancar = $('#montador-avancar');
   avancar.disabled = !passoResolvido(passo);
   $('#montador-avancar-texto').textContent = m.passo < REVISAO ? 'Continuar' : m.uid ? 'Salvar' : 'Adicionar';
-  $('#montador-valor').textContent = r.tamanho ? reais(m.passo >= REVISAO - 1 ? r.preco * m.escolha.quantidade : r.preco) : '';
+  $('#montador-valor').textContent = r.tamanho || !usa(m.item, GRUPO_TAMANHO) ? reais(m.passo >= REVISAO - 1 ? r.preco * m.escolha.quantidade : r.preco) : '';
 
   const quantidade = $('#montador-quantidade');
   if (quantidade) {
@@ -476,7 +416,7 @@ function concluir() {
     irPara(PASSOS.findIndex((p) => !passoResolvido(p.id)));
     return;
   }
-  const linha = { tipo: 'montado', ...structuredClone(m.escolha), item_id: m.itemCasa?.id ?? null };
+  const linha = { tipo: 'montado', ...structuredClone(m.escolha), item_id: m.item.id };
   const editando = m.uid;
   if (editando) atualizarLinha(editando, linha);
   else adicionarAoCarrinho(linha);
@@ -522,8 +462,6 @@ delegar(dialogo, 'change', 'input, textarea', (e, campo) => {
       }
     }
     m.escolha[chave] = campo.checked ? [...m.escolha[chave], id] : m.escolha[chave].filter((x) => x !== id);
-  } else if (campo.name === 'opcao') {
-    m.escolha.ingrediente_ids = [Number(campo.value)];   // D127: uma opção da origem do prato
   } else if (campo.name === 'observacoes') {
     m.escolha.observacoes = campo.value.trim();
   } else if (campo.type === 'radio') {

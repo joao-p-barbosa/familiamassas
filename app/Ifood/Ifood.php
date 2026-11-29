@@ -1011,7 +1011,7 @@ final class Ifood
         $prato = $simples[0] ?? ['id' => 0, 'nome' => 'Prato de teste', 'preco_centavos' => 3490];
         $bebida = null;
         foreach ($simples as $i) {
-            if ($i['tipo'] === 'simples' && $i['id'] !== $prato['id']) {
+            if ($i['tipo'] === 'padrao' && $i['id'] !== $prato['id']) {
                 $bebida = $i;
                 break;
             }

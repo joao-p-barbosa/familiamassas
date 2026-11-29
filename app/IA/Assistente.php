@@ -426,7 +426,7 @@ final class Assistente
             : 'CARDÁPIO (preços em reais). O prato é montado pelo cliente no link do cardápio.'];
 
         if ($d['tamanhos'] !== []) {
-            $l[] = 'Tamanhos do "Monte sua massa" (preço base): ' . implode('; ', array_map(static fn (array $t): string => $cod('T', $t) . "{$t['nome']}" . ($t['descricao'] !== '' ? " ({$t['descricao']})" : '') . ': ' . self::reais($t['preco_centavos']) . $marca($t), $d['tamanhos'])) . '.';
+            $l[] = 'Tamanhos (o preço de cada um está no item que usa tamanho): ' . implode('; ', array_map(static fn (array $t): string => $cod('T', $t) . "{$t['nome']}" . ($t['descricao'] !== '' ? " ({$t['descricao']})" : '') . $marca($t), $d['tamanhos'])) . '.';
         }
         if ($d['massas'] !== []) {
             $l[] = 'Massas: ' . implode('; ', array_map(static fn (array $m): string => $cod('M', $m) . $m['nome'] . $porTamanho($m, 'acrescimo_centavos') . $marca($m), $d['massas'])) . '.';
@@ -436,21 +436,17 @@ final class Assistente
         }
         $grupos = [];
         foreach ($d['ingredientes'] as $i) {
-            if (in_array($i['grupo'], $d['monte_grupos'] ?? [$i['grupo']], true)) {   // D128: só os grupos do "Monte sua massa"
-                $grupos[$i['grupo']][] = $cod('I', $i) . $i['nome'] . $porTamanho($i, 'preco_extra_centavos') . $marca($i);
-            }
+            $grupos[$i['grupo']][] = $cod('I', $i) . $i['nome'] . $porTamanho($i, 'preco_extra_centavos') . $marca($i);
         }
         foreach ($grupos as $grupo => $nomes) {
-            $l[] = "Ingredientes do \"Monte sua massa\" ({$grupo}): " . implode('; ', $nomes) . '.';
+            $l[] = "Ingredientes ({$grupo}): " . implode('; ', $nomes) . '.';
         }
         if ($grupos !== []) {
-            $l[] = 'No "Monte sua massa", o ingrediente sem valor entre parênteses vem sem custo; o que tem valor é somado ao preço base.';
+            $l[] = 'No item customizável, o ingrediente sem valor entre parênteses vem sem custo; o que tem valor é somado ao preço base.';
         }
 
-        $ingredientes = array_column($d['ingredientes'], 'nome', 'id');
         $tamanhos = array_column($d['tamanhos'], 'nome', 'id');
-        $massas = array_column($d['massas'], 'nome', 'id');
-        $molhos = array_column($d['molhos'], 'nome', 'id');
+        $nomesDosGrupos = array_column(PrecoService::gruposExistentes($d), 'nome', 'chave');
         foreach ($d['categorias'] as $categoria) {
             $itens = array_filter($d['itens'], static fn (array $i): bool => $i['categoria_id'] === $categoria['id']);
             if ($itens === []) {
@@ -458,22 +454,13 @@ final class Assistente
             }
             $l[] = "{$categoria['nome']}:";
             foreach ($itens as $i) {
-                if ($i['tipo'] === 'prato_casa') {
-                    $comp = array_filter([
-                        isset($massas[$i['massa_id']]) ? 'massa ' . $massas[$i['massa_id']] : null,
-                        isset($molhos[$i['molho_id']]) ? 'molho ' . $molhos[$i['molho_id']] : null,
-                        $i['ingrediente_ids'] !== [] ? 'com ' . implode(', ', array_map(static fn (int $id): string => $ingredientes[$id] ?? '', $i['ingrediente_ids'])) : null,
-                    ]);
-                    $precos = implode(', ', array_map(static fn (array $p): string => ($comCodigos ? "[T{$p['tamanho_id']}] " : '') . ($tamanhos[$p['tamanho_id']] ?? '') . ' ' . self::reais($p['preco_centavos']), $i['precos']));
-                    $l[] = '- ' . $cod('P', $i) . "{$i['nome']} (prato da casa, receita fixa" . ($comp !== [] ? ': ' . implode(', ', $comp) : '') . ')' . ($precos !== '' ? ": {$precos}" : '') . ($i['descricao'] !== '' ? " — {$i['descricao']}" : '') . $marca($i);
-                    // D127: prato com origem: o cliente escolhe UMA opção deste grupo (ex.: o recheio); vai em ingrediente_ids.
-                    if (($i['origens'] ?? []) !== []) {
-                        $opcoes = array_filter($d['ingredientes'], static fn (array $o): bool => in_array($o['grupo'], $i['origens'], true));
-                        $l[] = '  escolha obrigatória de UMA opção de ' . implode(' ou ', $i['origens']) . ': ' . implode(', ', array_map(
-                            static fn (array $o): string => $cod('I', $o) . $o['nome'] . ($o['preco_extra_centavos'] > 0 ? ' (+' . self::reais((int) $o['preco_extra_centavos']) . ')' : '') . $marca($o),
-                            $opcoes,
-                        ));
-                    }
+                if ($i['tipo'] === 'customizavel') {
+                    // D129: o cliente escolhe só nos grupos ligados no item; o preço base é por tamanho ou único.
+                    $grupos = array_values(array_intersect_key($nomesDosGrupos, array_flip(PrecoService::gruposDoItem($i))));   // na ordem em que o cliente escolhe
+                    $base = PrecoService::usa($i, PrecoService::GRUPO_TAMANHO)
+                        ? implode(', ', array_map(static fn (array $p): string => ($comCodigos ? "[T{$p['tamanho_id']}] " : '') . ($tamanhos[$p['tamanho_id']] ?? '') . ' ' . self::reais($p['preco_centavos']), $i['precos']))
+                        : self::reais($i['preco_centavos']);
+                    $l[] = '- ' . $cod('P', $i) . "{$i['nome']} (customizável: o cliente escolhe " . implode(', ', $grupos) . "; preço base: {$base})" . ($i['descricao'] !== '' ? " — {$i['descricao']}" : '') . $marca($i);
                 } else {
                     $l[] = '- ' . $cod('P', $i) . "{$i['nome']}: " . self::reais($i['preco_centavos']) . ($i['descricao'] !== '' ? " — {$i['descricao']}" : '') . $marca($i);
                 }

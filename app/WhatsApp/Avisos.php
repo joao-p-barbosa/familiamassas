@@ -196,13 +196,11 @@ final class Avisos
         foreach ($pedido['itens'] ?? [] as $i) {
             $l[] = "• {$i['quantidade']}x " . self::nomeDoItem($i) . ' — ' . self::reais((int) $i['preco_unit_centavos'] * (int) $i['quantidade']);
             $m = $i['montagem'] ?? null;
-            if (is_array($m) && $i['item_id'] === null) {   // Monte sua massa: as escolhas do cliente (prato da casa tem receita fixa)
+            if (is_array($m)) {   // item customizável (D129): as escolhas do cliente
                 $ingredientes = array_map([PrecoService::class, 'nomeComPorcoes'], [...($m['inclusos'] ?? []), ...($m['extras'] ?? [])]);
                 if ($ingredientes !== []) {
                     $l[] = '   com ' . PrecoService::juntar($ingredientes);
                 }
-            } elseif (is_array($m) && ($m['escolhidos'] ?? []) !== []) {   // prato da casa com origem (D127): a opção escolhida
-                $l[] = '   com ' . PrecoService::juntar(array_map(static fn (array $e): string => (string) $e['nome'], $m['escolhidos']));
             }
             if (trim((string) ($i['observacoes'] ?? '')) !== '') {
                 $l[] = '   Obs.: ' . trim((string) $i['observacoes']);
@@ -239,9 +237,7 @@ final class Avisos
         if (!is_array($m)) {
             return (string) $i['nome'];
         }
-        $partes = $i['item_id'] === null
-            ? [$m['tamanho']['nome'] ?? '', $m['massa']['nome'] ?? '', $m['molho']['nome'] ?? '']
-            : [$m['tamanho']['nome'] ?? ''];
+        $partes = [$m['tamanho']['nome'] ?? '', $m['massa']['nome'] ?? '', $m['molho']['nome'] ?? ''];   // D129: o que o item tiver
         $partes = array_values(array_filter($partes, static fn (string $p): bool => $p !== '' && $p !== '—'));
         return $i['nome'] . ($partes !== [] ? ' (' . implode(' · ', $partes) . ')' : '');
     }

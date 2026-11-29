@@ -37,7 +37,7 @@ final class PedidoPorIa
     /** Regras que entram no prompt quando a IA faz o pedido (no lugar de "você não monta pedido"). */
     public const REGRAS = "- Você MONTA O PEDIDO do cliente pela conversa, com as ferramentas. Quem calcula preço e total é o sistema: nunca some valores nem diga um total que não veio de uma ferramenta.\n"
         . "- Se o cliente já mandar o pedido na primeira mensagem, coloque tudo de uma vez (adicionar_ao_pedido aceita vários itens) e pergunte só o que faltar.\n"
-        . "- Use só os códigos do CARDÁPIO. Se o cliente pedir algo que não existe, ou estiver em dúvida entre opções, pergunte em vez de escolher por ele. Prato da casa precisa do tamanho; o prato da casa marcado com \"escolha obrigatória\" também precisa de UMA opção daquela lista, em ingrediente_ids (pergunte ao cliente qual; nunca escolha por ele); o \"Monte sua massa\" precisa de tamanho, uma massa e um ou mais molhos (o cliente pode misturar molhos; cada um soma o seu valor). Acompanhamentos: no máximo 8 porções por prato; tempero é à vontade, sem limite. Em Acompanhamentos e Proteínas o cliente pode pedir mais de uma porção do mesmo ingrediente: repita o código em ingrediente_ids (duas de calabresa = o código duas vezes); cada porção conta no limite e o preço extra é por porção.\n"
+        . "- Use só os códigos do CARDÁPIO. Se o cliente pedir algo que não existe, ou estiver em dúvida entre opções, pergunte em vez de escolher por ele. Item padrão (preço fixo) vai só com o código e a quantidade. Item customizável (como o \"Monte sua massa\") vai com o código dele e as escolhas dos grupos que o CARDÁPIO lista para ele: tamanho se tiver Tamanho, uma massa se tiver Massa, um ou mais molhos se tiver Molho (o cliente pode misturar molhos; cada um soma o seu valor) e os ingredientes só dos grupos dele. Acompanhamentos: no máximo 8 porções por prato; tempero é à vontade, sem limite. Em Acompanhamentos e Proteínas o cliente pode pedir mais de uma porção do mesmo ingrediente: repita o código em ingrediente_ids (duas de calabresa = o código duas vezes); cada porção conta no limite e o preço extra é por porção.\n"
         . "- Para fechar, o pedido precisa de: itens, entrega ou retirada, nome e forma de pagamento (e endereço, se for entrega). Pergunte o que faltar, uma ou duas coisas por vez.\n"
         . "- Entrega: peça o endereço com rua, número e bairro, ou a localização pelo WhatsApp (clipe 📎 > Localização). A localização é um pedido, nunca uma exigência: se o cliente já escreveu o endereço, não insista nela, só pergunte o complemento (apto, bloco) ou um ponto de referência e siga. Dinheiro: pergunte se precisa de troco e para quanto.\n"
         . "- Com tudo completo, chame mostrar_resumo: o sistema manda o resumo com o total logo depois da sua mensagem (não repita os itens nem o total). Só chame confirmar_pedido quando o cliente responder que confirma DEPOIS de ver o resumo. Se ele mudar algo, ajuste e mostre o resumo de novo.\n"
@@ -121,7 +121,7 @@ final class PedidoPorIa
         $nada = ['type' => 'object', 'properties' => new \stdClass(), 'required' => []];
         $f = static fn (string $nome, string $descricao, array $parametros): array => ['type' => 'function', 'function' => ['name' => $nome, 'description' => $descricao, 'parameters' => $parametros]];
         return [
-            $f('adicionar_ao_pedido', 'Coloca um ou mais itens no pedido. Para bebida/sobremesa: item_id e quantidade. Para prato da casa: item_id, tamanho_id e quantidade (e, se o prato tem \"escolha obrigatória\", ingrediente_ids com UMA opção da lista dele). Para "Monte sua massa": sem item_id, com tamanho_id, massa_id, molho_ids (um ou mais molhos), ingrediente_ids e quantidade. Devolve o pedido com os preços do sistema.', [
+            $f('adicionar_ao_pedido', 'Coloca um ou mais itens no pedido. Item padrão (bebida, sobremesa, prato pronto): item_id e quantidade. Item customizável (ex.: "Monte sua massa"): item_id, quantidade e as escolhas dos grupos dele no cardápio (tamanho_id, massa_id, molho_ids com um ou mais molhos, ingrediente_ids). Devolve o pedido com os preços do sistema.', [
                 'type' => 'object',
                 'properties' => ['itens' => ['type' => 'array', 'items' => ['type' => 'object', 'properties' => [
                     'item_id' => $inteiro, 'tamanho_id' => $inteiro, 'massa_id' => $inteiro, 'molho_ids' => ['type' => 'array', 'items' => $inteiro],
@@ -180,7 +180,7 @@ final class PedidoPorIa
             if (!is_array($i)) {
                 continue;
             }
-            $payload = self::payload($i);
+            $payload = $this->payload($i);
             try {
                 $this->pedidos->validarItens(['itens' => [$payload]]);   // confere o item sozinho: o erro diz qual item tem problema
             } catch (ErroHttp $e) {
@@ -366,13 +366,20 @@ final class PedidoPorIa
 
     // ---------- Carrinho e resumo ----------
 
-    private static function payload(array $i): array
+    /** O item como o PedidoService recebe: padrão vai "simples"; customizável (ou sem código, o "Monte sua massa") vai "montado" (D129). */
+    private function payload(array $i): array
     {
         $item = isset($i['item_id']) && is_numeric($i['item_id']) ? (int) $i['item_id'] : null;
         $quantidade = max(1, min(20, (int) ($i['quantidade'] ?? 1)));
         $observacao = mb_substr(trim((string) ($i['observacao'] ?? '')), 0, 200);
         $temTamanho = isset($i['tamanho_id']) && is_numeric($i['tamanho_id']);
-        if ($item !== null && !$temTamanho) {   // bebida, sobremesa (se for prato da casa sem tamanho, o PedidoService recusa)
+        $tipo = null;
+        foreach ((new \App\Repositories\CardapioRepository())->publico()['itens'] as $doCardapio) {
+            if ($doCardapio['id'] === $item) {
+                $tipo = $doCardapio['tipo'];
+            }
+        }
+        if ($item !== null && $tipo !== 'customizavel') {   // padrão (ou código que não existe: o PedidoService recusa e diz qual)
             return ['tipo' => 'simples', 'item_id' => $item, 'quantidade' => $quantidade, 'observacoes' => $observacao];
         }
         return ['tipo' => 'montado', 'item_id' => $item, 'tamanho_id' => $temTamanho ? (int) $i['tamanho_id'] : null,
@@ -390,12 +397,8 @@ final class PedidoPorIa
             return $linha['nome'] . $obs;
         }
         $m = $linha['montagem'];
-        if ($linha['item_id'] !== null) {
-            $opcao = ($m['escolhidos'] ?? []) !== [] ? ' com ' . PrecoService::juntar(array_column($m['escolhidos'], 'nome')) : '';
-            return "{$linha['nome']} ({$m['tamanho']['nome']}){$opcao}" . $obs;
-        }
-        $ingredientes = array_map([PrecoService::class, 'nomeComPorcoes'], array_merge($m['inclusos'] ?? [], $m['extras'] ?? []));
-        return "Monte sua massa ({$m['tamanho']['nome']}): {$m['massa']['nome']}, " . (count($m['molhos'] ?? []) > 1 ? 'molhos ' : 'molho ') . "{$m['molho']['nome']}" . ($ingredientes !== [] ? ', ' . implode(', ', $ingredientes) : '') . $obs;
+        $escolhas = PrecoService::descricaoDaMontagem($m);
+        return $linha['nome'] . (($m['tamanho'] ?? null) !== null ? " ({$m['tamanho']['nome']})" : '') . ($escolhas !== '' ? ": {$escolhas}" : '') . $obs;
     }
 
     /** @return array{linhas:list<array{nome:string, quantidade:int, total:int}>, subtotal:int, taxa:int, total:int} com os preços de agora */

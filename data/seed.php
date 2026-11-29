@@ -8,7 +8,7 @@ return static function (PDO $pdo): void {
     $inserir = static function (string $tabela, array $linha) use ($pdo): int {
         $colunas = array_keys($linha);
         $sql = sprintf('INSERT INTO %s (%s) VALUES (%s)', $tabela, implode(', ', $colunas), implode(', ', array_fill(0, count($colunas), '?')));
-        // configuracoes (chave) e item_ingredientes (chave composta) não têm coluna "id".
+        // configuracoes (chave) e item_precos (chave composta) não têm coluna "id".
         return \App\Core\Banco::inserir($pdo, $sql, array_values($linha), !in_array($tabela, ['configuracoes', 'item_ingredientes', 'item_precos'], true));
     };
 
@@ -60,7 +60,7 @@ return static function (PDO $pdo): void {
 
     // ---------- Monte seu prato ----------
     // Duas porções: a descrição é o que o cliente lê para escolher, então diz quanto serve e quanto pesa.
-    // O preço é o do "Monte sua massa" naquele tamanho; os pratos da casa têm preço próprio (item_precos, D87).
+    // O preço de cada tamanho é o do item customizável (item_precos, D129); preco_centavos do tamanho fica só como legado.
     $tamanhos = [];
     foreach ([
         ['Meio',    'MEI', 'Meia porção · serve 1 pessoa · 300 g',    2490, 3],
@@ -119,24 +119,28 @@ return static function (PDO $pdo): void {
     $bebidas   = $inserir('categorias', ['nome' => 'Bebidas', 'ordem' => 1]);
     $sobremesa = $inserir('categorias', ['nome' => 'Sobremesas', 'ordem' => 2]);
 
+    // D129: o "Monte sua massa" é um item customizável (todos os grupos ligados, preço base por tamanho em item_precos).
+    $grupos = ['massas', 'molhos', ...array_map(static fn (string $g): string => 'ing:' . $g, ['Proteínas', 'Acompanhamentos', 'Queijos']), 'tamanhos'];
+    $monte = $inserir('itens', [
+        'categoria_id' => $casa, 'tipo' => 'customizavel', 'nome' => 'Monte sua massa', 'descricao' => 'Massa, molho, os ingredientes que você quiser e o tamanho.',
+        'ordem' => 0, 'grupos' => json_encode($grupos, JSON_UNESCAPED_UNICODE),
+    ]);
+    foreach ($tamanhos as $tamanho) {
+        $inserir('item_precos', ['item_id' => $monte, 'tamanho_id' => $tamanho, 'preco_centavos' => $tamanho === $tamanhos['Meio'] ? 2490 : 3990]);
+    }
+
+    // Os pratos da casa são itens padrão: descrição e um preço. O tempo de preparo põe cada um na fila da cozinha (D100).
     foreach ([
-        ['Carbonara da casa',     'Espaguete, molho branco, bacon e parmesão', 'Espaguete', 'Branco',         ['Bacon', 'Parmesão'], 2490, 3990],
-        ['Penne à bolonhesa',     'Penne, bolonhesa e muçarela',               'Penne',     'Bolonhesa',      ['Muçarela'], 2790, 4290],
-        ['Talharim ao pesto',     'Talharim, pesto, tomate-cereja e parmesão', 'Talharim',  'Pesto',          ['Tomate-cereja', 'Parmesão'], 2890, 4390],
-        ['Nhoque quatro queijos', 'Nhoque de batata, quatro queijos e alho frito', 'Nhoque', 'Quatro queijos', ['Alho frito'], 3390, 4890],
-        ['Fusilli rosé com frango', 'Fusilli, rosé, picadinho de frango, milho e requeijão', 'Fusilli', 'Rosé',   ['Picadinho de frango', 'Milho', 'Requeijão cremoso'], 2490, 3990],
-    ] as $i => [$nome, $descricao, $massa, $molho, $lista, $meio, $inteiro]) {
-        $precos = ['Meio' => $meio, 'Inteiro' => $inteiro];   // preço fixo do prato em cada tamanho (D87)
-        $id = $inserir('itens', [
-            'categoria_id' => $casa, 'tipo' => 'prato_casa', 'nome' => $nome, 'descricao' => $descricao,
-            'massa_id' => $massas[$massa], 'molho_id' => $molhos[$molho], 'ordem' => $i,
+        ['Carbonara da casa',     'Espaguete, molho branco, bacon e parmesão', 3990],
+        ['Penne à bolonhesa',     'Penne, bolonhesa e muçarela',               4290],
+        ['Talharim ao pesto',     'Talharim, pesto, tomate-cereja e parmesão', 4390],
+        ['Nhoque quatro queijos', 'Nhoque de batata, quatro queijos e alho frito', 4890],
+        ['Fusilli rosé com frango', 'Fusilli, rosé, picadinho de frango, milho e requeijão', 3990],
+    ] as $i => [$nome, $descricao, $preco]) {
+        $inserir('itens', [
+            'categoria_id' => $casa, 'tipo' => 'padrao', 'nome' => $nome, 'descricao' => $descricao,
+            'preco_centavos' => $preco, 'preparo_min' => 15, 'ordem' => $i + 1,
         ]);
-        foreach ($lista as $ingrediente) {
-            $inserir('item_ingredientes', ['item_id' => $id, 'ingrediente_id' => $ingredientes[$ingrediente]]);
-        }
-        foreach ($precos as $tamanho => $preco) {
-            $inserir('item_precos', ['item_id' => $id, 'tamanho_id' => $tamanhos[$tamanho], 'preco_centavos' => $preco]);
-        }
     }
 
     foreach ([
@@ -150,7 +154,7 @@ return static function (PDO $pdo): void {
         [$sobremesa, 'Cannoli', 'Dois, recheados com creme de ricota', 1290, 'disponivel'],
     ] as $i => [$categoria, $nome, $descricao, $preco, $estado]) {
         $inserir('itens', [
-            'categoria_id' => $categoria, 'tipo' => 'simples', 'nome' => $nome, 'descricao' => $descricao,
+            'categoria_id' => $categoria, 'tipo' => 'padrao', 'nome' => $nome, 'descricao' => $descricao,
             'preco_centavos' => $preco, 'estado' => $estado, 'ordem' => $i,
         ]);
     }

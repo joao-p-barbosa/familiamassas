@@ -204,107 +204,70 @@ foreach ($casosTam as [$descricao, $tamanho, $massa, $molho, $ingredientes, $esp
 }
 $bacon = array_values(array_filter($cardapioTam['ingredientes'], static fn (array $i): bool => $i['nome'] === 'Bacon'))[0];
 conferir('Faixa do acréscimo para mostrar antes do tamanho (Bacon: 3 a 5)', PrecoService::faixa($bacon, 'preco_extra_centavos', $cardapioTam['tamanhos']), [300, 500]);
-file_put_contents(__DIR__ . '/casos-preco.json', json_encode(['cardapio' => $cardapio, 'casos' => $paraJs, 'por_tamanho' => ['cardapio' => $cardapioTam, 'casos' => $paraJsTam]], JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT));
 
 conferir('Ingrediente esgotado (Palmito) é recusado', codigoDoErro(fn () => $montar('Meio', 'Penne', 'Sugo', $ing('Palmito'))), '409 esgotado');
 conferir('Montagem sem tamanho é recusada', codigoDoErro(fn () => $preco->montar($cardapio, ['massa_id' => 1, 'molho_id' => 1])), '422 montagem_invalida');
 
-echo "\nPRATO DA CASA E TABELA DE PREÇOS (D87)\n";
+echo "\nITEM PADRÃO E ITEM CUSTOMIZÁVEL (D129)\n";
+$itemDe = static fn (array $c, string $nome): array => array_values(array_filter($c['itens'], static fn (array $i): bool => $i['nome'] === $nome))[0];
+$monte = $id('itens', 'Monte sua massa');
 $carbonara = $id('itens', 'Carbonara da casa');
-$casaInteiro = $preco->montar($cardapio, ['item_id' => $carbonara, 'tamanho_id' => $id('tamanhos', 'Inteiro'), 'massa_id' => $id('massas', 'Nhoque'), 'ingrediente_ids' => $ing('Camarão')]);
-conferir('Prato da casa: preço fixo da tabela; massa e ingredientes mandados pelo cliente são ignorados (a receita é a da casa)', [
-    $casaInteiro['preco_centavos'], $casaInteiro['montagem']['massa']['nome'], $nomes($casaInteiro['montagem']['inclusos']), $casaInteiro['montagem']['extras'],
-], [3990, 'Espaguete', ['Bacon', 'Parmesão'], []]);
+$gruposDoMonte = $itemDe($cardapio, 'Monte sua massa')['grupos'];
+sort($gruposDoMonte);
+conferir('O Monte sua massa é um item customizável com todos os grupos; o prato da casa é padrão, com um preço só', [
+    $itemDe($cardapio, 'Monte sua massa')['tipo'], $gruposDoMonte, $itemDe($cardapio, 'Carbonara da casa')['tipo'], $itemDe($cardapio, 'Carbonara da casa')['preco_centavos'],
+], ['customizavel', ['ing:Acompanhamentos', 'ing:Proteínas', 'ing:Queijos', 'massas', 'molhos', 'tamanhos'], 'padrao', 3990]);
+conferir('Com o código do Monte sua massa ou sem código (carrinho antigo): mesmo preço e o mesmo item na montagem', [
+    $preco->montar($cardapio, ['item_id' => $monte, 'tamanho_id' => $id('tamanhos', 'Meio'), 'massa_id' => $id('massas', 'Penne'), 'molho_ids' => [$id('molhos', 'Sugo')], 'ingrediente_ids' => $ing('Carne seca')])['preco_centavos'],
+    $montar('Meio', 'Penne', 'Sugo', $ing('Carne seca'))['preco_centavos'], $montar('Meio', 'Penne', 'Sugo', [])['item_id'],
+], [3190, 3190, $monte]);
+conferir('Item padrão não é montado: pedir a carbonara como prato montado é recusado no preço', codigoDoErro(fn () => $preco->montar($cardapio, ['item_id' => $carbonara, 'tamanho_id' => $id('tamanhos', 'Inteiro')])), '409 item_removido');
+
+// Um açaí (em memória): customizável só com Acompanhamentos, sem tamanho, massa nem molho, preço base 15,00.
+$cardapioAcai = $cardapio;
+$cardapioAcai['itens'][] = ['id' => 9001, 'categoria_id' => $cardapio['categorias'][0]['id'], 'tipo' => 'customizavel', 'nome' => 'Açaí', 'descricao' => '',
+    'preco_centavos' => 1500, 'imagem' => null, 'estado' => 'disponivel', 'ordem' => 99, 'preparo_min' => null, 'grupos' => ['ing:Acompanhamentos'], 'precos' => []];
+$acai = $preco->montar($cardapioAcai, ['item_id' => 9001, 'massa_id' => $id('massas', 'Nhoque'), 'molho_ids' => [$id('molhos', 'Pesto')], 'ingrediente_ids' => $ing('Bacon', 'Milho')]);
+conferir('Customizável só com um grupo: preço base + o que tem preço; sem tamanho, massa e molho (o que veio deles é ignorado)', [
+    $acai['preco_centavos'], $acai['montagem']['tamanho'], $acai['montagem']['massa'], $acai['montagem']['molho'], $nomes($acai['montagem']['extras']), $acai['nome'],
+], [1500 + 300, null, null, null, ['Bacon'], 'Açaí']);
+conferir('Ingrediente de um grupo desligado no item é recusado (queijo no açaí)', codigoDoErro(fn () => $preco->montar($cardapioAcai, ['item_id' => 9001, 'ingrediente_ids' => $ing('Muçarela')])), '422 montagem_invalida');
+conferir('A comanda do açaí sai só com o que foi escolhido (sem tamanho, massa e molho)', array_column(App\Impressao\Comanda::checklist($acai['montagem'], $cardapioAcai), 'titulo'), ['Acompanhamentos']);
+conferir('A linha do WhatsApp e da IA junta o que foi escolhido', [PrecoService::descricaoDaMontagem($acai['montagem']), PrecoService::descricaoDaMontagem($montar('Meio', 'Penne', ['Sugo', 'Bolonhesa'], $ing('Bacon'))['montagem'])],
+    ['Milho, Bacon', 'Penne, molhos Sugo e Bolonhesa, Bacon']);
+conferir('"A partir de": o menor tamanho do Monte sua massa; o açaí, o preço base', [PrecoService::precoMinimo($cardapio, $itemDe($cardapio, 'Monte sua massa')), PrecoService::precoMinimo($cardapioAcai, $itemDe($cardapioAcai, 'Açaí'))], [2490, 1500]);
+$paraJsAcai = [
+    ['descricao' => 'Açaí: base 15,00 + Bacon; massa e molho mandados são ignorados', 'escolha' => ['item_id' => 9001, 'massa_id' => $id('massas', 'Nhoque'), 'molho_ids' => [$id('molhos', 'Pesto')], 'ingrediente_ids' => $ing('Bacon', 'Milho')], 'preco' => 1800, 'extras' => ['Bacon'], 'completa' => true],
+    ['descricao' => 'Açaí: queijo (grupo desligado) não entra no preço', 'escolha' => ['item_id' => 9001, 'ingrediente_ids' => $ing('Gorgonzola')], 'preco' => 1500, 'extras' => [], 'completa' => true],
+];
+
+$validados = (new PedidoService())->validarItens(['itens' => [
+    ['tipo' => 'montado', 'item_id' => $carbonara, 'tamanho_id' => $id('tamanhos', 'Meio'), 'quantidade' => 1],   // carrinho de antes do D129
+    ['tipo' => 'montado', 'tamanho_id' => $id('tamanhos', 'Meio'), 'massa_id' => $id('massas', 'Penne'), 'molho_id' => $id('molhos', 'Sugo'), 'quantidade' => 1],
+]]);
+conferir('Carrinho antigo: a carbonara "montada" entra pelo preço único; o Monte sem código vira o item Monte sua massa', [
+    $validados['itens'][0]['tipo'], $validados['itens'][0]['preco_unit_centavos'], $validados['itens'][1]['item_id'], $validados['itens'][1]['nome'],
+], ['simples', 3990, $monte, 'Monte sua massa']);
+conferir('Item customizável sem as escolhas é recusado', codigoDoErro(fn () => (new PedidoService())->validarItens(['itens' => [['tipo' => 'simples', 'item_id' => $monte, 'quantidade' => 1]]])), '422 item_invalido');
+
 $repoPrecos = new CardapioRepository();
-Banco::transacao(fn () => $repoPrecos->definirPrecos([$id('tamanhos', 'Meio') => 3000], [$carbonara => [$id('tamanhos', 'Meio') => 3500, $id('tamanhos', 'Inteiro') => null]]));
+Banco::transacao(fn () => $repoPrecos->definirPrecos([$monte => [$id('tamanhos', 'Meio') => 3000, $id('tamanhos', 'Inteiro') => null]]));
 $cardapioPrecos = $repoPrecos->publico();
-conferir('A tabela grava o Monte sua massa e o prato; tamanho em branco deixa de ser vendido para o prato', [
-    $preco->montar($cardapioPrecos, ['tamanho_id' => $id('tamanhos', 'Meio'), 'massa_id' => $id('massas', 'Penne'), 'molho_id' => $id('molhos', 'Sugo'), 'ingrediente_ids' => $ing('Carne seca')])['preco_centavos'],
-    $preco->montar($cardapioPrecos, ['item_id' => $carbonara, 'tamanho_id' => $id('tamanhos', 'Meio')])['preco_centavos'],
-    codigoDoErro(fn () => $preco->montar($cardapioPrecos, ['item_id' => $carbonara, 'tamanho_id' => $id('tamanhos', 'Inteiro')])),
-], [3700, 3500, '409 esgotado']);
-Banco::transacao(fn () => $repoPrecos->definirPrecos([$id('tamanhos', 'Meio') => 2490], [$carbonara => [$id('tamanhos', 'Meio') => 2490, $id('tamanhos', 'Inteiro') => 3990]]));
-
-echo "\nORIGEM DOS INGREDIENTES PRINCIPAIS POR PRATO (D127)\n";
-$repoOrigem = new CardapioRepository();
-$doCardapio = static fn (array $c, int $itemId): array => array_values(array_filter($c['itens'], static fn (array $i): bool => $i['id'] === $itemId))[0];
-$ingDe = static fn (array $c, string $nome): array => array_values(array_filter($c['ingredientes'], static fn (array $i): bool => $i['nome'] === $nome))[0];
-$semOrigem = $preco->montar($repoOrigem->publico(), ['item_id' => $carbonara, 'tamanho_id' => $id('tamanhos', 'Meio'), 'ingrediente_ids' => $ing('Camarão')]);
-conferir('Prato sem origem configurada continua fechado como antes: escolha ignorada, preço da tabela, sem "escolhidos"', [
-    $doCardapio($repoOrigem->publico(), $carbonara)['origens'], $semOrigem['preco_centavos'], array_key_exists('escolhidos', $semOrigem['montagem']),
-], [[], 2490, false]);
-Banco::transacao(fn () => $repoOrigem->definirOrigensDoItem($carbonara, ['Proteínas']));
-$cardOrigem = $repoOrigem->publico();
-$casaCom = static fn (array $ids, string $tamanho = 'Meio', ?array $c = null): array => $preco->montar($c ?? $cardOrigem, ['item_id' => $carbonara, 'tamanho_id' => $id('tamanhos', $tamanho), 'ingrediente_ids' => $ids]);
-$extraNo = static fn (string $nome, string $tamanho): int => PrecoService::noTamanho($ingDe($cardOrigem, $nome), 'preco_extra_centavos', $id('tamanhos', $tamanho));
-conferir('A origem fica gravada no prato e vem no cardápio', $doCardapio($cardOrigem, $carbonara)['origens'], ['Proteínas']);
-$comCamarao = $casaCom($ing('Camarão'), 'Inteiro');
-conferir('Com origem Proteínas: a opção escolhida entra no prato e o extra dela no tamanho soma ao preço fixo', [
-    $nomes($comCamarao['montagem']['escolhidos']), $comCamarao['preco_centavos'], in_array('Camarão', $nomes($comCamarao['montagem']['extras']), true), $nomes($comCamarao['montagem']['inclusos']),
-], [['Camarão'], 3990 + $extraNo('Camarão', 'Inteiro'), $extraNo('Camarão', 'Inteiro') > 0, ['Bacon', 'Parmesão']]);
-conferir('Sem escolher a opção: recusado com a mensagem do grupo', [codigoDoErro(fn () => $casaCom([])), str_contains((string) (function () use ($casaCom) { try { $casaCom([]); } catch (ErroHttp $e) { return $e->getMessage(); } return ''; })(), 'proteínas')], ['422 montagem_invalida', true]);
-conferir('Duas opções (a regra é exatamente uma): recusado', codigoDoErro(fn () => $casaCom($ing('Camarão', 'Carne seca'))), '422 montagem_invalida');
-conferir('Ingrediente de outra classificação (Bacon, Acompanhamentos): o servidor recusa, mesmo que o navegador mande', codigoDoErro(fn () => $casaCom($ing('Bacon'))), '422 montagem_invalida');
-Banco::transacao(fn () => $repoOrigem->atualizar('ingredientes', $id('ingredientes', 'Carne seca'), ['estado' => 'esgotado']));
-conferir('Opção esgotada é recusada', codigoDoErro(fn () => $casaCom($ing('Carne seca'), 'Meio', $repoOrigem->publico())), '409 esgotado');
-Banco::transacao(fn () => $repoOrigem->atualizar('ingredientes', $id('ingredientes', 'Carne seca'), ['estado' => 'disponivel']));
-
-(new ConfigRepository())->salvar(['funcionamento' => 'aberta']);
-$pedidoOrigem = (new PedidoService())->criar(['tipo' => 'retirada', 'cliente' => ['nome' => 'Ivo', 'telefone' => '(11) 97777-0001'], 'pagamento' => ['forma' => 'pix'],
-    'itens' => [['tipo' => 'montado', 'item_id' => $carbonara, 'tamanho_id' => $id('tamanhos', 'Meio'), 'ingrediente_ids' => $ing('Picadinho de frango'), 'quantidade' => 1]]]);
-$antesDeMudar = (new App\Repositories\PedidoRepository())->porId($pedidoOrigem['id'])['itens'][0];
-conferir('Pedido com a opção: a montagem gravada guarda a escolha', [$nomes($antesDeMudar['montagem']['escolhidos']), $antesDeMudar['preco_unit_centavos']], [['Picadinho de frango'], 2490 + $extraNo('Picadinho de frango', 'Meio')]);
-Banco::transacao(fn () => $repoOrigem->definirOrigensDoItem($carbonara, ['Acompanhamentos']));
-conferir('Trocar a origem do prato não muda o pedido já feito', (new App\Repositories\PedidoRepository())->porId($pedidoOrigem['id'])['itens'][0], $antesDeMudar);
-conferir('Novos pedidos seguem a origem nova (Proteínas deixa de valer; Bacon passa a valer)', [
-    codigoDoErro(fn () => $casaCom($ing('Picadinho de frango'), 'Meio', $repoOrigem->publico())), $nomes($casaCom($ing('Bacon'), 'Meio', $repoOrigem->publico())['montagem']['escolhidos']),
-], ['422 montagem_invalida', ['Bacon']]);
-
-// Cadastro pelo painel (só o proprietário: as rotas do cardápio exigem admin). A gravação valida o grupo.
-$ctrlOrigem = new App\Controllers\AdminCardapioController();
-$gravarOrigem = new ReflectionMethod($ctrlOrigem, 'gravarOrigensDoItem');
-$origemDoPrato = static fn (): array => $doCardapio($repoOrigem->completo(), $carbonara)['origens'];
-$gravarOrigem->invoke($ctrlOrigem, 'itens', $carbonara, ['tipo' => 'prato_casa'], ['origens' => ['Proteínas']]);
-conferir('Painel: salvar a origem e alterar depois', $origemDoPrato(), ['Proteínas']);
-$gravarOrigem->invoke($ctrlOrigem, 'itens', $carbonara, ['tipo' => 'prato_casa'], ['nome' => 'Carbonara da casa']);
-conferir('Editar o prato sem mexer na origem mantém a que estava', $origemDoPrato(), ['Proteínas']);
-conferir('Grupo que não existe nos ingredientes é recusado', array_keys(camposDoErro(fn () => $gravarOrigem->invoke($ctrlOrigem, 'itens', $carbonara, ['tipo' => 'prato_casa'], ['origens' => ['Recheios']]))), ['origens']);
-conferir('Mais de um grupo ainda não é aceito (a tabela já aceita; o painel grava um)', array_keys(camposDoErro(fn () => $gravarOrigem->invoke($ctrlOrigem, 'itens', $carbonara, ['tipo' => 'prato_casa'], ['origens' => ['Proteínas', 'Queijos']]))), ['origens']);
-Banco::transacao(fn () => $repoOrigem->atualizar('ingredientes', $id('ingredientes', 'Muçarela'), ['grupo' => 'Recheios']));
-$gravarOrigem->invoke($ctrlOrigem, 'itens', $carbonara, ['tipo' => 'prato_casa'], ['origens' => ['Recheios']]);
-conferir('Classificação nova criada nos ingredientes já pode ser a origem, sem mudar código', [$origemDoPrato(), $nomes($casaCom($ing('Muçarela'), 'Meio', $repoOrigem->publico())['montagem']['escolhidos'])], [['Recheios'], ['Muçarela']]);
-Banco::transacao(fn () => $repoOrigem->atualizar('ingredientes', $id('ingredientes', 'Muçarela'), ['grupo' => 'Queijos']));
-$gravarOrigem->invoke($ctrlOrigem, 'itens', $carbonara, ['tipo' => 'prato_casa'], ['origens' => []]);
-conferir('"Nenhuma" volta o prato a fechado', $origemDoPrato(), []);
-$gravarOrigem->invoke($ctrlOrigem, 'itens', $carbonara, ['tipo' => 'prato_casa'], ['origens' => ['Proteínas']]);
-$gravarOrigem->invoke($ctrlOrigem, 'itens', $carbonara, ['tipo' => 'simples'], []);
-conferir('Item que deixa de ser prato da casa perde a origem', $origemDoPrato(), []);
-
-echo "\nGRUPOS DO MONTE SUA MASSA (D128)\n";
-$monte = static fn (array $ids, ?array $c = null): array => $preco->montar($c ?? $repoOrigem->publico(), ['tamanho_id' => $id('tamanhos', 'Meio'), 'massa_id' => $id('massas', 'Penne'), 'molho_id' => $id('molhos', 'Sugo'), 'ingrediente_ids' => $ids]);
-conferir('Nunca configurado: o Monte sua massa mostra todos os grupos, como antes', $repoOrigem->publico()['monte_grupos'], $repoOrigem->gruposDeIngredientes());
-Banco::transacao(fn () => $repoOrigem->atualizar('ingredientes', $id('ingredientes', 'Muçarela'), ['grupo' => 'Recheios']));
-Banco::transacao(fn () => $repoOrigem->definirGruposDoMonte(['Proteínas', 'Acompanhamentos', 'Queijos']));
-$cardMonte = $repoOrigem->publico();
-conferir('Configurado sem Recheios: o cardápio manda só os grupos marcados, na ordem do cardápio', $cardMonte['monte_grupos'], ['Proteínas', 'Acompanhamentos', 'Queijos']);
-conferir('Ingrediente de um grupo fora do Monte (Recheios) é recusado pelo servidor', codigoDoErro(fn () => $monte($ing('Muçarela'), $cardMonte)), '422 montagem_invalida');
-conferir('Os grupos marcados continuam valendo no Monte', $nomes($monte($ing('Bacon', 'Carne seca'), $cardMonte)['montagem']['inclusos'] + $monte($ing('Bacon', 'Carne seca'), $cardMonte)['montagem']['extras']) !== [], true);
-Banco::transacao(fn () => $repoOrigem->definirOrigensDoItem($carbonara, ['Recheios']));
-conferir('O grupo fora do Monte continua valendo como origem do prato da casa', $nomes($casaCom($ing('Muçarela'), 'Meio', $repoOrigem->publico())['montagem']['escolhidos']), ['Muçarela']);
-Banco::transacao(fn () => $repoOrigem->definirOrigensDoItem($carbonara, []));
-Banco::transacao(fn () => $repoOrigem->atualizar('ingredientes', $id('ingredientes', 'Muçarela'), ['grupo' => 'Queijos']));
-Banco::transacao(fn () => $repoOrigem->definirGruposDoMonte([]));
-conferir('Nenhum grupo marcado: o Monte fica só com massa, molho e tamanho', [$repoOrigem->publico()['monte_grupos'], codigoDoErro(fn () => $monte($ing('Bacon'))), $monte([])['preco_centavos'] > 0], [[], '422 montagem_invalida', true]);
-Banco::conexao()->exec("DELETE FROM configuracoes WHERE chave = 'monte_grupos'");   // volta ao padrão (todos) para as seções seguintes
-App\Repositories\ConfigRepository::esquecer();
+conferir('A tabela grava o preço base do item por tamanho; tamanho em branco deixa de ser vendido', [
+    $preco->montar($cardapioPrecos, ['item_id' => $monte, 'tamanho_id' => $id('tamanhos', 'Meio'), 'massa_id' => $id('massas', 'Penne'), 'molho_id' => $id('molhos', 'Sugo'), 'ingrediente_ids' => $ing('Carne seca')])['preco_centavos'],
+    codigoDoErro(fn () => $preco->montar($cardapioPrecos, ['item_id' => $monte, 'tamanho_id' => $id('tamanhos', 'Inteiro'), 'massa_id' => $id('massas', 'Penne'), 'molho_id' => $id('molhos', 'Sugo')])),
+], [3700, '409 esgotado']);
+Banco::transacao(fn () => $repoPrecos->definirPrecos([$monte => [$id('tamanhos', 'Meio') => 2490, $id('tamanhos', 'Inteiro') => 3990]]));
+file_put_contents(__DIR__ . '/casos-preco.json', json_encode(['cardapio' => $cardapio, 'casos' => $paraJs, 'por_tamanho' => ['cardapio' => $cardapioTam, 'casos' => $paraJsTam],
+    'customizavel' => ['cardapio' => $cardapioAcai, 'casos' => $paraJsAcai]], JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT));
 
 // D108: acréscimo por tamanho gravado no banco. Bacon 6 no Inteiro (no Meio, o cadastro: 3).
 $baconId = $id('ingredientes', 'Bacon');
-Banco::transacao(fn () => $repoPrecos->definirPrecos([], [], ['ingredientes' => [$baconId => [$id('tamanhos', 'Inteiro') => 600, $id('tamanhos', 'Meio') => null]]]));
+Banco::transacao(fn () => $repoPrecos->definirPrecos([], ['ingredientes' => [$baconId => [$id('tamanhos', 'Inteiro') => 600, $id('tamanhos', 'Meio') => null]]]));
 $cardapioAcr = $repoPrecos->publico();
 $comBacon = static fn (string $tamanho): int => $preco->montar($cardapioAcr, ['tamanho_id' => $id('tamanhos', $tamanho), 'massa_id' => $id('massas', 'Penne'), 'molho_id' => $id('molhos', 'Sugo'), 'ingrediente_ids' => [$baconId]])['preco_centavos'];
 conferir('Acréscimo por tamanho no banco (D108): Bacon 6 no Inteiro; no Meio, em branco, vale o cadastro (3)', [$comBacon('Inteiro'), $comBacon('Meio')], [3990 + 600, 2490 + 300]);
-Banco::transacao(fn () => $repoPrecos->definirPrecos([], [], ['ingredientes' => [$baconId => [$id('tamanhos', 'Inteiro') => null]]]));
+Banco::transacao(fn () => $repoPrecos->definirPrecos([], ['ingredientes' => [$baconId => [$id('tamanhos', 'Inteiro') => null]]]));
 conferir('Apagar o valor do tamanho volta ao do cadastro', array_values(array_filter($repoPrecos->publico()['ingredientes'], static fn (array $i): bool => $i['id'] === $baconId))[0]['precos'], []);
 
 echo "\nCARDÁPIO\n";
@@ -356,21 +319,26 @@ $jaNaCozinha = $pdoFila->query("SELECT id, status FROM pedidos WHERE status IN (
 $pdoFila->exec("UPDATE pedidos SET status = 'concluido' WHERE status IN ('novo', 'em_preparo')");   // fila vazia só para este exemplo
 $pdoFila->exec("UPDATE massas SET preparo_min = 20 WHERE nome = 'Espaguete'");
 $cfgFila->salvar(['cozinha_capacidade' => '2']);
-$carbonaras = static fn (int $n): array => ['itens' => [['tipo' => 'montado', 'item_id' => $carbonara, 'tamanho_id' => $id('tamanhos', 'Meio'), 'quantidade' => $n]]] + $base;
+// Um Monte sua massa Meio com espaguete e sugo (R$ 24,90), que leva o tempo da massa.
+$carbonaras = static fn (int $n): array => ['itens' => [['tipo' => 'montado', 'item_id' => $monte, 'tamanho_id' => $id('tamanhos', 'Meio'), 'massa_id' => $id('massas', 'Espaguete'), 'molho_ids' => [$id('molhos', 'Sugo')], 'quantidade' => $n]]] + $base;
 $previsao = static fn (int $pedido): int => (int) $repoFila->porId($pedido)['previsao_minutos'];
 $pedidoA = $pedidos->criar($carbonaras(2))['id'];
 $pedidoB = $pedidos->criar($carbonaras(1))['id'];
 $pedidoC = $pedidos->criar($base)['id'];
 // No Postgres remoto passam segundos entre gravar e calcular: o arredondamento para cima pode dar 1 min a mais.
 $quase = static fn (int $obtido, int $esperado): bool => in_array($obtido, [$esperado, $esperado + 1], true);
-conferir('Cozinha com 2 bocas, espaguete 20 min: A (2 carbonaras) pronto em 20; B (1 carbonara) espera boca e fica em 40; C (só sobremesa) sem previsão', [$quase($previsao($pedidoA), 20), $quase($previsao($pedidoB), 40), $previsao($pedidoC)], [true, true, 0]);
+conferir('Cozinha com 2 bocas, espaguete 20 min: A (2 espaguetes) pronto em 20; B (1 espaguete) espera boca e fica em 40; C (só sobremesa) sem previsão', [$quase($previsao($pedidoA), 20), $quase($previsao($pedidoB), 40), $previsao($pedidoC)], [true, true, 0]);
 $repoFila->mudarStatus($pedidoA, 'novo', 'pronto', null, null);
 conferir('A sai da cozinha: B adianta para cerca de 20 min; A fica com a última previsão', [$quase($previsao($pedidoA), 20), in_array($previsao($pedidoB), [20, 21, 22], true)], [true, true]);
 conferir('O acompanhamento do cliente mostra a previsão nova de B', in_array((new PedidoService())->publico($repoFila->porId($pedidoB))['previsao_minutos'], [20, 21, 22], true), true);
-$pdoFila->exec('UPDATE itens SET preparo_min = 8 WHERE id = ' . (int) $carbonara);
+$pdoFila->exec('UPDATE itens SET preparo_min = 8 WHERE id = ' . (int) $monte);
 $pedidoD = $pedidos->criar($carbonaras(1))['id'];
-conferir('Prato da casa com tempo próprio (8 min) vale mais que o da massa; B, que já estava na fila, não muda', [$previsao($pedidoD) <= 9, in_array($previsao($pedidoB), [20, 21, 22], true)], [true, true]);
-$pdoFila->exec('UPDATE itens SET preparo_min = NULL WHERE id = ' . (int) $carbonara);
+conferir('Item customizável com tempo próprio (8 min) vale mais que o da massa; B, que já estava na fila, não muda', [$previsao($pedidoD) <= 9, in_array($previsao($pedidoB), [20, 21, 22], true)], [true, true]);
+$pdoFila->exec('UPDATE itens SET preparo_min = NULL WHERE id = ' . (int) $monte);
+// D129: item padrão com tempo de preparo (a carbonara, 15 min no seed) ocupa a cozinha; sem tempo (sobremesa), não.
+$pdoFila->exec("UPDATE pedidos SET status = 'concluido' WHERE status IN ('novo', 'em_preparo')");
+$pedidoE = $pedidos->criar(['itens' => [['tipo' => 'simples', 'item_id' => $carbonara, 'quantidade' => 1]]] + $base)['id'];
+conferir('Item padrão com tempo de preparo entra na previsão (carbonara 15 min); a sobremesa sozinha, não', [$quase($previsao($pedidoE), 15), $previsao($pedidoC)], [true, 0]);
 $pdoFila->exec("UPDATE massas SET preparo_min = 15 WHERE nome = 'Espaguete'");
 $pdoFila->exec("UPDATE pedidos SET status = 'concluido' WHERE status IN ('novo', 'em_preparo')");
 $volta = $pdoFila->prepare('UPDATE pedidos SET status = ? WHERE id = ?');
@@ -386,7 +354,7 @@ $hojeFat = App\Services\FaturamentoService::hoje();
 $donoFat = ['id' => (int) $pdoFila->query("SELECT id FROM usuarios WHERE perfil = 'admin' ORDER BY id LIMIT 1")->fetchColumn()];
 $antes = $fat->resumoDoDia($hojeFat);
 $vendaX = $pedidos->criar($base)['id'];   // 2 tiramisùs no Pix: R$ 33,80
-$vendaY = $pedidos->criar(['pagamento' => ['forma' => 'dinheiro']] + $carbonaras(2))['id'];   // 2 carbonaras no dinheiro: R$ 49,80
+$vendaY = $pedidos->criar(['pagamento' => ['forma' => 'dinheiro']] + $carbonaras(2))['id'];   // 2 espaguetes no dinheiro: R$ 49,80
 $repoFila->mudarStatus($vendaX, 'novo', 'concluido', null, null);
 $repoFila->mudarStatus($vendaY, 'novo', 'concluido', null, null);
 $naLista = static function () use ($fat, $hojeFat): array {
@@ -407,7 +375,7 @@ $itemY = $lista["pedido:$vendaY"]['itens'][0]['id'];
 conferir('Cancelamento sem motivo é recusado', codigoDoErro(fn () => $fat->cancelar("pedido:$vendaY", 'parcial', [['id' => $itemY, 'quantidade' => 1]], '', $donoFat)), '422 validacao');
 $fat->cancelar("pedido:$vendaY", 'parcial', [['id' => $itemY, 'quantidade' => 1]], 'Prato voltou', $donoFat);
 $lista = $naLista();
-conferir('Cancelamento parcial: 1 das 2 carbonaras sai da venda, que fica "cancelada em parte" com R$ 24,90', [
+conferir('Cancelamento parcial: 1 dos 2 espaguetes sai da venda, que fica "cancelada em parte" com R$ 24,90', [
     $lista["pedido:$vendaY"]['valor_centavos'], $lista["pedido:$vendaY"]['situacao'], $lista["pedido:$vendaY"]['itens'][0]['cancelada'],
 ], [2490, 'parcial', 1]);
 conferir('Não dá para cancelar mais unidades do que restam', codigoDoErro(fn () => $fat->cancelar("pedido:$vendaY", 'parcial', [['id' => $itemY, 'quantidade' => 2]], 'De novo', $donoFat)), '422 validacao');
@@ -1029,7 +997,7 @@ conferir('Pedido feito direto no cardápio (origem "cardapio"): o resumo vai par
     $salvoCd['origem'], count($falsoWhats->enviadas) - $antes, $ultimaWa()['para'] ?? null, str_contains($msgCd, "Recebemos seu pedido #{$pedidoCd['id']}"),
 ], ['cardapio', 1, '5511955550001', true]);
 conferir('O resumo tem cada item com a montagem, a observação, o total, o pagamento, como recebe e o link', [
-    str_contains($msgCd, '1x Monte seu prato (Meio · Penne · Sugo)'), str_contains($msgCd, 'com Bacon'), str_contains($msgCd, 'Obs.: sem cebola'),
+    str_contains($msgCd, '1x Monte sua massa (Meio · Penne · Sugo)'), str_contains($msgCd, 'com Bacon'), str_contains($msgCd, 'Obs.: sem cebola'),
     str_contains($msgCd, '1x Tiramisù — R$ 16,90'), str_contains($msgCd, '*Total: ' . $rs($salvoCd['total_centavos']) . '*'),
     str_contains($msgCd, 'Pagamento: Pix, na retirada'), str_contains($msgCd, 'Retirada no balcão, em nome de Carla Dias'), str_contains($msgCd, "https://exemplo.test/pedido/{$salvoCd['codigo']}"),
 ], [true, true, true, true, true, true, true, true]);
@@ -1047,7 +1015,7 @@ $editado = $pedidos->editar($pedidoCd['id'], ['itens' => [array_merge($penne, ['
                                               'total_esperado_centavos' => 2 * $unitPenne]);
 conferir('Editar: os itens são trocados, o total é recalculado com o cardápio e o pagamento muda', [
     count($editado['itens']), $editado['itens'][0]['quantidade'], $editado['itens'][0]['item_id'], $editado['subtotal_centavos'], $editado['total_centavos'], $editado['pagamento'], $editado['troco_para_centavos'],
-], [1, 2, null, 2 * $unitPenne, 2 * $unitPenne, 'dinheiro', 20000]);
+], [1, 2, $monte, 2 * $unitPenne, 2 * $unitPenne, 'dinheiro', 20000]);   // D129: o Monte sua massa é um item
 conferir('O pedido continua o mesmo (número, código e etapa) e fica marcado como editado', [$editado['id'], $editado['codigo'], $editado['status'], $editado['editado_em'] !== null], [$pedidoCd['id'], $salvoCd['codigo'], 'em_preparo', true]);
 $linhasEd = App\Impressao\Comanda::linhas($editado, ['nome_loja' => 'Família Massas', 'com_preco' => true]);
 conferir('A comanda impressa volta para a fila (o pedido está na cozinha) e sai com "PEDIDO ALTERADO"', [
@@ -1057,7 +1025,7 @@ $antes = count($falsoWhats->enviadas);
 $avisosWa->processar(10);
 $msgEd = $textoWa();
 conferir('O cliente recebe pelo WhatsApp o resumo como ficou', [
-    count($falsoWhats->enviadas) - $antes, str_contains($msgEd, "Seu pedido #{$pedidoCd['id']} foi alterado"), str_contains($msgEd, '2x Monte seu prato'),
+    count($falsoWhats->enviadas) - $antes, str_contains($msgEd, "Seu pedido #{$pedidoCd['id']} foi alterado"), str_contains($msgEd, '2x Monte sua massa'),
     str_contains($msgEd, 'Tiramisù'), str_contains($msgEd, 'Pagamento: Dinheiro (troco para R$ 200,00), na retirada'),
 ], [1, true, true, false, true]);
 $pedidos->editar($pedidoCd['id'], ['itens' => [$penne]]);
@@ -1159,7 +1127,7 @@ $repoIa->salvarConfig(['ia_texto_livre' => 'Fechamos no Natal.', 'ia_tom' => 'be
 $promptIa = $assistenteIa->prompt(null, true, 'Ana Souza');
 conferir('O prompt traz a loja, o cardápio, os horários e a situação de agora', [
     str_contains($promptIa, (new ConfigRepository())->get('nome_loja')), str_contains($promptIa, 'Carbonara'), str_contains($promptIa, 'Quarta: 11:00 às 23:00'),
-    str_contains($promptIa, 'Situação agora: Aberto'), str_contains($promptIa, 'Tamanhos do "Monte sua massa"'),
+    str_contains($promptIa, 'Situação agora: Aberto'), str_contains($promptIa, 'Monte sua massa (customizável: o cliente escolhe Massa, Molho, Proteínas, Acompanhamentos, Queijos, Tamanho; preço base: Meio R$ 24,90, Inteiro R$ 39,90)'),
 ], [true, true, true, true, true]);
 conferir('O prompt traz as perguntas ativas, o fluxo e o texto livre; a pergunta desligada não entra', [
     str_contains($promptIa, 'Sim, Pix, cartão e dinheiro.'), str_contains($promptIa, 'Resposta que não deve aparecer.'),
@@ -1479,15 +1447,14 @@ $taxaFx = 0;   // sem faixas de distância, a entrega sai sem taxa
 // D119: sem palavra-chave, o passo a passo só abre quando a IA falha; aqui ele é aberto direto.
 $abre = static fn (string $fone = '5511966660001'): string => (new App\WhatsApp\FluxoPedido())->iniciar($fone, 'Ana Souza');
 
-conferir('O passo a passo abre o cardápio: pratos da casa, monte a sua massa, bebidas e sobremesas', [
-    $abre(), str_contains($tela(), 'Carbonara da casa'), str_contains($tela(), 'Monte a sua massa'), str_contains($tela(), 'Bebidas') && str_contains($tela(), 'Sobremesas'),
+conferir('O passo a passo abre o cardápio: os itens dos pratos da casa (Monte sua massa e os padrão, com preço), bebidas e sobremesas', [
+    $abre(), str_contains($tela(), 'Carbonara da casa — R$ 39,90'), str_contains($tela(), '*Monte sua massa* (você escolhe tudo, a partir de R$ 24,90)'), str_contains($tela(), 'Bebidas') && str_contains($tela(), 'Sobremesas'),
 ], ['menu', true, true, true]);
-conferir('Prato da casa: escolhe o prato e o tamanho, com o preço de cada tamanho', [$diz($opcao('Carbonara da casa')), str_contains($tela(), 'Inteiro')], ['prato_tamanho', true]);
-conferir('Tamanho escolhido: pergunta a quantidade', $diz($opcao('Inteiro')), 'quantidade');
-conferir('Quantidade 2: anota com o preço do servidor (2 × R$ 39,90)', [$diz('2'), str_contains($tela(), '2× Carbonara da casa (Inteiro) — R$ 79,80')], ['mais', true]);
+conferir('Item padrão (D129): escolhe o prato e vai direto à quantidade, sem tamanho', [$diz($opcao('Carbonara da casa')), str_contains($tela(), 'Quantas unidades de *Carbonara da casa*?')], ['quantidade', true]);
+conferir('Quantidade 2: anota com o preço do servidor (2 × R$ 39,90)', [$diz('2'), str_contains($tela(), '2× Carbonara da casa — R$ 79,80')], ['mais', true]);
 $diz('1');
-conferir('Monte a sua massa (D87): massa e molho primeiro, com os acréscimos', [
-    $diz($opcao('Monte a sua massa')), str_contains($tela(), 'Nhoque (+R$ 4,00)'), $diz($opcao('Nhoque')), $diz($opcao('Pesto')),
+conferir('Monte sua massa (D87): massa e molho primeiro, com os acréscimos', [
+    $diz($opcao('Monte sua massa')), str_contains($tela(), 'Nhoque (+R$ 4,00)'), $diz($opcao('Nhoque')), $diz($opcao('Pesto')),
 ], ['monte_massa', true, 'monte_molho', 'monte_grupo']);
 $proteinas = $opcao('Picadinho de frango') . ', ' . $opcao('Camarão');
 conferir('Ingredientes por grupo: vários de uma vez, 0 para nenhum; o que tem preço mostra o valor e o resto vem sem preço', [
@@ -1497,7 +1464,7 @@ conferir('O tamanho vem por último, com o preço do prato montado em cada taman
     str_contains($tela(), 'Por último, o tamanho'), str_contains($tela(), 'R$ 46,90'), $diz($opcao('Meio')),
 ], [true, true, 'quantidade']);
 conferir('A massa montada entra com o preço calculado pelo servidor', [
-    $diz('1'), str_contains($tela(), '1× Monte a sua massa (Meio): Nhoque, molho Pesto'), str_contains($tela(), 'R$ 46,90'), str_contains($tela(), '3 itens, R$ 126,70'),
+    $diz('1'), str_contains($tela(), '1× Monte sua massa (Meio): Nhoque, molho Pesto'), str_contains($tela(), 'R$ 46,90'), str_contains($tela(), '3 itens, R$ 126,70'),
 ], ['mais', true, true, true]);
 conferir('Opção que não existe: o bot avisa e repete a pergunta, sem sair do passo', [$diz('99'), str_contains($tela(), 'Essa opção não existe'), str_contains($tela(), 'Fechar o pedido')], ['invalido', true, true]);
 conferir('Fechar: entrega ou retirada, e o nome (com o atalho do nome do WhatsApp)', [$diz('2'), $diz($opcao('Entrega')), str_contains($tela(), 'responda 1 para usar *Ana*'), $diz('1')], ['tipo', 'nome', true, 'local']);
@@ -1522,7 +1489,7 @@ conferir('O cliente recebe na hora o "Recebemos seu pedido" (o mesmo aviso de st
 // D110: no passo a passo, o molho é de marcar (mais de um); nenhum molho não vale.
 $fone2m = '5511966660021';
 $abre($fone2m);
-$diz($opcao('Monte a sua massa'), null, $fone2m);
+$diz($opcao('Monte sua massa'), null, $fone2m);
 $diz($opcao('Nhoque'), null, $fone2m);
 $telaMolho = $tela();
 $doisMolhosFx = $opcao('Pesto') . ', ' . $opcao('Sugo');
@@ -1647,17 +1614,6 @@ conferir('"atendente" no meio do pedido passa para uma pessoa', [$diz('atendente
 (new ConfigRepository())->salvar(['funcionamento' => 'fechada']);
 conferir('Loja fechada: o passo a passo avisa o horário e não abre pedido', [$abre('5511966660006'), str_contains($tela(), 'Agora estamos fechados'), (new App\WhatsApp\FluxoPedido())->ativo('5511966660006')], ['fechada', true, false]);
 (new ConfigRepository())->salvar(['funcionamento' => 'aberta']);
-
-// D127: prato da casa com origem: o passo a passo pede a opção (só daquele grupo) antes do tamanho.
-(new CardapioRepository())->definirOrigensDoItem($carbonara, ['Proteínas']);
-$abre('5511966660007');
-conferir('Bot: prato com origem pergunta primeiro a opção, só com as do grupo (Proteínas, sem Bacon)', [
-    $diz($opcao('Carbonara da casa'), null, '5511966660007'), str_contains($tela(), 'Escolha proteínas'), str_contains($tela(), 'Camarão (+R$ 9,00)'), str_contains($tela(), 'Bacon'),
-], ['prato_opcao', true, true, false]);
-conferir('Bot: depois da opção, o tamanho com o preço já somado (Meio R$ 24,90 + camarão 9)', [$diz($opcao('Camarão'), null, '5511966660007'), str_contains($tela(), 'R$ 33,90')], ['prato_tamanho', true]);
-$diz($opcao('Meio'), null, '5511966660007');
-conferir('Bot: o item entra no carrinho com a opção no nome e o preço do servidor', [$diz('1', null, '5511966660007'), str_contains($tela(), '1× Carbonara da casa (Meio) com Camarão — R$ 33,90')], ['mais', true]);
-(new CardapioRepository())->definirOrigensDoItem($carbonara, []);
 
 $pdoFx->exec('DELETE FROM whatsapp_sessoes');
 
@@ -1830,13 +1786,14 @@ conferir('Mudou o pedido depois do resumo: confirmar é recusado até o cliente 
     str_contains($respostasDasFerramentas(), 'mudou depois do último resumo'), (int) $pdoPi->query("SELECT COUNT(*) FROM pedidos WHERE cliente_telefone = '{$fonePi2}'")->fetchColumn(),
 ], [true, 0]);
 
-// 4. Código que não existe e prato da casa sem tamanho: o item é recusado com o motivo; o resto entra.
+// 4. Código que não existe e item customizável sem as escolhas: o item é recusado com o motivo; o resto entra (D129: a carbonara
+// é padrão e entra só com o código).
 $fonePi3 = '5511977771003';
-$filaIa = [$chamadasPi(['adicionar_ao_pedido', ['itens' => [['item_id' => 999999, 'quantidade' => 1], ['item_id' => $carbPi['id'], 'quantidade' => 1], ['item_id' => $aguaPi, 'quantidade' => 3]]]]), $textoIa('Qual tamanho?')];
-$dizPi($fonePi3, 'quero um x-tudo, uma carbonara e 3 águas');
+$filaIa = [$chamadasPi(['adicionar_ao_pedido', ['itens' => [['item_id' => 999999, 'quantidade' => 1], ['item_id' => $monte, 'quantidade' => 1], ['item_id' => $carbPi['id'], 'quantidade' => 1], ['item_id' => $aguaPi, 'quantidade' => 3]]]]), $textoIa('Qual massa?')];
+$dizPi($fonePi3, 'quero um x-tudo, um monte sua massa, uma carbonara e 3 águas');
 $ferrPi = $respostasDasFerramentas();
-conferir('Item inexistente e prato da casa sem tamanho são recusados; a água entra com o preço do servidor', [
-    substr_count($ferrPi, 'Item recusado'), str_contains($ferrPi, 'Adicionado: 3x Água mineral'), str_contains($ferrPi, '1. 3x Água mineral'),
+conferir('Item inexistente e customizável sem escolhas são recusados; a carbonara (padrão) e a água entram com o preço do servidor', [
+    substr_count($ferrPi, 'Item recusado'), str_contains($ferrPi, 'Adicionado: 1x Carbonara da casa'), str_contains($ferrPi, '2. 3x Água mineral'),
 ], [2, true, true]);
 
 // 4b. D110: "Monte sua massa" com dois molhos pela IA (molho_ids); o preço soma os dois.
@@ -2194,6 +2151,14 @@ foreach ([['Carne moída', 'Acompanhamentos', 500, 1], ['Frango desfiado', 'Acom
     $antigo->exec("INSERT INTO ingredientes (nome, grupo, preco_extra_centavos, estado, ordem) VALUES ('{$nomeIngrediente}', '{$grupoIngrediente}', {$precoIngrediente}, 'disponivel', {$ordemIngrediente})");
 }
 $idDoFrango = (int) $antigo->query("SELECT id FROM ingredientes WHERE nome = 'Frango desfiado'")->fetchColumn();
+// Cardápio de antes do D129: uma panqueca "prato da casa" (com receita) e um refrigerante "simples".
+$antigo->exec("INSERT INTO categorias (nome, ordem) VALUES ('Prato da casa', 0), ('Bebidas', 1)");
+$antigo->exec("INSERT INTO tamanhos (nome, sigla, descricao, preco_centavos, inclusos, ordem) VALUES ('Meio', 'MEI', '', 2490, 3, 0), ('Inteiro', 'INT', '', 3990, 6, 1)");
+$antigo->exec("INSERT INTO massas (nome, acrescimo_centavos) VALUES ('Panqueca', 0)");
+$antigo->exec("INSERT INTO molhos (nome, acrescimo_centavos) VALUES ('Sugo', 0)");
+$antigo->exec("INSERT INTO itens (categoria_id, tipo, nome, massa_id, molho_id, ordem) VALUES (1, 'prato_casa', 'Panqueca de carne', 1, 1, 0)");
+$antigo->exec("INSERT INTO itens (categoria_id, tipo, nome, preco_centavos, ordem) VALUES (2, 'simples', 'Refrigerante', 650, 0)");
+$antigo->exec("INSERT INTO item_ingredientes (item_id, ingrediente_id) VALUES (1, {$idDoFrango})");
 $pedidoAntigo = $antigo->prepare("INSERT INTO pedidos (codigo, cliente_nome, cliente_telefone, tipo, mesa, pagamento, subtotal_centavos, total_centavos, status, origem, criado_por, status_atualizado_em, atualizado_em, criado_em)
                                   VALUES (?, ?, '', ?, ?, ?, 1690, 1690, ?, ?, 1, ?, ?, ?)");
 foreach ([['A1', 'Mesa 5', 'local', '5', 'pix', 'concluido', 'balcao'], ['A2', 'Carlos', 'viagem', null, 'caixa', 'novo', 'balcao'],
@@ -2202,7 +2167,7 @@ foreach ([['A1', 'Mesa 5', 'local', '5', 'pix', 'concluido', 'balcao'], ['A2', '
 }
 
 $aplicadas = App\Core\Banco::migrar($antigo, $arquivoAntigo);
-conferir('Banco da versão 1 recebe as migrações 002 a 015', $aplicadas, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
+conferir('Banco da versão 1 recebe as migrações 002 a 016', $aplicadas, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
 conferir('A versão do banco passa a ser a atual', (int) $antigo->query('PRAGMA user_version')->fetchColumn(), App\Core\Banco::VERSAO_DO_ESQUEMA);
 conferir('Uma cópia do banco antigo foi guardada antes de mexer', count(glob($pastaMigracao . '/backups/antigo-antes-da-v2-*.sqlite') ?: []), 1);
 conferir('Rodar de novo não faz nada', App\Core\Banco::migrar($antigo, $arquivoAntigo), []);
@@ -2223,6 +2188,28 @@ conferir('Todo pedido do salão ficou ligado a um atendimento; o do cardápio n�
     (int) $antigo->query("SELECT COUNT(*) FROM pedidos WHERE origem <> 'balcao' AND atendimento_id IS NOT NULL")->fetchColumn(),
 ], [0, 0]);
 conferir('Nenhuma ligação ficou quebrada', $antigo->query('PRAGMA foreign_key_check')->fetchAll(), []);
+
+// D129 (migração 016): prato da casa e simples viram padrão; o Monte sua massa vira item customizável.
+$itensMig = $antigo->query('SELECT id, nome, tipo, preco_centavos, preparo_min, categoria_id, grupos FROM itens ORDER BY id')->fetchAll();
+conferir('A panqueca vira padrão com o maior preço que tinha (Inteiro) e o tempo da massa; o refrigerante vira padrão sem tempo', [
+    array_map(static fn (array $i): array => [$i['nome'], $i['tipo'], (int) $i['preco_centavos'], $i['preparo_min'] === null ? null : (int) $i['preparo_min']], array_slice($itensMig, 0, 2)),
+], [[['Panqueca de carne', 'padrao', 3990, 15], ['Refrigerante', 'padrao', 650, null]]]);
+$monteMig = $itensMig[2] ?? [];
+conferir('O Monte sua massa entra na categoria Prato da casa, customizável com todos os grupos, e o preço base de cada tamanho', [
+    $monteMig['nome'] ?? null, $monteMig['tipo'] ?? null, (int) ($monteMig['categoria_id'] ?? 0), json_decode((string) ($monteMig['grupos'] ?? ''), true),
+    $antigo->query('SELECT tamanho_id, preco_centavos FROM item_precos WHERE item_id = ' . (int) ($monteMig['id'] ?? 0) . ' ORDER BY tamanho_id')->fetchAll(PDO::FETCH_NUM),
+], ['Monte sua massa', 'customizavel', 1, ['massas', 'molhos', 'ing:Proteínas', 'ing:Acompanhamentos', 'ing:Queijos', 'tamanhos'], [[1, 2490], [2, 3990]]]);
+conferir('A receita e os preços por tamanho da panqueca continuam guardados (nada apagado)', [
+    (int) $antigo->query('SELECT COUNT(*) FROM item_ingredientes WHERE item_id = 1')->fetchColumn(), (int) $antigo->query('SELECT COUNT(*) FROM item_precos WHERE item_id = 1')->fetchColumn(),
+], [1, 2]);
+conferir('A regra nova do tipo vale: "prato_casa" não entra mais', (static function () use ($antigo): string {
+    try {
+        $antigo->exec("INSERT INTO itens (categoria_id, tipo, nome) VALUES (1, 'prato_casa', 'X')");
+        return 'aceitou';
+    } catch (PDOException) {
+        return 'recusou';
+    }
+})(), 'recusou');
 
 // Banco antigo aberto por 8 processos ao mesmo tempo (o primeiro acesso depois de publicar uma versão nova): a migração roda uma vez só.
 $arquivoAntigo2 = $pastaMigracao . '/antigo-paralelo.sqlite';

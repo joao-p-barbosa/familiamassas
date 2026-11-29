@@ -1,4 +1,4 @@
-// Cadastro do cardápio (Etapa 5): itens, categorias, preços dos pratos (D87), tamanhos, massas, molhos e ingredientes.
+// Cadastro do cardápio (Etapa 5): itens (padrão ou customizável, D129), categorias, preços por tamanho (D87), tamanhos, massas, molhos e ingredientes.
 // O interruptor de cada linha marca "esgotado" na hora. Só o administrador cria, edita, ordena e apaga.
 import { $, esc, delegar } from '../shared/dom.js';
 import { icone } from '../shared/icones.js';
@@ -30,6 +30,16 @@ let editando = null;         // { recurso, registro|null, imagem }
 const acrescimo = (centavos) => (centavos ? `+ ${reais(centavos)}` : 'sem acréscimo');
 const nomeDe = (lista, id) => dados[lista].find((x) => x.id === id)?.nome ?? '(removido)';
 
+// D129: os grupos que um item customizável pode ligar, na ordem em que o cliente escolhe (igual ao PrecoService::gruposExistentes).
+const gruposExistentes = () => [
+  { chave: 'massas', nome: 'Massa' },
+  { chave: 'molhos', nome: 'Molho' },
+  ...[...new Set(dados.ingredientes.map((i) => i.grupo))].map((g) => ({ chave: `ing:${g}`, nome: g })),
+  { chave: 'tamanhos', nome: 'Tamanho' },
+];
+const comTamanho = (item) => item.tipo === 'customizavel' && (item.grupos ?? []).includes('tamanhos');
+const precosPorTamanho = (item) => item.precos.map((p) => `${nomeDe('tamanhos', p.tamanho_id)} ${reais(p.preco_centavos)}`).join(' · ');
+
 // ---------- Lista ----------
 /** Devolve as linhas da aba, já na ordem de exibição, com o grupo de cada uma. */
 function linhasDaAba() {
@@ -45,10 +55,12 @@ function linhasDaAba() {
 
 function metaDe(r) {
   switch (aba) {
-    case 'itens':
-      return r.tipo === 'prato_casa'
-        ? `Prato da casa · ${r.origens?.length ? `escolha de ${r.origens.join(' / ')} · ` : ''}${r.precos.length ? r.precos.map((p) => `${nomeDe('tamanhos', p.tamanho_id)} ${reais(p.preco_centavos)}`).join(' · ') : 'sem preço: preencha em “Preços dos pratos”'}`
-        : reais(r.preco_centavos);
+    case 'itens': {
+      if (r.tipo !== 'customizavel') return reais(r.preco_centavos);
+      const grupos = gruposExistentes().filter((g) => (r.grupos ?? []).includes(g.chave)).map((g) => g.nome).join(', ');
+      const preco = comTamanho(r) ? (r.precos.length ? precosPorTamanho(r) : 'sem preço por tamanho') : `a partir de ${reais(r.preco_centavos)}`;
+      return `Customizável (${grupos || 'nenhum grupo'}) · ${preco}`;
+    }
     case 'categorias':
       return plural(dados.itens.filter((i) => i.categoria_id === r.id).length, 'item', 'itens');
     case 'tamanhos':
@@ -99,21 +111,20 @@ function linhaHtml({ registro: r }, posicao, total) {
 // ---------- Preços dos pratos (D87): uma linha por prato, uma coluna por tamanho ----------
 function precosHtml() {
   const tamanhos = dados.tamanhos.filter((t) => t.estado !== 'oculto');
-  const pratos = dados.itens.filter((i) => i.tipo === 'prato_casa');
+  const pratos = dados.itens.filter(comTamanho);   // D129: os customizáveis com o grupo Tamanho
   const celula = (nome, rotulo, centavos) => `
     <td><input class="entrada" type="text" inputmode="decimal" placeholder="—" name="${nome}" aria-label="${esc(rotulo)}"
       value="${centavos === null || centavos === undefined ? '' : textoDeCentavos(centavos)}"></td>`;
   return `
     <form id="form-precos" class="tabela-precos" novalidate>
-      <p class="cadastro__nota">O preço de cada prato em cada tamanho. No “Monte sua massa” é o preço base: o acréscimo da massa e do molho e os ingredientes com preço somam a ele. No prato da casa é o preço final; deixe em branco o tamanho que ele não vende.</p>
+      <p class="cadastro__nota">O preço base de cada item customizável com Tamanho (como o “Monte sua massa”), em cada tamanho. O acréscimo da massa, dos molhos e dos ingredientes com preço soma a ele. Deixe em branco o tamanho que o item não vende. O item padrão tem um preço só, no cadastro dele.</p>
       <div class="tabela-rolagem"><table class="tabela">
         <thead><tr><th scope="col">Prato</th>${tamanhos.map((t) => `<th scope="col">${esc(t.nome)} (R$)</th>`).join('')}</tr></thead>
         <tbody>
-          <tr><th scope="row">Monte sua massa</th>${tamanhos.map((t) => celula(`monte.${t.id}`, `Monte sua massa, ${t.nome}`, t.preco_centavos)).join('')}</tr>
           ${pratos.map((p) => `<tr><th scope="row">${esc(p.nome)}</th>${tamanhos.map((t) => celula(`pratos.${p.id}.${t.id}`, `${p.nome}, ${t.nome}`, p.precos.find((x) => x.tamanho_id === t.id)?.preco_centavos)).join('')}</tr>`).join('')}
         </tbody>
       </table></div>
-      ${pratos.length ? '' : '<p class="cadastro__nota">Nenhum prato da casa ainda: crie na aba Itens, com o tipo “Prato da casa”.</p>'}
+      ${pratos.length ? '' : '<p class="cadastro__nota">Nenhum item customizável com Tamanho ainda: crie na aba Itens, com o tipo “Customizável” e o grupo Tamanho ligado.</p>'}
       ${acrescimosHtml(tamanhos)}
       <p class="campo__erro" id="erro-precos" hidden></p>
       <button type="submit" class="botao botao--g">Salvar preços</button>
@@ -136,7 +147,7 @@ function acrescimosHtml(tamanhos) {
   }).join('');
   return `
     <h2 class="bloco__titulo" id="titulo-acrescimos">Acréscimos por tamanho</h2>
-    <p class="cadastro__nota">Quanto cada massa, molho e ingrediente soma ao “Monte sua massa” em cada tamanho. Em branco vale o valor do cadastro (o número apagado no campo). Use 0,00 para não cobrar naquele tamanho.</p>
+    <p class="cadastro__nota">Quanto cada massa, molho e ingrediente soma ao item customizável em cada tamanho. Em branco vale o valor do cadastro (o número apagado no campo). Use 0,00 para não cobrar naquele tamanho.</p>
     <div class="tabela-rolagem"><table class="tabela" aria-labelledby="titulo-acrescimos">
       <thead><tr><th scope="col">Opção</th>${tamanhos.map((t) => `<th scope="col">${esc(t.nome)} (R$)</th>`).join('')}</tr></thead>
       <tbody>${linhas}</tbody>
@@ -172,22 +183,6 @@ function desenhar() {
   }
   const linhas = linhasDaAba();
   const grupos = [...new Set(linhas.map((l) => l.grupo))];
-  // D128: o "Monte sua massa" não é um item cadastrado; a linha fixa dele abre a escolha dos grupos que aparecem para o cliente.
-  const monte = aba === 'itens' && ehAdmin ? `
-    <h2 class="cadastro__grupo">Monte sua massa</h2>
-    <ul class="lista-cadastro">
-      <li class="linha-cadastro">
-        <div class="linha-cadastro__texto">
-          <div>
-            <p class="linha-cadastro__nome">Monte sua massa</p>
-            <p class="linha-cadastro__meta">${dados.monte_grupos?.length ? `Grupos de ingredientes: ${esc(dados.monte_grupos.join(' · '))}` : 'Sem ingredientes: o cliente escolhe massa, molho e tamanho'}</p>
-          </div>
-        </div>
-        <div class="linha-cadastro__acoes">
-          <button type="button" class="botao botao--fantasma botao--icone" data-editar-monte aria-label="Editar os grupos do Monte sua massa">${icone('editar', 18)}</button>
-        </div>
-      </li>
-    </ul>` : '';
   const lista = linhas.length === 0
     ? `<div class="vazio"><span class="vazio__icone">${icone('livro', 40)}</span><p class="vazio__titulo">Nenhum cadastro aqui ainda</p>${
         ehAdmin ? `<p>${aba === 'itens' && dados.categorias.length === 0 ? 'Crie primeiro uma categoria, depois os itens dela.' : `Comece pelo botão “${info.novo}”.`}</p>` : ''}</div>`
@@ -201,35 +196,9 @@ function desenhar() {
       ${topo}
       <div role="tabpanel">
         <p class="cadastro__nota">${aba === 'categorias' ? 'Categoria desligada some do cardápio com todos os itens dela.' : 'Desligue o que acabou: no cardápio do cliente aparece como esgotado na hora.'}</p>
-        ${monte}${lista}
+        ${lista}
       </div>
     </div>`;
-}
-
-/** D128: quais grupos de ingredientes aparecem no "Monte sua massa". */
-function abrirMonte() {
-  const grupos = [...new Set(dados.ingredientes.map((i) => i.grupo).filter(Boolean))];
-  const marcados = new Set(dados.monte_grupos ?? grupos);
-  editando = null;
-  lateral.innerHTML = `
-    <header class="folha__topo">
-      <h2 class="folha__titulo" id="folha-lateral-titulo">Monte sua massa</h2>
-      <button type="button" class="botao botao--fantasma botao--icone" data-fechar aria-label="Fechar sem salvar">${icone('fechar')}</button>
-    </header>
-    <form class="folha__corpo formulario" id="form-monte" novalidate>
-      <fieldset class="campo" style="border: 0; padding: 0; margin: 0;">
-        <legend class="campo__rotulo">Grupos de ingredientes que aparecem no prato</legend>
-        <span class="campo__ajuda">Só os grupos marcados aparecem para o cliente montar a massa. Deixe de fora os que são de outros pratos (ex.: Recheios das panquecas). Um grupo novo só aparece aqui depois de marcado.</span>
-        <div class="formulario__marcar">
-          ${grupos.map((g) => `<label><input type="checkbox" name="grupo_monte" value="${esc(g)}" ${marcados.has(g) ? 'checked' : ''}><span>${esc(g)}</span></label>`).join('')}
-        </div>
-        <span class="campo__erro" id="erro-grupos" hidden></span>
-      </fieldset>
-    </form>
-    <footer class="folha__rodape">
-      <button type="submit" form="form-monte" class="botao botao--g botao--bloco">Salvar alterações</button>
-    </footer>`;
-  abrirFolha(lateral);
 }
 
 async function carregar() {
@@ -318,42 +287,39 @@ function camposDoRecurso(recurso, r) {
         </div>${estado}`;
     }
     case 'itens': {
-      const tipo = r?.tipo ?? 'simples';
-      const marcados = new Set(r?.ingrediente_ids ?? []);
-      // D127: de qual grupo de ingredientes o cliente escolhe a opção principal (ex.: Recheios). Nenhum = prato fechado.
-      const grupos = [...new Set(dados.ingredientes.map((i) => i.grupo).filter(Boolean))];
-      const origem = r?.origens?.[0] ?? '';
-      const origemSumiu = origem !== '' && !grupos.includes(origem);
+      // D129: nome, descrição, categoria, tipo, grupos (só no customizável), preço, foto e situação.
+      const tipo = r?.tipo ?? 'padrao';
+      const ligados = new Set(r?.grupos ?? []);
+      const precoDe = (t) => r?.precos?.find((p) => p.tamanho_id === t.id)?.preco_centavos;
       return `
-        ${campoSelecao('categoria_id', 'Categoria', dados.categorias.map((c) => [c.id, c.nome]), r?.categoria_id)}
         ${nome}
         ${campoTexto('descricao', 'Descrição', r?.descricao, { extra: 'maxlength="160"', opcional: true })}
-        ${campoSelecao('tipo', 'Tipo', [['simples', 'Item pronto, com preço fixo (bebida, sobremesa)'], ['prato_casa', 'Prato da casa (receita fixa, preço por tamanho)']], tipo)}
-        <div data-so="simples" ${tipo === 'simples' ? '' : 'hidden'}>${campoPreco('preco_centavos', 'Preço (R$)', r?.preco_centavos)}</div>
-        <div class="formulario" data-so="prato_casa" ${tipo === 'prato_casa' ? '' : 'hidden'}>
-          <p class="cadastro__nota">A receita não muda. O cliente escolhe o tamanho e, se houver origem dos ingredientes principais, uma opção dela. O preço de cada tamanho fica na aba “Preços dos pratos”.</p>
-          <label class="campo">
-            <span class="campo__rotulo">Origem dos ingredientes principais</span>
-            <select class="entrada" name="origem" aria-describedby="ajuda-origem erro-origens">
-              <option value="" ${origem === '' ? 'selected' : ''}>Nenhuma: prato fechado (o cliente escolhe só o tamanho)</option>
-              ${grupos.map((g) => `<option value="${esc(g)}" ${g === origem ? 'selected' : ''}>${esc(g)}</option>`).join('')}
-              ${origemSumiu ? `<option value="${esc(origem)}" selected>${esc(origem)} (grupo sem ingredientes)</option>` : ''}
-            </select>
-            <span class="campo__ajuda" id="ajuda-origem">Define de qual classificação serão carregadas as opções de ingredientes principais deste prato. O cliente escolhe uma; o valor extra do ingrediente no tamanho é somado ao preço.</span>
-            <span class="campo__erro" id="erro-origens" hidden></span>
-          </label>
-          <div class="formulario__par">
-            ${campoSelecao('massa_id', 'Massa', dados.massas.map((x) => [x.id, x.nome]), r?.massa_id)}
-            ${campoSelecao('molho_id', 'Molho', dados.molhos.map((x) => [x.id, x.nome]), r?.molho_id)}
+        ${campoSelecao('categoria_id', 'Categoria', dados.categorias.map((c) => [c.id, c.nome]), r?.categoria_id)}
+        ${campoSelecao('tipo', 'Tipo', [['padrao', 'Padrão: preço fixo (refrigerante, doce, prato pronto)'], ['customizavel', 'Customizável: o cliente escolhe as opções']], tipo)}
+        <fieldset class="campo" data-so-customizavel style="border: 0; padding: 0; margin: 0;" ${tipo === 'customizavel' ? '' : 'hidden'}>
+          <legend class="campo__rotulo">O que o cliente escolhe</legend>
+          <span class="campo__ajuda">Ligue só os grupos que fazem parte deste item. No “Monte sua massa”, todos; num açaí, por exemplo, só Tamanho e os grupos de coberturas.</span>
+          <div class="formulario__marcar">
+            ${gruposExistentes().map((g) => `<label><input type="checkbox" name="grupo" value="${esc(g.chave)}" ${ligados.has(g.chave) ? 'checked' : ''}><span>${esc(g.nome)}</span></label>`).join('')}
           </div>
-          ${campoTexto('preparo_min', 'Tempo de preparo (min)', r?.preparo_min ?? '', { extra: 'inputmode="numeric" placeholder="O da massa"', ajuda: 'Só se este prato leva um tempo diferente do da massa (ex.: lasanha). Em branco, usa o da massa.', opcional: true })}
-          <fieldset class="campo" style="border: 0; padding: 0; margin: 0;">
-            <legend class="campo__rotulo">Ingredientes do prato</legend>
-            <div class="formulario__marcar">
-              ${dados.ingredientes.map((i) => `<label><input type="checkbox" name="ingrediente" value="${i.id}" ${marcados.has(i.id) ? 'checked' : ''}><span>${esc(i.nome)}</span></label>`).join('')}
-            </div>
-          </fieldset>
-        </div>
+          <span class="campo__erro" id="erro-grupos" hidden></span>
+        </fieldset>
+        <div data-preco-unico>${campoPreco('preco_centavos', tipo === 'customizavel' ? 'Preço base (R$)' : 'Preço (R$)', r?.preco_centavos || null,
+          tipo === 'customizavel' ? 'O acréscimo da massa, dos molhos e dos ingredientes com preço soma a ele.' : '')}</div>
+        <fieldset class="campo" data-preco-tamanhos style="border: 0; padding: 0; margin: 0;">
+          <legend class="campo__rotulo">Preço base por tamanho (R$)</legend>
+          <div class="formulario__par">
+            ${dados.tamanhos.filter((t) => t.estado !== 'oculto' || precoDe(t) !== undefined).map((t) => `
+              <label class="campo">
+                <span class="campo__rotulo">${esc(t.nome)}</span>
+                <input class="entrada" type="text" inputmode="decimal" placeholder="—" name="preco_tamanho" data-tamanho="${t.id}" value="${precoDe(t) === undefined ? '' : textoDeCentavos(precoDe(t))}">
+              </label>`).join('')}
+          </div>
+          <span class="campo__ajuda">Em branco: o item não é vendido naquele tamanho. O acréscimo da massa, dos molhos e dos ingredientes com preço soma a ele.</span>
+          <span class="campo__erro" id="erro-precos" hidden></span>
+        </fieldset>
+        ${campoTexto('preparo_min', 'Tempo de preparo (min)', r?.preparo_min ?? '', { extra: 'inputmode="numeric" placeholder="—"', opcional: true,
+          ajuda: 'Quanto o prato leva na cozinha; entra na previsão do pedido. Em branco, o customizável usa o tempo da massa e o padrão não ocupa a cozinha (bebida, sobremesa).' })}
         <div class="campo">
           <span class="campo__rotulo">Foto <span class="campo__opcional">(opcional)</span></span>
           <div class="envio-foto" id="envio-foto"></div>
@@ -390,7 +356,22 @@ function abrirFormulario(recurso, registro = null) {
       <button type="submit" form="form-cadastro" class="botao botao--g botao--bloco">${registro ? 'Salvar alterações' : `Criar ${info.um}`}</button>
     </footer>`;
   desenharFoto();
+  if (recurso === 'itens') mostrarCamposDoItem();
   abrirFolha(lateral, { aoFechar: () => (editando = null) });
+}
+
+/** D129: grupos só no customizável; preço único ou por tamanho (customizável com o grupo Tamanho). */
+function mostrarCamposDoItem() {
+  const form = $('#form-cadastro');
+  const customizavel = form.tipo.value === 'customizavel';
+  const porTamanho = customizavel && form.querySelector('[name="grupo"][value="tamanhos"]')?.checked;
+  form.querySelector('[data-so-customizavel]').hidden = !customizavel;
+  form.querySelector('[data-preco-unico]').hidden = Boolean(porTamanho);
+  form.querySelector('[data-preco-tamanhos]').hidden = !porTamanho;
+  const rotulo = form.querySelector('[data-preco-unico] .campo__rotulo');
+  rotulo.textContent = customizavel ? 'Preço base (R$)' : 'Preço (R$)';
+  const ajuda = form.querySelector('[data-preco-unico] .campo__ajuda');
+  if (ajuda) ajuda.hidden = !customizavel;
 }
 
 function lerFormulario(form) {
@@ -423,21 +404,28 @@ function lerFormulario(form) {
       if (form.grupo.value === NOVO_GRUPO && !v.grupo) erros.grupo_novo = 'Digite o nome do grupo.';
       v.preco_extra_centavos = dinheiro('preco_extra_centavos');
       break;
-    case 'itens':
+    case 'itens': {
       v.categoria_id = Number(form.categoria_id.value);
       v.descricao = form.descricao.value.trim();
       v.tipo = form.tipo.value;
       v.imagem = editando.imagem;
-      if (v.tipo === 'simples') {
-        v.preco_centavos = dinheiro('preco_centavos');
+      v.preparo_min = form.preparo_min.value.trim();
+      v.grupos = v.tipo === 'customizavel' ? [...form.querySelectorAll('[name="grupo"]:checked')].map((c) => c.value) : [];
+      if (v.tipo === 'customizavel' && v.grupos.length === 0) erros.grupos = 'Ligue pelo menos um grupo para o cliente escolher.';
+      if (v.tipo === 'customizavel' && v.grupos.includes('tamanhos')) {
+        v.precos = {};
+        for (const entrada of form.querySelectorAll('[name="preco_tamanho"]')) {
+          const vazio = entrada.value.trim() === '';
+          const centavos = vazio ? null : centavosDeTexto(entrada.value);
+          if (!vazio && centavos === null) erros.precos = 'Digite um valor, por exemplo 24,90, ou deixe em branco.';
+          v.precos[entrada.dataset.tamanho] = centavos;
+        }
+        if (!erros.precos && Object.values(v.precos).every((p) => p === null)) erros.precos = 'Preencha o preço de pelo menos um tamanho.';
       } else {
-        v.massa_id = Number(form.massa_id.value);
-        v.molho_id = Number(form.molho_id.value);
-        v.preparo_min = form.preparo_min.value.trim();
-        v.origens = form.origem.value ? [form.origem.value] : [];   // D127: um grupo por enquanto
+        v.preco_centavos = dinheiro('preco_centavos');
       }
-      v.ingrediente_ids = [...form.querySelectorAll('[name="ingrediente"]:checked')].map((c) => Number(c.value));
       break;
+    }
   }
   return { valores: v, erros };
 }
@@ -467,24 +455,6 @@ delegar(conteudo, 'click', '[data-novo]', () => {
     return;
   }
   abrirFormulario(aba);
-});
-delegar(conteudo, 'click', '[data-editar-monte]', () => abrirMonte());
-lateral.addEventListener('submit', async (e) => {
-  if (e.target.id !== 'form-monte') return;
-  e.preventDefault();
-  const botao = lateral.querySelector('button[type="submit"]');
-  botao.setAttribute('aria-busy', 'true');
-  try {
-    const grupos = [...e.target.querySelectorAll('[name="grupo_monte"]:checked')].map((c) => c.value);
-    dados = await api('/api/admin/cardapio-monte', { metodo: 'PUT', corpo: { grupos } });
-    await fecharFolha(lateral);
-    avisar('Grupos do Monte sua massa salvos');
-    desenhar();
-  } catch (erro) {
-    botao.removeAttribute('aria-busy');
-    if (erro.codigo === 'validacao') mostrarErrosDoFormulario(erro.campos);
-    else mostrarErro(erro);
-  }
 });
 delegar(conteudo, 'click', '[data-editar]', (e, botao) => {
   const id = Number(botao.closest('[data-id]').dataset.id);
@@ -575,9 +545,7 @@ delegar(lateral, 'change', 'select[name="grupo"]', (e, selecao) => {
   $('#campo-grupo-novo').hidden = selecao.value !== NOVO_GRUPO;
   if (selecao.value === NOVO_GRUPO) lateral.querySelector('[name="grupo_novo"]')?.focus();
 });
-delegar(lateral, 'change', 'select[name="tipo"]', (e, selecao) => {
-  lateral.querySelectorAll('[data-so]').forEach((bloco) => (bloco.hidden = bloco.dataset.so !== selecao.value));
-});
+delegar(lateral, 'change', 'select[name="tipo"], input[name="grupo"]', () => mostrarCamposDoItem());
 delegar(lateral, 'focusout', 'input[inputmode="decimal"]', (e, entrada) => {
   const valor = centavosDeTexto(entrada.value);
   if (valor !== null) entrada.value = textoDeCentavos(valor);
@@ -608,16 +576,15 @@ delegar(lateral, 'click', '[data-tirar-foto]', () => {
 conteudo.addEventListener('submit', async (e) => {
   if (e.target.id !== 'form-precos') return;
   e.preventDefault();
-  const corpo = { monte: {}, pratos: {}, acrescimos: {} };
+  const corpo = { pratos: {}, acrescimos: {} };
   let invalido = null;
   for (const entrada of e.target.querySelectorAll('input[name]')) {
     const [grupo, a, b, c] = entrada.name.split('.');
     const vazio = entrada.value.trim() === '';
     const centavos = vazio ? null : centavosDeTexto(entrada.value);
-    entrada.setAttribute('aria-invalid', String(!vazio && centavos === null || grupo === 'monte' && vazio));
-    if ((!vazio && centavos === null) || (grupo === 'monte' && vazio)) invalido ??= entrada;
-    if (grupo === 'monte') corpo.monte[a] = centavos;
-    else if (grupo === 'acrescimos') ((corpo.acrescimos[a] ??= {})[b] ??= {})[c] = centavos;
+    entrada.setAttribute('aria-invalid', String(!vazio && centavos === null));
+    if (!vazio && centavos === null) invalido ??= entrada;
+    if (grupo === 'acrescimos') ((corpo.acrescimos[a] ??= {})[b] ??= {})[c] = centavos;
     else (corpo.pratos[a] ??= {})[b] = centavos;
   }
   const erro = $('#erro-precos');

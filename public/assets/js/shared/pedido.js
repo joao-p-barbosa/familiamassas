@@ -75,13 +75,14 @@ export function linhasMontagem(m, { comPrecos = true } = {}) {
   const nomeQ = (i) => ((i.quantidade ?? 1) > 1 ? `${i.quantidade}x ` : '') + i.nome;   // D117: '2x Calabresa'
   const nomes = (lista) => lista.map((i) => esc(nomeQ(i))).join(', ');
   const extras = m.extras.map((i) => esc(nomeQ(i)) + (comPrecos ? ` <span class="numero">(+ ${reais(i.preco_extra_centavos * (i.quantidade ?? 1))})</span>` : '')).join(', ');
+  // D129: item customizável sem Tamanho, Massa ou Molho não tem aquela linha.
   return [
-    `<li><span>Tamanho</span> ${esc(m.tamanho.nome)}${m.tamanho.descricao ? ` (${esc(m.tamanho.descricao)})` : ''}</li>`,
-    `<li><span>Massa</span> ${esc(m.massa.nome)}</li>`,
-    `<li><span>Molho</span> ${esc(m.molho.nome)}</li>`,
+    m.tamanho ? `<li><span>Tamanho</span> ${esc(m.tamanho.nome)}${m.tamanho.descricao ? ` (${esc(m.tamanho.descricao)})` : ''}</li>` : '',
+    m.massa ? `<li><span>Massa</span> ${esc(m.massa.nome)}</li>` : '',
+    m.molho ? `<li><span>Molho</span> ${esc(m.molho.nome)}</li>` : '',
     m.inclusos.length ? `<li><span>Ingredientes</span> ${nomes(m.inclusos)}</li>` : '',
     m.extras.length ? `<li><span>Extras</span> ${extras}</li>` : '',
-    !m.inclusos.length && !m.extras.length ? '<li><span>Ingredientes</span> Nenhum</li>' : '',
+    !m.inclusos.length && !m.extras.length && (m.massa || m.molho) ? '<li><span>Ingredientes</span> Nenhum</li>' : '',
   ].join('');
 }
 

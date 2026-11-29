@@ -48,9 +48,9 @@ export function comandaHtml(pedido, { largura = ajustes.comanda_largura_mm, comP
             : `<p class="comanda__escolha"><b>${esc(secao.titulo)}:</b></p>${secao.opcoes.map((o) => `<p class="comanda__escolha comanda__escolha--lista">- ${esc(o.nome)}</p>`).join('')}`}`).join('')}
         </div>` : m ? `
         <ul class="comanda__montagem">
-          <li><b>${esc(m.tamanho.nome)}</b>${m.tamanho.descricao ? ` (${esc(m.tamanho.descricao)})` : ''}</li>
-          <li>Massa: <b>${esc(m.massa.nome)}</b></li>
-          <li>Molho: <b>${esc(m.molho.nome)}</b></li>
+          ${m.tamanho ? `<li><b>${esc(m.tamanho.nome)}</b>${m.tamanho.descricao ? ` (${esc(m.tamanho.descricao)})` : ''}</li>` : ''}
+          ${m.massa ? `<li>Massa: <b>${esc(m.massa.nome)}</b></li>` : ''}
+          ${m.molho ? `<li>Molho: <b>${esc(m.molho.nome)}</b></li>` : ''}
           ${m.inclusos.length ? `<li>Ingredientes: ${nomes(m.inclusos)}</li>` : ''}
           ${m.extras.length ? `<li><b>EXTRAS: ${nomes(m.extras)}</b></li>` : ''}
           ${!m.inclusos.length && !m.extras.length ? '<li>Sem ingredientes</li>' : ''}

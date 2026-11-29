@@ -35,9 +35,8 @@ function linhaDoPedido(item) {
   const base = { tipo: item.tipo, item_id: item.item_id ?? null, quantidade: item.quantidade, observacoes: item.observacoes ?? '' };
   const m = item.montagem;
   if (item.tipo !== 'montado' || !m) return base;
-  if (item.item_id) {   // prato da casa: só o tamanho e, com origem (D127), a opção escolhida
-    return { ...base, tamanho_id: m.tamanho?.id ?? null, massa_id: null, molho_ids: [], ingrediente_ids: (m.escolhidos ?? []).map((i) => i.id) };
-  }
+  // D129: item customizável (o código dele vem em item_id; sem código, o Monte sua massa antigo). Um antigo prato da casa
+  // (hoje padrão) volta como "montado" e o carrinho trata como item de preço fixo.
   return {
     ...base,
     tamanho_id: m.tamanho?.id ?? null,
