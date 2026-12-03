@@ -1,5 +1,5 @@
 -- Esquema da VERSÃO 1 (rodada da manhã de 12/11), congelado: serve só para testar a migração 002 em um banco "antigo".
--- Não edite: o esquema atual está em data/schema.sqlite.sql.
+-- Não edite: o esquema atual está em database/schema.sqlite.sql.
 -- Esquema do MVP (SQLite). Regras para a troca por Postgres/Neon ser simples:
 --   * dinheiro sempre em centavos (INTEGER);
 --   * datas em texto "AAAA-MM-DD HH:MM:SS" (UTC), geradas pelo PHP, nunca por função do banco;

@@ -1,5 +1,5 @@
 // Vocabulário do pedido, usado no cardápio e no painel: etapas, rótulos e textos de montagem.
-// (O servidor tem a mesma tabela em app/Services/PedidoService.php e é ele quem valida.)
+// (O servidor tem a mesma tabela em src/Services/PedidoService.php e é ele quem valida.)
 import { esc } from './dom.js';
 import { reais } from './formato.js';
 

@@ -6,7 +6,7 @@
 // Tudo acontece num schema temporário, apagado no fim: os dados reais não são tocados. Leva alguns segundos.
 declare(strict_types=1);
 
-require dirname(__DIR__) . '/app/bootstrap.php';
+require dirname(__DIR__) . '/src/bootstrap.php';
 
 use App\Core\Banco;
 use App\Core\Env;

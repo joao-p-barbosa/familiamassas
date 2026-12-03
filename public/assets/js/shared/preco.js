@@ -1,4 +1,4 @@
-// Regra de preço dos itens customizáveis, igual à do servidor (app/Services/PrecoService.php, D87, D129).
+// Regra de preço dos itens customizáveis, igual à do servidor (src/Services/PrecoService.php, D87, D129).
 // Aqui ela serve para MOSTRAR o preço em tempo real; quem decide o valor do pedido é o servidor.
 //
 //   D129: item "padrao" tem preço fixo (item.preco_centavos). Item "customizavel" (ex.: Monte sua massa) usa só os grupos

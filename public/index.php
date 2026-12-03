@@ -10,8 +10,8 @@ if (PHP_SAPI === 'cli-server') {
     }
 }
 
-require dirname(__DIR__) . '/app/bootstrap.php';
+require dirname(__DIR__) . '/src/bootstrap.php';
 
 $roteador = new App\Core\Roteador();
-(require RAIZ . '/app/routes.php')($roteador);
+(require RAIZ . '/config/routes.php')($roteador);
 $roteador->despachar(new App\Core\Requisicao());

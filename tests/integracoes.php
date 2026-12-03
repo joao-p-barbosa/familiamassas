@@ -5,15 +5,15 @@
 // Usa um banco SQLite temporário e um "iFood de mentira" (transporte HTTP falso): nada sai para a internet.
 declare(strict_types=1);
 
-require dirname(__DIR__) . '/app/bootstrap.php';
+require dirname(__DIR__) . '/src/bootstrap.php';
 
 use App\Core\Banco;
 use App\Core\Env;
-use App\Ifood\Ifood;
-use App\Ifood\IfoodApi;
-use App\Impressao\AgenteImpressao;
-use App\Impressao\Instalador;
-use App\Impressao\Comanda;
+use App\Integrations\Ifood\Ifood;
+use App\Integrations\Ifood\IfoodApi;
+use App\Integrations\Impressao\AgenteImpressao;
+use App\Integrations\Impressao\Instalador;
+use App\Integrations\Impressao\Comanda;
 use App\Repositories\ConfigRepository;
 use App\Repositories\PedidoRepository;
 use App\Services\PedidoService;

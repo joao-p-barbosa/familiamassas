@@ -1,4 +1,4 @@
-// Taxa de entrega por raio (D98), igual à do servidor (app/Services/TaxaDeEntrega.php). Aqui serve só para MOSTRAR.
+// Taxa de entrega por raio (D98), igual à do servidor (src/Services/TaxaDeEntrega.php). Aqui serve só para MOSTRAR.
 
 /** Distância em linha reta (haversine), em km. */
 export function km(lat1, lng1, lat2, lng2) {

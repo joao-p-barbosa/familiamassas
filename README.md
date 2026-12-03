@@ -12,6 +12,32 @@ PHP 8.2+ puro, SQLite no computador e Postgres (Neon) na hospedagem, HTML + CSS 
 
 O banco `storage/restaurante.sqlite` é criado sozinho com dados de exemplo na primeira vez. Um banco que já existe é atualizado sozinho (migrações em `database/migracoes/`, com cópia de segurança em `storage/backups/`). Os usuários (proprietário e atendente) e a senha inicial estão em `docs/PROGRESSO.md`. Troque a senha antes de usar de verdade.
 
+## Estrutura de pastas
+
+```text
+public/          raiz do site: index.php (porta de entrada única), assets/ (CSS, JS, fontes) e uploads/ (fotos)
+src/             código PHP (namespace App\)
+  Controllers/   recebem a requisição e respondem
+  Services/      regras de negócio
+  Repositories/  leitura e gravação no banco
+  Integrations/  IA (OpenRouter), Ifood, Impressao e WhatsApp
+  Core/          roteador, requisição, resposta, banco, sessão, Env e Config
+  Helpers/       funções usadas nas views (e(), asset())
+  Views/         HTML gerado no servidor
+  bootstrap.php  autoload, .env e tratamento de erros
+config/          app.php, database.php e servicos.php (todas as variáveis do .env) e routes.php (mapa de endereços)
+database/        schema.sqlite.sql, schema.pgsql.sql, seed.php e migracoes/
+storage/         gerado pelo sistema, fora do Git: banco SQLite, sessões e cópias de segurança
+bin/             iniciar.bat (servidor local) e ifood.php (polling do iFood)
+conector/        conector do WhatsApp por QR code (Node)
+impressora/      agente de impressão que roda no computador da loja (Windows)
+docker/          entrypoint do contêiner
+tests/           testes (PHP e Node)
+docs/            documentação
+```
+
+Uma configuração nova entra em `config/` e é lida com `App\Core\Config::get('arquivo.chave')`, nunca com `Env::get` direto.
+
 ## Banco de dados
 
 SQLite no computador (nada a instalar além do PHP). Na hospedagem, **Postgres no Neon**: com a variável `DATABASE_URL` o sistema guarda dados, sessões e fotos no banco e nada some quando o serviço reinicia. Veja `docs/DEPLOY.md`.
@@ -26,6 +52,7 @@ Docker (PHP + Apache) com HTTPS. O disco do plano gratuito é temporário, mas c
 
 ```
 php -d extension=pdo_sqlite tests/regras.php
+php -d extension=pdo_sqlite tests/integracoes.php
 node tests/preco.test.mjs
 node tests/tempo.test.mjs
 node tests/contraste.mjs

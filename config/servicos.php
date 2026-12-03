@@ -22,13 +22,13 @@ return [
     ],
     'openrouter' => [
         'api_key' => Env::get('OPENROUTER_API_KEY'),
-        'base_url' => Env::get('OPENROUTER_BASE_URL'),        // vazio: App\IA\OpenRouter::URL
+        'base_url' => Env::get('OPENROUTER_BASE_URL'),        // vazio: App\Integrations\IA\OpenRouter::URL
     ],
     'ifood' => [
         'client_id' => Env::get('IFOOD_CLIENT_ID'),
         'client_secret' => Env::get('IFOOD_CLIENT_SECRET'),
         'tipo_app' => Env::get('IFOOD_TIPO_APP'),             // "centralizado" ou "distribuido"; vazio: o que a tela iFood gravou
-        'base_url' => Env::get('IFOOD_BASE_URL'),             // vazio: App\Ifood\IfoodApi::URL
+        'base_url' => Env::get('IFOOD_BASE_URL'),             // vazio: App\Integrations\Ifood\IfoodApi::URL
     ],
     'google_maps' => [
         'api_key' => Env::get('GOOGLE_MAPS_API_KEY'),         // vazio: busca de endereço pelo OpenStreetMap
