@@ -20,7 +20,7 @@ require RAIZ . '/src/Helpers/ajudantes.php';
 App\Core\Env::carregar(RAIZ . '/.env');
 date_default_timezone_set('UTC'); // o banco guarda tudo em UTC; a loja converte só na hora de mostrar
 
-$emDev = App\Core\Config::get('app.env') === 'dev';
+$emDev = App\Core\Config::modoDev();
 error_reporting(E_ALL);
 ini_set('display_errors', '0');
 ini_set('log_errors', '1');

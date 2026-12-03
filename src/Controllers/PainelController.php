@@ -143,7 +143,7 @@ final class PainelController
         $chaves = ['ip:' . $req->ip(), 'login:' . mb_substr($login, 0, 60)];
         foreach ($chaves as $chave) {
             if ($usuarios->bloqueadoAte($chave) !== null) {
-                throw new ErroHttp(429, 'muitas_tentativas', 'Muitas tentativas seguidas. Espere 5 minutos e tente de novo.');
+                throw new ErroHttp(429, 'muitas_tentativas', 'Muitas tentativas seguidas. Espere alguns minutos e tente de novo.');
             }
         }
 

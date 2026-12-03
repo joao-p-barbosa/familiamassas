@@ -26,4 +26,21 @@ final class Config
         }
         return $valor;
     }
+
+    /**
+     * Modo de desenvolvimento (senha inicial "trocar123" e erro detalhado na tela). Só vale com APP_ENV=dev E sem endereço
+     * público: um .env copiado do exemplo para o servidor (APP_ENV=dev, APP_URL=https://dominio) não liga o modo dev.
+     */
+    public static function modoDev(): bool
+    {
+        if (self::get('app.env') !== 'dev') {
+            return false;
+        }
+        $host = strtolower((string) parse_url(self::get('app.url'), PHP_URL_HOST));
+        if ($host === '' || in_array($host, ['localhost', '127.0.0.1', '[::1]', '::1'], true) || str_ends_with($host, '.local')) {
+            return true;
+        }
+        error_log('[seguranca] APP_ENV=dev ignorado: APP_URL aponta para um endereço público (' . $host . ').');
+        return false;
+    }
 }

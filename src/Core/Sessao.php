@@ -55,11 +55,19 @@ final class Sessao
         if (!is_array($usuario) || !isset($usuario['id'])) {
             return null;
         }
-        $atual = (new UsuarioRepository())->porId((int) $usuario['id']);
+        $repo = new UsuarioRepository();
+        $atual = $repo->porId((int) $usuario['id']);
         if ($atual === null || !$atual['ativo'] || !in_array($atual['perfil'], self::PERFIS, true)) {
-            unset($_SESSION['usuario']);
+            unset($_SESSION['usuario'], $_SESSION['marca_senha']);
             return null;
         }
+        // Senha trocada depois do login: a sessão antiga (talvez roubada) cai. Sessão sem marca (de antes desta regra) ganha a atual.
+        $marca = (string) $repo->marcaDaSenha($atual['id']);
+        if (isset($_SESSION['marca_senha']) && !hash_equals((string) $_SESSION['marca_senha'], $marca)) {
+            unset($_SESSION['usuario'], $_SESSION['marca_senha']);
+            return null;
+        }
+        $_SESSION['marca_senha'] = $marca;
         $usuario = ['id' => $atual['id'], 'nome' => $atual['nome'], 'login' => $atual['login'], 'perfil' => $atual['perfil']];
         $_SESSION['usuario'] = $usuario;
         return $usuario;
@@ -70,7 +78,16 @@ final class Sessao
     {
         session_regenerate_id(true);   // evita reaproveitar uma sessão antiga depois do login
         $_SESSION['usuario'] = $usuario;
+        $_SESSION['marca_senha'] = (string) (new UsuarioRepository())->marcaDaSenha($usuario['id']);
         $_SESSION['csrf'] = bin2hex(random_bytes(32));
+    }
+
+    /** A pessoa trocou a própria senha: esta sessão continua valendo (as outras sessões dela caem). */
+    public static function renovarMarcaDaSenha(int $id): void
+    {
+        if (($_SESSION['usuario']['id'] ?? null) === $id) {
+            $_SESSION['marca_senha'] = (string) (new UsuarioRepository())->marcaDaSenha($id);
+        }
     }
 
     public static function sair(): void

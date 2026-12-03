@@ -658,7 +658,22 @@ conferir('Sessão de usuário desativado deixa de valer na hora', [Sessao::usuar
 $gestao->atualizar($maria['id'], ['ativo' => true, 'perfil' => 'atendente', 'nome' => 'Maria S.'], $proprietario);
 $_SESSION['usuario'] = ['id' => $maria['id'], 'nome' => 'Maria Souza', 'login' => 'maria.souza', 'perfil' => 'admin'];
 conferir('Perfil e nome trocados valem no próximo clique, sem entrar de novo', [Sessao::usuario()['perfil'], Sessao::usuario()['nome']], ['atendente', 'Maria S.']);
-unset($_SESSION['usuario']);
+conferir('A sessão guarda a marca da senha, nunca o hash', [isset($_SESSION['marca_senha']), str_contains((string) $_SESSION['marca_senha'], '$2y$')], [true, false]);
+$gestao->definirSenha($maria['id'], ['senha' => 'trocada-depois-1']);
+conferir('Senha trocada em outro lugar: a sessão aberta antes cai na hora', [Sessao::usuario(), isset($_SESSION['usuario'])], [null, false]);
+$_SESSION['usuario'] = ['id' => $maria['id'], 'nome' => 'Maria S.', 'login' => 'maria.souza', 'perfil' => 'atendente'];
+$_SESSION['marca_senha'] = $usuariosRepo->marcaDaSenha($maria['id']);
+$gestao->definirSenha($maria['id'], ['senha' => 'trocada-por-ela-2']);
+Sessao::renovarMarcaDaSenha($maria['id']);
+conferir('Quem troca a própria senha continua logado nesta sessão', Sessao::usuario()['id'] ?? null, $maria['id']);
+unset($_SESSION['usuario'], $_SESSION['marca_senha']);
+conferir('Bloqueio de login cresce: 4 erros nada; 5ª 5 min; 10ª 15 min; 15ª 1 h; 20ª 6 h', array_map([App\Repositories\UsuarioRepository::class, 'segundosDeBloqueio'], [4, 5, 10, 15, 20]), [0, 300, 900, 3600, 21600]);
+foreach (range(1, 10) as $_) {
+    $usuariosRepo->registrarFalha('teste:progressivo');
+}
+$ate = strtotime((string) $usuariosRepo->bloqueadoAte('teste:progressivo') . ' UTC');
+conferir('Na 10ª tentativa errada o bloqueio é de 15 minutos', $ate > time() + 800 && $ate <= time() + 900, true);
+$usuariosRepo->limparFalhas('teste:progressivo');
 conferir('Login trocado: o novo entra, o antigo não; login de outra pessoa é recusado', [
     $gestao->atualizar($maria['id'], ['login' => 'Maria.S'], $proprietario)['login'], $usuariosRepo->porLogin('maria.souza'), $usuariosRepo->porLogin('maria.s') !== null,
     array_keys(camposDoErro(fn () => $gestao->atualizar($maria['id'], ['login' => 'admin'], $proprietario))),
@@ -2094,13 +2109,20 @@ conferir('Sem .env, vale a variável de ambiente do processo', Env::get('FM_TEST
 Env::definir('FM_TESTE_AMBIENTE', 'do-env');
 conferir('Com o .env, ele vale primeiro', Env::get('FM_TESTE_AMBIENTE'), 'do-env');
 $_SERVER['REMOTE_ADDR'] = '10.0.0.1';
-$_SERVER['HTTP_X_FORWARDED_FOR'] = '203.0.113.9, 10.0.0.1';
+// O cliente mandou "X-Forwarded-For: 198.51.100.7" (inventado); o proxy acrescentou o IP real (203.0.113.9) no fim.
+$_SERVER['HTTP_X_FORWARDED_FOR'] = '198.51.100.7, 203.0.113.9';
 $requisicaoProxy = new Requisicao();
 Env::definir('TRUST_PROXY', '0');
 conferir('Sem TRUST_PROXY o IP é o da conexão (X-Forwarded-For não vale)', $requisicaoProxy->ip(), '10.0.0.1');
 Env::definir('TRUST_PROXY', '1');
-conferir('Com TRUST_PROXY o IP é o do cliente em X-Forwarded-For', $requisicaoProxy->ip(), '203.0.113.9');
-$_SERVER['HTTP_X_FORWARDED_FOR'] = 'lixo, 10.0.0.1';
+conferir('Com 1 proxy vale o último IP do X-Forwarded-For (o que o proxy escreveu), nunca o inventado pelo cliente', $requisicaoProxy->ip(), '203.0.113.9');
+$_SERVER['HTTP_X_FORWARDED_FOR'] = '198.51.100.7, 203.0.113.9, 10.9.9.9';
+Env::definir('TRUST_PROXY', '2');
+conferir('Com 2 proxies vale o penúltimo', $requisicaoProxy->ip(), '203.0.113.9');
+$_SERVER['HTTP_X_FORWARDED_FOR'] = '203.0.113.9';
+conferir('Lista mais curta que o número de proxies: vale a conexão', $requisicaoProxy->ip(), '10.0.0.1');
+Env::definir('TRUST_PROXY', '1');
+$_SERVER['HTTP_X_FORWARDED_FOR'] = '203.0.113.9, lixo';
 conferir('X-Forwarded-For inválido é ignorado', $requisicaoProxy->ip(), '10.0.0.1');
 Env::definir('TRUST_PROXY', '0');
 unset($_SERVER['HTTP_X_FORWARDED_FOR'], $_SERVER['REMOTE_ADDR']);
@@ -2122,6 +2144,12 @@ Env::definir('SENHA_ATENDENTE_INICIAL', 'curta');
 $emProducao = $senhas('producao');
 conferir('Em produção, a senha do admin vem da variável SENHA_ADMIN_INICIAL', password_verify('minha-senha-forte', $emProducao['admin']), true);
 conferir('Em produção, senha curta demais não vale: a do atendente é sorteada, nunca "trocar123"', [password_verify('curta', $emProducao['atendente']), password_verify('trocar123', $emProducao['atendente']), password_verify('trocar123', $emProducao['admin'])], [false, false, false]);
+Env::definir('APP_URL', 'https://familiamassas.cloud');
+$devPublico = $senhas('dev');
+conferir('APP_ENV=dev com endereço público não vira modo dev: nunca "trocar123"', [App\Core\Config::modoDev(), password_verify('trocar123', $devPublico['admin'])], [false, false]);
+Env::definir('APP_URL', 'http://localhost:8090');
+conferir('APP_ENV=dev em localhost continua modo dev', App\Core\Config::modoDev(), true);
+Env::definir('APP_URL', '');
 Env::definir('APP_ENV', $antesAmbiente);
 Env::definir('SENHA_ADMIN_INICIAL', '');
 Env::definir('SENHA_ATENDENTE_INICIAL', '');
