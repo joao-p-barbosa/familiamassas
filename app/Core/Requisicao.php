@@ -76,7 +76,7 @@ final class Requisicao
      */
     public function ip(): string
     {
-        if (Env::get('TRUST_PROXY') === '1') {
+        if (Config::get('app.trust_proxy') === '1') {
             $primeiro = trim(explode(',', (string) ($_SERVER['HTTP_X_FORWARDED_FOR'] ?? ''))[0]);
             if (filter_var($primeiro, FILTER_VALIDATE_IP) !== false) {
                 return $primeiro;

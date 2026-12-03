@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 namespace App\Ifood;
 
-use App\Core\Env;
+use App\Core\Config;
 use App\Core\Segredo;
 use App\Repositories\ConfigRepository;
 
@@ -60,8 +60,8 @@ final class IfoodApi
      */
     public static function credenciais(): array
     {
-        $id = Env::get('IFOOD_CLIENT_ID');
-        $secret = Env::get('IFOOD_CLIENT_SECRET');
+        $id = Config::get('servicos.ifood.client_id');
+        $secret = Config::get('servicos.ifood.client_secret');
         if ($id !== '' && $secret !== '') {
             return ['id' => $id, 'secret' => $secret, 'origem' => 'ambiente', 'secret_ilegivel' => false];
         }
@@ -101,7 +101,7 @@ final class IfoodApi
     /** "distribuido" (padrão: o dono autoriza a loja com um código, como na Brendi) ou "centralizado" (credenciais da própria loja). */
     public static function tipoDeAplicativo(): string
     {
-        $doAmbiente = Env::get('IFOOD_TIPO_APP');
+        $doAmbiente = Config::get('servicos.ifood.tipo_app');
         if (in_array($doAmbiente, ['centralizado', 'distribuido'], true)) {
             return $doAmbiente;
         }
@@ -115,7 +115,7 @@ final class IfoodApi
     /** Endereço da API. Só muda por IFOOD_BASE_URL (testes com um servidor de mentira). */
     private static function base(): string
     {
-        return rtrim(Env::get('IFOOD_BASE_URL', self::URL), '/');
+        return rtrim(Config::get('servicos.ifood.base_url') ?: self::URL, '/');
     }
 
     // ---------- Autenticação ----------

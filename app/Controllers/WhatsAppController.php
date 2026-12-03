@@ -4,7 +4,7 @@ declare(strict_types=1);
 namespace App\Controllers;
 
 use App\Core\Banco;
-use App\Core\Env;
+use App\Core\Config;
 use App\Core\ErroHttp;
 use App\Core\Relogio;
 use App\Core\Requisicao;
@@ -24,7 +24,7 @@ final class WhatsAppController
     /** GET /webhook/whatsapp.php: a Meta confere o webhook na hora do cadastro (hub.mode, hub.verify_token, hub.challenge). */
     public function verificar(Requisicao $req): void
     {
-        $desafio = Webhook::desafio($req->consulta('hub_mode'), $req->consulta('hub_verify_token'), $req->consulta('hub_challenge'), Env::get('WHATSAPP_VERIFY_TOKEN'));
+        $desafio = Webhook::desafio($req->consulta('hub_mode'), $req->consulta('hub_verify_token'), $req->consulta('hub_challenge'), Config::get('servicos.whatsapp.verify_token'));
         http_response_code($desafio === null ? 403 : 200);
         header('Content-Type: text/plain; charset=utf-8');
         echo $desafio ?? 'verify token não confere';
@@ -38,7 +38,7 @@ final class WhatsAppController
     {
         ignore_user_abort(true);   // a resposta da IA leva alguns segundos: terminar o trabalho mesmo se a Meta desistir de esperar
         $corpo = $req->corpoCru();
-        if (!Webhook::assinaturaValida($corpo, $req->cabecalho('X-Hub-Signature-256'), Env::get('WHATSAPP_APP_SECRET'))) {
+        if (!Webhook::assinaturaValida($corpo, $req->cabecalho('X-Hub-Signature-256'), Config::get('servicos.whatsapp.app_secret'))) {
             throw new ErroHttp(401, 'assinatura_invalida', 'Assinatura do webhook inválida.');
         }
         $dados = json_decode($corpo, true);
@@ -50,7 +50,7 @@ final class WhatsAppController
     /** GET /cron/whatsapp?chave=<CRON_TOKEN>: processa a fila de avisos (para um serviço de cron externo, opcional). */
     public function cron(Requisicao $req): void
     {
-        $chave = Env::get('CRON_TOKEN');
+        $chave = Config::get('app.cron_token');
         if ($chave === '' || !hash_equals($chave, $req->consulta('chave'))) {
             throw ErroHttp::naoEncontrado();
         }
@@ -144,8 +144,14 @@ final class WhatsAppController
             return (int) $consulta->fetchColumn();
         };
         $chaves = [];
-        foreach (['WHATSAPP_TOKEN' => 'Token permanente', 'WHATSAPP_PHONE_NUMBER_ID' => 'ID do número', 'WHATSAPP_APP_SECRET' => 'App secret', 'WHATSAPP_VERIFY_TOKEN' => 'Verify token'] as $chave => $rotulo) {
-            $chaves[] = ['chave' => $chave, 'rotulo' => $rotulo, 'preenchida' => Env::get($chave) !== ''];
+        $variaveis = [
+            'WHATSAPP_TOKEN' => ['Token permanente', 'token'],
+            'WHATSAPP_PHONE_NUMBER_ID' => ['ID do número', 'phone_number_id'],
+            'WHATSAPP_APP_SECRET' => ['App secret', 'app_secret'],
+            'WHATSAPP_VERIFY_TOKEN' => ['Verify token', 'verify_token'],
+        ];
+        foreach ($variaveis as $chave => [$rotulo, $config]) {
+            $chaves[] = ['chave' => $chave, 'rotulo' => $rotulo, 'preenchida' => Config::get('servicos.whatsapp.' . $config) !== ''];
         }
         $conversas = new Conversas();
         $conectorSituacao = Conector::ativo() ? (new Conector())->situacao() : null;

@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
-use App\Core\Env;
+use App\Core\Config;
 
 /**
  * Token do link que o bot manda no WhatsApp: https://dominio/?t=<token>
@@ -39,7 +39,7 @@ final class TokenWhatsApp
 
     private function assinar(string $dados): string
     {
-        $chave = Env::get('APP_KEY');
+        $chave = Config::get('app.key');
         if (strlen($chave) < 32) {
             throw new \RuntimeException('APP_KEY ausente ou curta demais no .env.');
         }

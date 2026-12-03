@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 namespace App\IA;
 
-use App\Core\Env;
+use App\Core\Config;
 
 /**
  * Cliente do OpenRouter (D70): POST https://openrouter.ai/api/v1/chat/completions, formato Chat Completions com ferramentas.
@@ -27,13 +27,13 @@ final class OpenRouter
 
     public static function chave(): string
     {
-        return Env::get('OPENROUTER_API_KEY');
+        return Config::get('servicos.openrouter.api_key');
     }
 
     /** Endereço da API. Só muda por OPENROUTER_BASE_URL (testes com um servidor de mentira, ou um proxy da empresa). */
     private static function base(): string
     {
-        return rtrim(Env::get('OPENROUTER_BASE_URL', self::URL), '/');
+        return rtrim(Config::get('servicos.openrouter.base_url') ?: self::URL, '/');
     }
 
     public static function configurada(): bool

@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 namespace App\WhatsApp;
 
-use App\Core\Env;
+use App\Core\Config;
 
 /**
  * Envio pelo conector (Node + Baileys), que roda no mesmo contêiner: POST http://127.0.0.1:3001/enviar.
@@ -14,7 +14,7 @@ final class MensageiroConector implements Mensageiro
 {
     public function enviar(string $telefone, array $mensagem): array
     {
-        $url = rtrim(Env::get('CONECTOR_URL', 'http://127.0.0.1:3001'), '/') . '/enviar';
+        $url = rtrim(Config::get('servicos.conector.url'), '/') . '/enviar';
         $corpo = (string) json_encode(self::corpo($telefone, $mensagem), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         $conexao = curl_init($url);
         curl_setopt_array($conexao, [
@@ -23,7 +23,7 @@ final class MensageiroConector implements Mensageiro
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_CONNECTTIMEOUT => 2,
             CURLOPT_TIMEOUT => 5,
-            CURLOPT_HTTPHEADER => ['X-Conector-Segredo: ' . Env::get('CONECTOR_SEGREDO'), 'Content-Type: application/json'],
+            CURLOPT_HTTPHEADER => ['X-Conector-Segredo: ' . Config::get('servicos.conector.segredo'), 'Content-Type: application/json'],
         ]);
         $resposta = curl_exec($conexao);
         $status = (int) curl_getinfo($conexao, CURLINFO_RESPONSE_CODE);

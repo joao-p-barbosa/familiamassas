@@ -14,12 +14,12 @@ final class Segredo
 
     public static function disponivel(): bool
     {
-        return Env::get('APP_KEY') !== '' && function_exists('openssl_encrypt');
+        return Config::get('app.key') !== '' && function_exists('openssl_encrypt');
     }
 
     private static function chave(): string
     {
-        return hash('sha256', 'familiamassas|segredo|' . Env::get('APP_KEY'), true);
+        return hash('sha256', 'familiamassas|segredo|' . Config::get('app.key'), true);
     }
 
     public static function cifrar(string $texto): string

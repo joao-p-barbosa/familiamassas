@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 namespace App\WhatsApp;
 
-use App\Core\Env;
+use App\Core\Config;
 
 /**
  * Configuração e envio do WhatsApp (Cloud API oficial da Meta), e o formato das mensagens.
@@ -24,10 +24,10 @@ final class WhatsApp
 
     public static function simulado(): bool
     {
-        if (Env::get('WHATSAPP_SIMULAR') === '1') {
+        if (Config::get('servicos.whatsapp.simular') === '1') {
             return true;
         }
-        return !Conector::ativo() && (Env::get('WHATSAPP_TOKEN') === '' || Env::get('WHATSAPP_PHONE_NUMBER_ID') === '');
+        return !Conector::ativo() && (Config::get('servicos.whatsapp.token') === '' || Config::get('servicos.whatsapp.phone_number_id') === '');
     }
 
     public static function mensageiro(): Mensageiro
@@ -35,7 +35,7 @@ final class WhatsApp
         return self::$mensageiro ??= match (true) {
             self::simulado() => new MensageiroSimulado(),
             Conector::ativo() => new MensageiroConector(),
-            default => new CloudApi(Env::get('WHATSAPP_TOKEN'), Env::get('WHATSAPP_PHONE_NUMBER_ID'), Env::get('WHATSAPP_API_VERSAO', 'v23.0')),
+            default => new CloudApi(Config::get('servicos.whatsapp.token'), Config::get('servicos.whatsapp.phone_number_id'), Config::get('servicos.whatsapp.api_versao')),
         };
     }
 
@@ -48,14 +48,14 @@ final class WhatsApp
     /** Nome do template "utility" aprovado na Meta para avisar status fora da janela de 24 h. "nenhum" desliga esses avisos. */
     public static function modeloDeStatus(): ?string
     {
-        $nome = Env::get('WHATSAPP_MODELO_STATUS', 'atualizacao_pedido');
+        $nome = Config::get('servicos.whatsapp.modelo_status');
         return $nome === 'nenhum' ? null : $nome;
     }
 
     /** Endereço público do site (para os links que o bot manda): APP_URL ou, sem ela, o endereço desta requisição. */
     public static function urlDoSite(): string
     {
-        $url = Env::get('APP_URL');
+        $url = Config::get('app.url');
         if ($url !== '') {
             return rtrim($url, '/');
         }

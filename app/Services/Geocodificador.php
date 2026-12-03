@@ -67,7 +67,7 @@ final class Geocodificador
 
     public static function usaGoogle(): bool
     {
-        return \App\Core\Env::get('GOOGLE_MAPS_API_KEY') !== '';
+        return \App\Core\Config::get('servicos.google_maps.api_key') !== '';
     }
 
     /**
@@ -221,7 +221,7 @@ final class Geocodificador
         // O Nominatim e o Photon pedem um nome de aplicativo; não vai dado nenhum do restaurante nem do cliente.
         $cabecalhos = ['User-Agent: PainelDePedidos/1.0', 'Accept: application/json', ...$cabecalhos];
         if (str_starts_with($url, 'https://places.googleapis.com/')) {
-            $cabecalhos[] = 'X-Goog-Api-Key: ' . \App\Core\Env::get('GOOGLE_MAPS_API_KEY');
+            $cabecalhos[] = 'X-Goog-Api-Key: ' . \App\Core\Config::get('servicos.google_maps.api_key');
         }
         if ($corpo !== null) {
             $cabecalhos[] = 'Content-Type: application/json';

@@ -28,9 +28,9 @@ final class Banco
 
     public static function driver(): string
     {
-        $configurado = Env::get('DB_DRIVER');
+        $configurado = Config::get('database.driver');
         if ($configurado === '') {
-            return Env::get('DATABASE_URL') !== '' ? 'pgsql' : 'sqlite';
+            return Config::get('database.url') !== '' ? 'pgsql' : 'sqlite';
         }
         return $configurado === 'pgsql' ? 'pgsql' : 'sqlite';
     }
@@ -66,7 +66,7 @@ final class Banco
         if (!in_array('sqlite', PDO::getAvailableDrivers(), true)) {
             throw new \RuntimeException('A extensão pdo_sqlite do PHP não está ligada. Inicie o servidor com "bin/iniciar.bat" ou habilite extension=pdo_sqlite no php.ini.');
         }
-        $arquivo = Env::get('DB_SQLITE_PATH', 'data/restaurante.sqlite');
+        $arquivo = Config::get('database.sqlite_path');
         if (!preg_match('#^([A-Za-z]:)?[\\\\/]#', $arquivo)) {
             $arquivo = RAIZ . '/' . $arquivo;
         }
@@ -93,7 +93,7 @@ final class Banco
         [$dsn, $usuario, $senha] = self::dadosDoPostgres();
         $pdo = new PDO($dsn, $usuario, $senha, $opcoes);
         // Só os testes usam DB_PG_SCHEMA: cada execução cria um schema próprio e apaga no fim, sem tocar nos dados de verdade.
-        $schema = Env::get('DB_PG_SCHEMA');
+        $schema = Config::get('database.pg_schema');
         if ($schema !== '') {
             $pdo->exec('SET search_path TO "' . str_replace('"', '""', $schema) . '"');
         }
@@ -107,9 +107,9 @@ final class Banco
      */
     public static function dadosDoPostgres(): array
     {
-        $url = Env::get('DATABASE_URL');
+        $url = Config::get('database.url');
         if ($url === '') {
-            return [Env::get('DB_PG_DSN'), Env::get('DB_PG_USER'), Env::get('DB_PG_PASSWORD')];
+            return [Config::get('database.pg_dsn'), Config::get('database.pg_user'), Config::get('database.pg_password')];
         }
         $partes = parse_url($url);
         if ($partes === false || empty($partes['host']) || empty($partes['path'])) {

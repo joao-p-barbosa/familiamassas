@@ -4,7 +4,7 @@ declare(strict_types=1);
 namespace App\WhatsApp;
 
 use App\Core\Banco;
-use App\Core\Env;
+use App\Core\Config;
 use App\Core\Relogio;
 use App\IA\Transcricao;
 
@@ -26,13 +26,13 @@ final class Conector
 
     public static function ativo(): bool
     {
-        return Env::get('WHATSAPP_CANAL') === 'qr';
+        return Config::get('servicos.whatsapp.canal') === 'qr';
     }
 
     /** O Node se identifica com o segredo no cabeçalho X-Conector-Segredo. Sem segredo configurado, nada é aceito. */
     public static function segredoValido(string $recebido): bool
     {
-        $segredo = Env::get('CONECTOR_SEGREDO');
+        $segredo = Config::get('servicos.conector.segredo');
         return strlen($segredo) >= 16 && hash_equals($segredo, $recebido);
     }
 

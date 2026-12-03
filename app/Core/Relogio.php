@@ -27,7 +27,7 @@ final class Relogio
     public static function fusoDaLoja(): \DateTimeZone
     {
         try {
-            return new \DateTimeZone(Env::get('APP_TIMEZONE', 'America/Sao_Paulo'));
+            return new \DateTimeZone(Config::get('app.timezone'));
         } catch (\Exception) {
             return new \DateTimeZone('America/Sao_Paulo');
         }

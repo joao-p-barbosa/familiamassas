@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
-use App\Core\Env;
+use App\Core\Config;
 use App\Core\ErroHttp;
 use App\Core\Requisicao;
 use App\Core\Resposta;
@@ -104,7 +104,7 @@ final class IntegracoesController
     /** GET /cron/ifood?chave=CRON_TOKEN: para um cron externo, se o processo de fundo não estiver rodando. */
     public function ifoodCron(Requisicao $req): void
     {
-        $chave = Env::get('CRON_TOKEN');
+        $chave = Config::get('app.cron_token');
         if ($chave === '' || !hash_equals($chave, $req->consulta('chave'))) {
             throw ErroHttp::naoEncontrado();
         }
@@ -228,7 +228,7 @@ final class IntegracoesController
 
     private static function enderecoDoSite(Requisicao $req): string
     {
-        $configurado = rtrim(Env::get('APP_URL'), '/');
+        $configurado = rtrim(Config::get('app.url'), '/');
         if ($configurado !== '') {
             return $configurado;
         }
