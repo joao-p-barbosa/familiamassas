@@ -28,6 +28,8 @@ else
   chown -R www-data:www-data "$APP/data" "$APP/public/uploads"
 fi
 
+# O su -p mantém o HOME do root (/root). Sem trocar, o libpq (PHP do iFood) tenta ler /root/.postgresql/postgresql.crt como www-data
+#    e falha com "Permission denied" a cada ciclo, mesmo sem usar certificado de cliente. Por isso os dois processos abaixo rodam com HOME=/var/www.
 # 3) Conector do WhatsApp por QR code (D66). Só sobe com WHATSAPP_CANAL=qr. Roda como www-data, ao lado do Apache, e é
 #    reiniciado se cair. O pareamento fica no banco (DATABASE_URL), então um deploy não pede o QR de novo.
 #    O limite de memória do Node deixa folga para o Apache e o PHP na máquina de 512 MB.
@@ -39,7 +41,7 @@ if [ "${WHATSAPP_CANAL:-}" = "qr" ]; then
     export NODE_OPTIONS="${NODE_OPTIONS:---max-old-space-size=160}"
     (
       while true; do
-        su -p -s /bin/sh www-data -c "cd $APP/conector && exec node index.js" || true
+        env HOME=/var/www su -p -s /bin/sh www-data -c "cd $APP/conector && exec node index.js" || true
         echo "[entrypoint] o conector encerrou; reiniciando em 5 s" >&2
         sleep 5
       done
@@ -52,7 +54,7 @@ fi
 #    de ambiente ou da tela iFood (D82), e enquanto não houver credenciais ele só confere de novo a cada 30 s. Reinicia se cair.
 (
   while true; do
-    su -p -s /bin/sh www-data -c "cd $APP && exec php bin/ifood.php" || true
+    env HOME=/var/www su -p -s /bin/sh www-data -c "cd $APP && exec php bin/ifood.php" || true
     echo "[entrypoint] o processo do iFood encerrou; reiniciando em 5 s" >&2
     sleep 5
   done

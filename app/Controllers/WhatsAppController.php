@@ -151,7 +151,7 @@ final class WhatsAppController
         $conectorSituacao = Conector::ativo() ? (new Conector())->situacao() : null;
         Resposta::json([
             'canal' => Conector::ativo() ? 'qr' : 'cloud',
-            'conector' => Conector::ativo() ? $conectorSituacao : null,
+            'conector' => Conector::ativo() ? $conectorSituacao + ['ultima_recebida_em' => Relogio::iso((new Conector())->ultimaRecebida())] : null,
             'configurado' => Conector::ativo() ? ($conectorSituacao['estado'] === 'conectado') : !in_array(false, array_column($chaves, 'preenchida'), true),
             'simulado' => WhatsApp::simulado(),
             'chaves' => $chaves,
