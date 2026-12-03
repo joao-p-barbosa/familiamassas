@@ -21,7 +21,7 @@ final class Sessao
         } else {
             // Sessões ficam numa pasta nossa, fora de /public: em hospedagem compartilhada a pasta temporária
             // é dividida com outros sites, que podem apagar sessões mais cedo.
-            $pasta = RAIZ . '/data/sessoes';
+            $pasta = RAIZ . '/storage/sessoes';
             if (!is_dir($pasta)) {
                 mkdir($pasta, 0700, true);
             }

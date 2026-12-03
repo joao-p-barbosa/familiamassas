@@ -5,7 +5,7 @@
 //   * ifood_eventos: cada evento recebido do polling, para o mesmo evento nunca ser processado duas vezes.
 //   * ifood_acoes: o que o painel precisa contar ao iFood (confirmar, iniciar preparo, pronto, saiu, cancelar), com nova tentativa.
 //   * impressao_trabalhos: a fila de comandas do agente de impressão (automáticas, reimpressões e testes).
-// O mesmo SQL vale no SQLite e no Postgres, só a coluna "id" muda. Banco novo já nasce assim (data/schema.*.sql).
+// O mesmo SQL vale no SQLite e no Postgres, só a coluna "id" muda. Banco novo já nasce assim (database/schema.*.sql).
 declare(strict_types=1);
 
 return static function (PDO $pdo): void {

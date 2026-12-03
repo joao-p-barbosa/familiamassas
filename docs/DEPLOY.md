@@ -30,7 +30,7 @@ O disco do plano gratuito da Render é temporário, então o que fica em arquivo
 
 | O quê | Onde fica com o Neon |
 |---|---|
-| Cardápio, pedidos, atendimentos, usuários, configurações | tabelas do Postgres (`data/schema.pgsql.sql`) |
+| Cardápio, pedidos, atendimentos, usuários, configurações | tabelas do Postgres (`database/schema.pgsql.sql`) |
 | Sessões do painel (login) | tabela `sessoes`: ninguém é deslogado quando o serviço reinicia |
 | Fotos do cardápio enviadas pelo painel | tabela `imagens` (bytea), entregues por `GET /uploads/{nome}` |
 | Versão do esquema | tabela `esquema_versao` |

@@ -697,7 +697,7 @@ $agente->revogar();
 
 echo "\nOS DOIS ESQUEMAS TÊM AS TABELAS NOVAS\n";
 foreach (['schema.sqlite.sql', 'schema.pgsql.sql'] as $arquivo) {
-    $sql = (string) file_get_contents(dirname(__DIR__) . '/data/' . $arquivo);
+    $sql = (string) file_get_contents(dirname(__DIR__) . '/database/' . $arquivo);
     conferir("{$arquivo}: ifood_conexao, ifood_pedidos, ifood_eventos, ifood_acoes e impressao_trabalhos", array_map(static fn (string $t): bool => str_contains($sql, "CREATE TABLE {$t} ("), ['ifood_conexao', 'ifood_pedidos', 'ifood_eventos', 'ifood_acoes', 'impressao_trabalhos']), [true, true, true, true, true]);
 }
 

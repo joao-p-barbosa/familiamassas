@@ -10,7 +10,7 @@ PHP 8.2+ puro, SQLite no computador e Postgres (Neon) na hospedagem, HTML + CSS 
 2. Dê dois cliques em `bin/iniciar.bat`.
 3. Cardápio em <http://localhost:8090/> e painel em <http://localhost:8090/painel>.
 
-O banco `data/restaurante.sqlite` é criado sozinho com dados de exemplo na primeira vez. Um banco que já existe é atualizado sozinho (migrações em `data/migracoes/`, com cópia de segurança em `data/backups/`). Os usuários (proprietário e atendente) e a senha inicial estão em `docs/PROGRESSO.md`. Troque a senha antes de usar de verdade.
+O banco `storage/restaurante.sqlite` é criado sozinho com dados de exemplo na primeira vez. Um banco que já existe é atualizado sozinho (migrações em `database/migracoes/`, com cópia de segurança em `storage/backups/`). Os usuários (proprietário e atendente) e a senha inicial estão em `docs/PROGRESSO.md`. Troque a senha antes de usar de verdade.
 
 ## Banco de dados
 

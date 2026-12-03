@@ -18,14 +18,14 @@ if [ -n "${DATA_DIR:-}" ]; then
   if [ -f "$APP/public/uploads/.htaccess" ]; then
     cp "$APP/public/uploads/.htaccess" "$DATA_DIR/uploads/.htaccess"
   fi
-  rm -rf "$APP/data/sessoes" "$APP/public/uploads"
-  ln -s "$DATA_DIR/sessoes" "$APP/data/sessoes"
+  rm -rf "$APP/storage/sessoes" "$APP/public/uploads"
+  ln -s "$DATA_DIR/sessoes" "$APP/storage/sessoes"
   ln -s "$DATA_DIR/uploads" "$APP/public/uploads"
   export DB_SQLITE_PATH="${DB_SQLITE_PATH:-$DATA_DIR/restaurante.sqlite}"
   chown -R www-data:www-data "$DATA_DIR"
 else
-  mkdir -p "$APP/data/sessoes"
-  chown -R www-data:www-data "$APP/data" "$APP/public/uploads"
+  mkdir -p "$APP/storage/sessoes"
+  chown -R www-data:www-data "$APP/storage" "$APP/public/uploads"
 fi
 
 # 3) Conector do WhatsApp por QR code (D66). Só sobe com WHATSAPP_CANAL=qr. Roda como www-data, ao lado do Apache, e é

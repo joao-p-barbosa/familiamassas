@@ -2,10 +2,10 @@
 .env
 
 # Banco local, sessões e fotos enviadas pelo painel
-data/*.sqlite
-data/*.sqlite-wal
-data/*.sqlite-shm
-data/sessoes/
+storage/*.sqlite
+storage/*.sqlite-wal
+storage/*.sqlite-shm
+storage/sessoes/
 public/uploads/*
 # ...mas o .htaccess que bloqueia scripts na pasta de fotos precisa ir junto
 !public/uploads/.htaccess
@@ -20,7 +20,10 @@ desktop.ini
 .DS_Store
 
 # Cópias de segurança que o sistema faz antes de atualizar o banco
-data/backups/
+storage/backups/
+
+# Pasta antiga (antes de database/ e storage/): um .env que ainda aponte o SQLite para data/ não sobe o banco para o Git
+data/
 
 # Conector do WhatsApp por QR code: dependências e pareamento (o pareamento é uma credencial)
 conector/node_modules/

@@ -6,16 +6,16 @@ namespace App\Core;
 use PDO;
 
 // Abre a conexão com o banco (SQLite no computador do desenvolvedor, Postgres/Neon na hospedagem), cria as tabelas na
-// primeira vez e atualiza um banco antigo pelas migrações em data/migracoes/.
+// primeira vez e atualiza um banco antigo pelas migrações em database/migracoes/.
 //
 // Qual banco: DB_DRIVER=sqlite | pgsql. Sem DB_DRIVER, a presença de DATABASE_URL (a connection string do Neon) liga o
-// Postgres; sem ela, vale o SQLite (data/restaurante.sqlite). Os dois guardam as mesmas tabelas: data/schema.sqlite.sql e
-// data/schema.pgsql.sql (tests/regras.php confere que não se distanciam).
+// Postgres; sem ela, vale o SQLite (storage/restaurante.sqlite). Os dois guardam as mesmas tabelas: database/schema.sqlite.sql e
+// database/schema.pgsql.sql (tests/regras.php confere que não se distanciam).
 final class Banco
 {
     /**
-     * Versão do esquema que os arquivos data/schema.*.sql descrevem. Sobe junto com o arquivo de migração mais novo
-     * (data/migracoes/NNN_nome.php): um banco novo já nasce nesta versão e um banco antigo é atualizado até ela.
+     * Versão do esquema que os arquivos database/schema.*.sql descrevem. Sobe junto com o arquivo de migração mais novo
+     * (database/migracoes/NNN_nome.php): um banco novo já nasce nesta versão e um banco antigo é atualizado até ela.
      * 1 = esquema da rodada de 12/11 (manhã) · 2 = atendimentos do salão e proteínas separadas.
      * Migração nova deve funcionar nos dois bancos (o PDO que ela recebe diz qual é: ATTR_DRIVER_NAME).
      */
@@ -198,8 +198,8 @@ final class Banco
         try {
             if (!self::temTabela($pdo, 'pedidos')) {
                 $esquema = self::ehPostgres($pdo) ? 'schema.pgsql.sql' : 'schema.sqlite.sql';
-                $pdo->exec((string) file_get_contents(RAIZ . '/data/' . $esquema));
-                (require RAIZ . '/data/seed.php')($pdo);
+                $pdo->exec((string) file_get_contents(RAIZ . '/database/' . $esquema));
+                (require RAIZ . '/database/seed.php')($pdo);
                 self::gravarVersao($pdo, self::VERSAO_DO_ESQUEMA);
                 $pdo->exec('COMMIT');
                 return;
@@ -214,7 +214,7 @@ final class Banco
 
     /**
      * Atualiza um banco antigo, uma migração por vez, cada uma numa transação (se uma falha, nada dela fica pela metade).
-     * No SQLite, antes de mexer, guarda uma cópia do arquivo em data/backups/ (no Postgres/Neon a proteção é o histórico
+     * No SQLite, antes de mexer, guarda uma cópia do arquivo em storage/backups/ (no Postgres/Neon a proteção é o histórico
      * do próprio serviço). Devolve a lista de versões aplicadas.
      * @param string|null $arquivo caminho do arquivo SQLite, para a cópia de segurança (null = sem cópia)
      * @return list<int>
@@ -229,13 +229,13 @@ final class Banco
             // Banco anterior à numeração de versões. Só é compatível se já tiver o esquema da rodada de 12/11 (versão 1).
             $colunas = array_column($pdo->query('PRAGMA table_info(pedidos)')->fetchAll(), 'name');
             if (!in_array('entrega_lat', $colunas, true)) {
-                throw new \RuntimeException('Este banco é de uma versão muito antiga e não pode ser atualizado sozinho. Apague data/restaurante.sqlite para recomeçar com os dados de exemplo.');
+                throw new \RuntimeException('Este banco é de uma versão muito antiga e não pode ser atualizado sozinho. Apague storage/restaurante.sqlite para recomeçar com os dados de exemplo.');
             }
             $versao = 1;
         }
 
         $pendentes = [];
-        foreach (glob(RAIZ . '/data/migracoes/*.php') ?: [] as $caminho) {
+        foreach (glob(RAIZ . '/database/migracoes/*.php') ?: [] as $caminho) {
             if (preg_match('/^(\d+)_/', basename($caminho), $m) === 1 && (int) $m[1] > $versao) {
                 $pendentes[(int) $m[1]] = $caminho;
             }

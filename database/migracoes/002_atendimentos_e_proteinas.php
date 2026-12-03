@@ -3,7 +3,7 @@
 //   * atendimentos do salão: a conta de um cliente, que reúne vários pedidos e só fecha com o pagamento;
 //   * ingredientes em três grupos: Proteínas, Acompanhamentos e Queijos (a rodada da manhã tinha juntado as proteínas
 //     nos acompanhamentos, o que estava errado).
-// Roda sozinha, uma vez, em banco que já existe. Banco novo já nasce assim (data/schema.sqlite.sql).
+// Roda sozinha, uma vez, em banco que já existe. Banco novo já nasce assim (database/schema.sqlite.sql).
 declare(strict_types=1);
 
 return static function (PDO $pdo): void {

@@ -1948,7 +1948,7 @@ conferir('Loja fechada recusa pedido', codigoDoErro(fn () => $pedidos->criar($ba
 
 echo "\nOS DOIS ESQUEMAS (SQLite e Postgres) DESCREVEM AS MESMAS TABELAS\n";
 $tabelasDoEsquema = static function (string $arquivo): array {
-    $sql = (string) file_get_contents(dirname(__DIR__) . '/data/' . $arquivo);
+    $sql = (string) file_get_contents(dirname(__DIR__) . '/database/' . $arquivo);
     $tabelas = [];
     preg_match_all('/CREATE TABLE (\w+) \((.*?)\n\);/s', $sql, $achadas, PREG_SET_ORDER);
     foreach ($achadas as [, $nome, $corpo]) {
@@ -2111,8 +2111,8 @@ ini_set('error_log', sys_get_temp_dir() . '/familiamassas-seed-teste.log');   //
 $senhas = static function (string $ambiente) use ($banco): array {
     Env::definir('APP_ENV', $ambiente);
     $pdo = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]);
-    $pdo->exec((string) file_get_contents(dirname(__DIR__) . '/data/schema.sqlite.sql'));
-    (require dirname(__DIR__) . '/data/seed.php')($pdo);
+    $pdo->exec((string) file_get_contents(dirname(__DIR__) . '/database/schema.sqlite.sql'));
+    (require dirname(__DIR__) . '/database/seed.php')($pdo);
     return array_column($pdo->query('SELECT login, senha_hash FROM usuarios')->fetchAll(), 'senha_hash', 'login');
 };
 $emDev = $senhas('dev');
@@ -2133,7 +2133,7 @@ if ($emPg) {
     echo "  (só no SQLite: as migrações 001 e 002 foram escritas para o banco antigo, que nunca existiu no Postgres)\n";
 }
 if (!$emPg) {
-$ultima = max(array_map(static fn (string $caminho): int => (int) basename($caminho), glob(dirname(__DIR__) . '/data/migracoes/*.php') ?: [0]));
+$ultima = max(array_map(static fn (string $caminho): int => (int) basename($caminho), glob(dirname(__DIR__) . '/database/migracoes/*.php') ?: [0]));
 conferir('A versão do esquema é a da última migração', App\Core\Banco::VERSAO_DO_ESQUEMA, $ultima);
 
 // Um banco "antigo": o esquema da versão 1 (congelado em tests/fixtures) com dados de antes dos atendimentos.

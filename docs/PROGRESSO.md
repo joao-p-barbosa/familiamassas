@@ -23,7 +23,7 @@
 2. Cardápio: <http://localhost:8090/> · Painel: <http://localhost:8090/painel> · Guia de estilo: <http://localhost:8090/styleguide>
 3. Usuários (no desenvolvimento a senha inicial é **`trocar123`**; na hospedagem vem das variáveis `SENHA_*_INICIAL`, veja `docs/DEPLOY.md`; troque na tela **Usuários**, só do proprietário): `admin` (proprietário) e `atendente`. O módulo Cozinha e o usuário `cozinha` foram retirados (D42).
 4. No celular, na mesma rede Wi-Fi: o `bin/iniciar.bat` mostra o IP do computador; abra `http://<IP>:8090/`. **A localização do aparelho no mapa só funciona em https** (ou em `localhost`): no celular por `http://<IP>` o mapa abre, avisa disso e o cliente arrasta o mapa ou digita o endereço.
-5. Banco: `data/restaurante.sqlite`. Um banco que já existe é **atualizado sozinho** na primeira requisição (migrações, com cópia de segurança em `data/backups/`, D50): não precisa apagar nada. Para recomeçar do zero, pare o servidor e apague o arquivo (ele é recriado com os dados de exemplo).
+5. Banco: `storage/restaurante.sqlite`. Um banco que já existe é **atualizado sozinho** na primeira requisição (migrações, com cópia de segurança em `storage/backups/`, D50): não precisa apagar nada. Para recomeçar do zero, pare o servidor e apague o arquivo (ele é recriado com os dados de exemplo).
 
 **Testes automáticos** (na raiz):
 
@@ -142,7 +142,7 @@ Regras e extras conferidos
 - ✅ Cada atendimento tem o seu carrinho (um não vaza para o outro); abandonar o assistente não cria conta vazia.
 - ✅ **Painel em SPA**: trocar de tela pelo menu não recarrega a página; voltar/avançar, F5 em link direto e janelas abertas funcionam; som, impressão e avisos continuam em qualquer tela; sem erro no console.
 - ✅ Sem rolagem lateral de 320 a 1600 px no Salão, Produtos do atendimento, Histórico e Pedidos (o quadro do Salão rola por dentro quando as 4 colunas não cabem).
-- ✅ Banco antigo atualizado sozinho (migração 002, com cópia de segurança em `data/backups/`), testado em cópia do banco real e em teste automático.
+- ✅ Banco antigo atualizado sozinho (migração 002, com cópia de segurança em `storage/backups/`), testado em cópia do banco real e em teste automático.
 
 ### RODADA DE MELHORIAS (12/11, manhã): os 13 cenários pedidos
 Testados no navegador (celular e desktop) e com testes automáticos. `⚠️` = o que só você consegue conferir.

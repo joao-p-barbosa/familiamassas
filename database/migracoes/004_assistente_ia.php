@@ -3,7 +3,7 @@
 //   * assistente_faq: perguntas e respostas que o dono escreve (entram no prompt);
 //   * assistente_fluxos: regras "quando o cliente pedir X, faça Y" (os "playbooks", em texto);
 //   * ia_uso: uma linha por resposta da IA (modelo, tokens e custo real devolvido pelo OpenRouter), para o gasto e o teto mensal.
-// O mesmo SQL vale no SQLite e no Postgres, só a coluna "id" muda. Banco novo já nasce assim (data/schema.*.sql).
+// O mesmo SQL vale no SQLite e no Postgres, só a coluna "id" muda. Banco novo já nasce assim (database/schema.*.sql).
 declare(strict_types=1);
 
 return static function (PDO $pdo): void {

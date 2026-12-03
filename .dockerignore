@@ -5,11 +5,11 @@
 .env
 .playwright-mcp
 .impeccable
-data/*.sqlite
-data/*.sqlite-wal
-data/*.sqlite-shm
-data/sessoes
-data/backups
+storage/*.sqlite
+storage/*.sqlite-wal
+storage/*.sqlite-shm
+storage/sessoes
+storage/backups
 public/uploads/*
 !public/uploads/.htaccess
 tests

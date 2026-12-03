@@ -3,7 +3,7 @@
 //   * fechamentos_caixa: a conferência da gaveta de cada dia. Reabrir não apaga: marca cancelado_em (fica no histórico).
 //   * cancelamentos: cada cancelamento de venda, total ou parcial, com os itens, o valor e o motivo.
 //   * itens_pedido.quantidade_cancelada: quantas unidades do item já foram canceladas (para não cancelar a mesma duas vezes).
-// O mesmo SQL vale no SQLite e no Postgres, só a coluna "id" muda. Banco novo já nasce assim (data/schema.*.sql).
+// O mesmo SQL vale no SQLite e no Postgres, só a coluna "id" muda. Banco novo já nasce assim (database/schema.*.sql).
 declare(strict_types=1);
 
 return static function (PDO $pdo): void {
