@@ -15,7 +15,7 @@ spl_autoload_register(static function (string $classe): void {
     }
 });
 
-require RAIZ . '/app/Views/ajudantes.php';
+require RAIZ . '/app/Helpers/ajudantes.php';
 
 App\Core\Env::carregar(RAIZ . '/.env');
 date_default_timezone_set('UTC'); // o banco guarda tudo em UTC; a loja converte só na hora de mostrar

@@ -15,8 +15,8 @@ public/uploads/*
 tests
 docs
 README.md
-PROMPT-MVP.md
-iniciar.bat
+docs/PROMPT-MVP.md
+bin/iniciar.bat
 render.yaml
 conector/node_modules
 conector/.auth

@@ -19,10 +19,10 @@
 
 ## Como rodar
 
-1. Dê dois cliques em **`iniciar.bat`** (na raiz). Ele liga o SQLite só para este servidor, sem mexer no `php.ini`.
+1. Dê dois cliques em **`bin/iniciar.bat`**. Ele liga o SQLite só para este servidor, sem mexer no `php.ini`.
 2. Cardápio: <http://localhost:8090/> · Painel: <http://localhost:8090/painel> · Guia de estilo: <http://localhost:8090/styleguide>
 3. Usuários (no desenvolvimento a senha inicial é **`trocar123`**; na hospedagem vem das variáveis `SENHA_*_INICIAL`, veja `docs/DEPLOY.md`; troque na tela **Usuários**, só do proprietário): `admin` (proprietário) e `atendente`. O módulo Cozinha e o usuário `cozinha` foram retirados (D42).
-4. No celular, na mesma rede Wi-Fi: o `iniciar.bat` mostra o IP do computador; abra `http://<IP>:8090/`. **A localização do aparelho no mapa só funciona em https** (ou em `localhost`): no celular por `http://<IP>` o mapa abre, avisa disso e o cliente arrasta o mapa ou digita o endereço.
+4. No celular, na mesma rede Wi-Fi: o `bin/iniciar.bat` mostra o IP do computador; abra `http://<IP>:8090/`. **A localização do aparelho no mapa só funciona em https** (ou em `localhost`): no celular por `http://<IP>` o mapa abre, avisa disso e o cliente arrasta o mapa ou digita o endereço.
 5. Banco: `data/restaurante.sqlite`. Um banco que já existe é **atualizado sozinho** na primeira requisição (migrações, com cópia de segurança em `data/backups/`, D50): não precisa apagar nada. Para recomeçar do zero, pare o servidor e apague o arquivo (ele é recriado com os dados de exemplo).
 
 **Testes automáticos** (na raiz):
@@ -184,7 +184,7 @@ Testados no navegador (celular e desktop) e com testes automáticos. `⚠️` = 
 **Como testar (no computador):**
 1. `cd conector && npm install` (uma vez) e `npm test` (testes do conector, sem WhatsApp).
 2. No `.env` (ou nas variáveis do processo): `WHATSAPP_CANAL=qr` e `CONECTOR_SEGREDO=<16+ caracteres>`.
-3. Suba o site (`iniciar.bat`) e, em outro terminal, `cd conector && set PORT=8090 && set CONECTOR_SEGREDO=<o mesmo> && node index.js`.
+3. Suba o site (`bin/iniciar.bat`) e, em outro terminal, `cd conector && set PORT=8090 && set CONECTOR_SEGREDO=<o mesmo> && node index.js`.
 4. Painel → WhatsApp: aparece o **QR code**. No celular com o número dedicado: WhatsApp → Aparelhos conectados → Conectar um aparelho.
 5. Mande "oi" de outro número: o bot responde com o menu numerado. "1" devolve o link do cardápio.
 6. Derrube o conector (Ctrl+C): em 2 min a faixa vermelha aparece em qualquer tela. Faça um pedido com origem WhatsApp, mude o status e religue o conector: a faixa pede **Enviar pendentes** ou **Descartar**.

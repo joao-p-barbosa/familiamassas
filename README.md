@@ -7,7 +7,7 @@ PHP 8.2+ puro, SQLite no computador e Postgres (Neon) na hospedagem, HTML + CSS 
 ## Rodar no Windows
 
 1. Copie `.env.example` para `.env` e preencha `APP_KEY` (`php -r "echo bin2hex(random_bytes(32));"`).
-2. Dê dois cliques em `iniciar.bat`.
+2. Dê dois cliques em `bin/iniciar.bat`.
 3. Cardápio em <http://localhost:8090/> e painel em <http://localhost:8090/painel>.
 
 O banco `data/restaurante.sqlite` é criado sozinho com dados de exemplo na primeira vez. Um banco que já existe é atualizado sozinho (migrações em `data/migracoes/`, com cópia de segurança em `data/backups/`). Os usuários (proprietário e atendente) e a senha inicial estão em `docs/PROGRESSO.md`. Troque a senha antes de usar de verdade.
@@ -38,4 +38,4 @@ node tests/contraste.mjs
 - `docs/API.md`: contrato da API
 - `docs/MODELO-DADOS.md`: tabelas e regras do banco
 - `docs/DEPLOY.md`: publicar na Render (e por que não na Vercel)
-- `PROMPT-MVP.md`: briefing original do projeto
+- `docs/PROMPT-MVP.md`: briefing original do projeto

@@ -64,7 +64,7 @@ final class Banco
         }
 
         if (!in_array('sqlite', PDO::getAvailableDrivers(), true)) {
-            throw new \RuntimeException('A extensão pdo_sqlite do PHP não está ligada. Inicie o servidor com "iniciar.bat" ou habilite extension=pdo_sqlite no php.ini.');
+            throw new \RuntimeException('A extensão pdo_sqlite do PHP não está ligada. Inicie o servidor com "bin/iniciar.bat" ou habilite extension=pdo_sqlite no php.ini.');
         }
         $arquivo = Env::get('DB_SQLITE_PATH', 'data/restaurante.sqlite');
         if (!preg_match('#^([A-Za-z]:)?[\\\\/]#', $arquivo)) {
