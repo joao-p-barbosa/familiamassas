@@ -14,6 +14,16 @@ use App\Integrations\Ifood\Ifood;
 use App\Repositories\ConfigRepository;
 
 $umaVez = in_array('--uma-vez', $argv ?? [], true);
+
+// D134: servidor antigo depois da migração. Quem fala com o iFood é só o servidor novo. Dorme em vez de sair, porque o
+// entrypoint da Render religa o processo a cada 5 s quando ele termina.
+if (App\Core\Config::destinoDaMigracao('/') !== null) {
+    fwrite(STDERR, "[ifood] desligado: o sistema migrou para " . App\Core\Config::get('app.migrado_para') . "\n");
+    while (!$umaVez) {
+        sleep(3600);
+    }
+    exit(0);
+}
 fwrite(STDERR, "[ifood] processo de fundo ligado\n");
 
 while (true) {

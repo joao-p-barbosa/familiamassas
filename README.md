@@ -31,7 +31,8 @@ storage/         gerado pelo sistema, fora do Git: banco SQLite, sessões e cóp
 bin/             iniciar.bat (servidor local) e ifood.php (polling do iFood)
 conector/        conector do WhatsApp por QR code (Node)
 impressora/      agente de impressão que roda no computador da loja (Windows)
-docker/          entrypoint do contêiner
+docker/          entrypoint do contêiner da Render
+deploy/          produção na VPS: vps/ (stack da aplicação) e borda/ (Caddy, HTTPS de todas as aplicações)
 tests/           testes (PHP e Node)
 docs/            documentação
 ```
@@ -65,4 +66,5 @@ node tests/contraste.mjs
 - `docs/API.md`: contrato da API
 - `docs/MODELO-DADOS.md`: tabelas e regras do banco
 - `docs/DEPLOY.md`: publicar na Render (e por que não na Vercel)
+- `docs/VPS.md`: produção na VPS (Docker, segurança, migração, backup e validação)
 - `docs/PROMPT-MVP.md`: briefing original do projeto

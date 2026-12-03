@@ -1,0 +1,122 @@
+# Stack da Família Massas na VPS (docs/VPS.md). Rode a partir desta pasta:  docker compose up -d --build
+#
+# Redes:
+#   borda    (externa, criada por deploy/borda) só o "web" entra; é por ela que o Caddy (HTTPS) chega na aplicação
+#   backend  web, php, ifood e conector; tem saída para a internet (Meta/WhatsApp, iFood, OpenRouter, Google)
+#   dados    só o banco e quem fala com ele; "internal": sem saída para a internet e sem porta publicada
+# Nenhum serviço publica porta ("ports:"): o Docker passaria por cima do firewall (UFW). Só o Caddy publica 80 e 443.
+#
+# Segredos: ficam FORA do repositório, em /srv/familiamassas/segredos (app.env e db.env, chmod 600). Modelos nesta pasta.
+
+name: familiamassas
+
+x-seguro: &seguro
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "5"
+
+services:
+  db:
+    <<: *seguro
+    image: postgres:17-alpine
+    # O entrypoint do Postgres sobe como root só para acertar a pasta de dados e trocar para o usuário postgres.
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    env_file: /srv/familiamassas/segredos/db.env
+    volumes:
+      - dados-pg:/var/lib/postgresql/data
+      - ./postgres/10-usuario-da-aplicacao.sh:/docker-entrypoint-initdb.d/10-usuario-da-aplicacao.sh:ro
+    networks: [dados]
+    shm_size: 128mb
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d familiamassas"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  php:
+    <<: *seguro
+    build:
+      context: ../..
+      dockerfile: deploy/vps/Dockerfile
+      target: php
+    image: familiamassas-php:${TAG:-atual}
+    # O mestre do PHP-FPM troca para www-data (precisa de SETUID/SETGID); os workers não têm privilégio nenhum.
+    cap_add: [SETGID, SETUID]
+    env_file: /srv/familiamassas/segredos/app.env
+    read_only: true
+    tmpfs: [/tmp]
+    networks: [backend, dados]
+    depends_on:
+      db:
+        condition: service_healthy
+    mem_limit: 512m
+
+  ifood:
+    <<: *seguro
+    image: familiamassas-php:${TAG:-atual}
+    command: ["php", "bin/ifood.php"]
+    user: www-data
+    env_file: /srv/familiamassas/segredos/app.env
+    read_only: true
+    tmpfs: [/tmp]
+    networks: [backend, dados]
+    depends_on:
+      php:
+        condition: service_started
+    mem_limit: 128m
+
+  web:
+    <<: *seguro
+    build:
+      context: ../..
+      dockerfile: deploy/vps/Dockerfile
+      target: web
+    image: familiamassas-web:${TAG:-atual}
+    read_only: true
+    tmpfs: [/tmp]
+    networks:
+      backend: {}
+      borda:
+        aliases: [familiamassas-web]
+    depends_on:
+      php:
+        condition: service_started
+    mem_limit: 64m
+
+  conector:
+    <<: *seguro
+    build:
+      context: ../..
+      dockerfile: deploy/vps/Dockerfile
+      target: conector
+    image: familiamassas-conector:${TAG:-atual}
+    env_file: /srv/familiamassas/segredos/conector.env   # só o segredo do conector e o banco: nada de APP_KEY ou chave da IA
+    environment:
+      CONECTOR_HOST: 0.0.0.0                       # só na rede interna (sem "ports:"); o segredo continua obrigatório
+      CONECTOR_SITE_URL: http://web:8080
+      NODE_OPTIONS: --max-old-space-size=160
+    read_only: true
+    tmpfs: [/tmp]
+    networks: [backend, dados]
+    depends_on:
+      web:
+        condition: service_started
+    mem_limit: 256m
+
+volumes:
+  dados-pg:
+
+networks:
+  backend: {}
+  dados:
+    internal: true
+  borda:
+    external: true

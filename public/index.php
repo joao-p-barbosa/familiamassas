@@ -12,6 +12,13 @@ if (PHP_SAPI === 'cli-server') {
 
 require dirname(__DIR__) . '/src/bootstrap.php';
 
+// D134: servidor antigo depois da migração. Tudo vai para o mesmo endereço no servidor novo (GET: 301; o resto: 308, que mantém o método).
+if (($destino = App\Core\Config::destinoDaMigracao($_SERVER['REQUEST_URI'] ?? '/')) !== null) {
+    $metodo = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+    header('Location: ' . $destino, true, in_array($metodo, ['GET', 'HEAD'], true) ? 301 : 308);
+    return;
+}
+
 $roteador = new App\Core\Roteador();
 (require RAIZ . '/config/routes.php')($roteador);
 $roteador->despachar(new App\Core\Requisicao());

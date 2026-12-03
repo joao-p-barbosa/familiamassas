@@ -1,0 +1,46 @@
+# Borda da VPS: o Caddy recebe TODO o tráfego da internet (80/443), cuida do HTTPS (Let's Encrypt, renovação automática)
+# e encaminha cada domínio para a aplicação certa pela rede "borda". Serve a todas as aplicações da VPS, não só a esta.
+# Em produção, copie esta pasta para /srv/borda (fora do repositório de uma aplicação) e rode:  docker compose up -d
+#
+# É o ÚNICO contêiner que publica portas. Outra aplicação nova: entra na rede "borda" com um alias e ganha um bloco no Caddyfile.
+
+name: borda
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"        # HTTP/3
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    read_only: true
+    tmpfs: [/tmp]
+    environment:
+      ACME_EMAIL: ${ACME_EMAIL:?defina ACME_EMAIL no arquivo .env desta pasta}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-dados:/data            # certificados: fazem parte do backup
+      - caddy-config:/config
+    networks: [borda]
+    mem_limit: 128m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+volumes:
+  caddy-dados:
+  caddy-config:
+
+networks:
+  borda:
+    name: borda
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24     # o Nginx de cada aplicação confia no X-Forwarded-For só desta faixa

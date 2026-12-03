@@ -28,6 +28,21 @@ final class Config
     }
 
     /**
+     * D134: o sistema mudou de servidor. Com MIGRADO_PARA=https://dominio-novo, este servidor (o antigo) não atende mais:
+     * cada endereço é redirecionado para o mesmo caminho no novo (os links antigos do WhatsApp continuam funcionando) e o
+     * polling do iFood fica parado (bin/ifood.php), para nunca haver dois servidores falando com o iFood ao mesmo tempo.
+     * Devolve o endereço de destino de $caminhoComConsulta, ou null se não houve migração (ou o valor não é https://).
+     */
+    public static function destinoDaMigracao(string $caminhoComConsulta): ?string
+    {
+        $base = rtrim(self::get('app.migrado_para'), '/');
+        if (!preg_match('#^https://[a-z0-9.-]+(:\d+)?$#i', $base)) {
+            return null;
+        }
+        return $base . '/' . ltrim($caminhoComConsulta, '/');
+    }
+
+    /**
      * Modo de desenvolvimento (senha inicial "trocar123" e erro detalhado na tela). Só vale com APP_ENV=dev E sem endereço
      * público: um .env copiado do exemplo para o servidor (APP_ENV=dev, APP_URL=https://dominio) não liga o modo dev.
      */

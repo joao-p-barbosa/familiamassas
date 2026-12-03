@@ -2175,6 +2175,16 @@ Env::definir('APP_URL', 'http://localhost:8090');
 conferir('APP_ENV=dev em localhost continua modo dev', App\Core\Config::modoDev(), true);
 Env::definir('APP_URL', '');
 Env::definir('APP_ENV', $antesAmbiente);
+
+Env::definir('MIGRADO_PARA', '');
+conferir('Sem MIGRADO_PARA o servidor atende normalmente (D134)', App\Core\Config::destinoDaMigracao('/pedido/abc'), null);
+Env::definir('MIGRADO_PARA', 'https://familiamassas.cloud/');
+conferir('Com MIGRADO_PARA, cada endereço vai para o mesmo caminho no servidor novo (com a consulta)', [
+    App\Core\Config::destinoDaMigracao('/pedido/abc123'), App\Core\Config::destinoDaMigracao('/?t=token.assinatura'), App\Core\Config::destinoDaMigracao('/'),
+], ['https://familiamassas.cloud/pedido/abc123', 'https://familiamassas.cloud/?t=token.assinatura', 'https://familiamassas.cloud/']);
+Env::definir('MIGRADO_PARA', 'http://inseguro.test');
+conferir('MIGRADO_PARA sem https (ou com caminho estranho) é ignorado', [App\Core\Config::destinoDaMigracao('/'), (function () { Env::definir('MIGRADO_PARA', 'https://x.test/@evil'); return App\Core\Config::destinoDaMigracao('/'); })()], [null, null]);
+Env::definir('MIGRADO_PARA', '');
 Env::definir('SENHA_ADMIN_INICIAL', '');
 Env::definir('SENHA_ATENDENTE_INICIAL', '');
 ini_set('error_log', $logAntes);
