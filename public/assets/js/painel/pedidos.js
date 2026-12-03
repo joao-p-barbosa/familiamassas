@@ -44,8 +44,9 @@ let arrastando = false;
 let parar = [];             // o que montar() ligou e desmontar() desliga
 let relogio = 0;
 
-// GSAP (via CDN, como pede o briefing): Flip anima o cartão ao mudar de coluna; Draggable permite arrastar.
-// Só é carregado quando esta tela abre. Se o CDN falhar, o quadro funciona igual pelos botões.
+// GSAP 3.12.5: Flip anima o cartão ao mudar de coluna; Draggable permite arrastar. Servido pelo próprio site
+// (public/assets/vendor/gsap, conferido com o SRI do cdnjs): script de CDN de terceiros no painel leria a sessão se a CDN
+// fosse comprometida, e a CSP fica só com 'self' (D133). Só é carregado quando esta tela abre; se falhar, o quadro funciona pelos botões.
 let gsapPronto = null;
 function carregarScript(endereco) {
   return new Promise((resolver, rejeitar) => {
@@ -59,7 +60,7 @@ function carregarScript(endereco) {
 function carregarGsap() {
   if (window.gsap && window.Flip && window.Draggable) return Promise.resolve();
   gsapPronto ??= (async () => {
-    for (const arquivo of ['gsap', 'Flip', 'Draggable']) await carregarScript(`https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/${arquivo}.min.js`);
+    for (const arquivo of ['gsap', 'Flip', 'Draggable']) await carregarScript(`/assets/vendor/gsap/${arquivo}.min.js`);
   })().catch(() => {});
   return gsapPronto;
 }
