@@ -24,6 +24,9 @@ final class PedidoService
     /** O cliente pede entrega ou retirada pelo cardápio. Mesa e pra viagem são feitos pela atendente, no salão. */
     // "mesa" (D96): o cliente está no restaurante e pede pelo cardápio; vira um atendimento do Salão e a atendente leva à mesa.
     public const TIPOS_DO_CLIENTE = ['entrega', 'retirada', 'mesa'];
+
+    /** Pedidos do cardápio ainda não aceitos que um mesmo telefone digitado pode ter ao mesmo tempo (D133). Os testes mudam. */
+    public static int $maxNaoAceitosPorTelefone = 3;
     public const TIPOS_DO_SALAO = ['local', 'viagem'];
 
     public const ROTULOS = [
@@ -91,6 +94,9 @@ final class PedidoService
             $telefone ??= '';   // na mesa só o nome é pedido: a atendente chama pelo nome
         } elseif ($telefone === null) {
             $erros['telefone'] = 'Informe um WhatsApp com DDD, por exemplo (11) 91234-5678.';
+        } elseif ($telefoneDoToken === null && $this->pedidos->naoAceitosDoTelefone($telefone) >= self::$maxNaoAceitosPorTelefone) {
+            // D133: telefone digitado (não verificado) com vários pedidos esperando a loja: barra pedidos falsos em série.
+            throw new ErroHttp(429, 'muitos_pedidos', 'Você já tem pedidos esperando a loja confirmar. Aguarde a confirmação ou fale com a gente pelo WhatsApp.');
         }
 
         // ---- Endereço (só entrega) ----
