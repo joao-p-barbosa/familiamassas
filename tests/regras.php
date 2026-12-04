@@ -628,7 +628,7 @@ echo "\nPERFIS E TELAS\n";
 conferir('Só existem os perfis proprietário (admin) e atendente', Sessao::PERFIS, ['admin', 'atendente']);
 conferir('Os dois perfis entram no quadro de pedidos (o salão é uma coluna dele)', [PainelController::telaInicial('atendente'), PainelController::telaInicial('admin')], ['/painel/pedidos', '/painel/pedidos']);
 conferir('Menu da atendente: só pedidos (D92); o cardápio é do proprietário', [array_keys(PainelController::menuDo('atendente')), PainelController::TELAS['cardapio']['perfis']], [['pedidos'], ['admin']]);
-conferir('Menu do proprietário: pedidos, vendas, fechamento do dia, cardápio, usuários, configurações, WhatsApp (com o assistente dentro, D119), iFood e impressora', array_keys(PainelController::menuDo('admin')), ['pedidos', 'vendas', 'fechamento', 'cardapio', 'usuarios', 'configuracoes', 'whatsapp', 'ifood', 'impressora']);
+conferir('Menu do proprietário: pedidos, vendas, fechamento do dia, cardápio, usuários, configurações, WhatsApp (com o assistente dentro, D119), privacidade (D136), iFood e impressora', array_keys(PainelController::menuDo('admin')), ['pedidos', 'vendas', 'fechamento', 'cardapio', 'usuarios', 'configuracoes', 'whatsapp', 'privacidade', 'ifood', 'impressora']);
 conferir('"Produtos do atendimento" é uma tela de apoio: fora do menu, mas a atendente a abre', [isset(PainelController::menuDo('atendente')['atendimento']), PainelController::TELAS['atendimento']['perfis']], [false, ['admin', 'atendente']]);
 conferir('Cozinha, Salão e Histórico do salão não são mais telas', [isset(PainelController::TELAS['cozinha']), isset(PainelController::TELAS['salao']), isset(PainelController::TELAS['historico'])], [false, false, false]);
 conferir('Usuários, Configurações e WhatsApp são só do proprietário', [PainelController::TELAS['usuarios']['perfis'], PainelController::TELAS['configuracoes']['perfis'], PainelController::TELAS['whatsapp']['perfis']], [['admin'], ['admin'], ['admin']]);
@@ -2189,6 +2189,102 @@ Env::definir('SENHA_ADMIN_INICIAL', '');
 Env::definir('SENHA_ATENDENTE_INICIAL', '');
 ini_set('error_log', $logAntes);
 @unlink(sys_get_temp_dir() . '/familiamassas-seed-teste.log');
+
+echo "\nLGPD: GUARDA E DIREITOS DO TITULAR (D136)\n";
+(new ConfigRepository())->salvar(['funcionamento' => 'aberta']);
+$pdoL = App\Core\Banco::conexao();
+$priv = new App\Services\Privacidade();
+$haDias = static fn (int $dias): string => gmdate('Y-m-d H:i:s', time() - $dias * 86400);
+$concluir = static fn (int $id) => $pdoL->prepare("UPDATE pedidos SET status = 'concluido' WHERE id = ?")->execute([$id]);
+$daMaria = ['cliente' => ['nome' => 'Maria Souza', 'telefone' => '(21) 98888-7777'], 'observacoes' => 'portão azul',
+            'endereco' => ['rua' => 'Rua das Flores', 'numero' => '10', 'bairro' => 'Centro', 'lat' => -22.9, 'lng' => -43.2]] + $entrega;
+$velhoL = $pedidos->criar($daMaria)['id'];
+$novoL = $pedidos->criar($daMaria)['id'];
+$concluir($velhoL);
+$concluir($novoL);
+$pdoL->prepare('UPDATE pedidos SET criado_em = ? WHERE id = ?')->execute([$haDias(400), $velhoL]);
+$pdoL->prepare('INSERT INTO whatsapp_conversas (telefone, ultima_msg_cliente_em, criado_em) VALUES (?, ?, ?), (?, ?, ?)')
+    ->execute(['5521988887777', $haDias(1), $haDias(1), '5521977776666', $haDias(100), $haDias(100)]);
+$pdoL->prepare('INSERT INTO whatsapp_eventos (wamid, telefone, direcao, tipo, payload_resumido, criado_em) VALUES (?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?)')
+    ->execute(['lgpd-1', '5521988887777', 'in', 'text', '{"texto":"oi"}', $haDias(1), 'lgpd-2', '552188887777', 'in', 'text', '{"texto":"sem o 9"}', $haDias(1)]);
+$pdoL->prepare('INSERT INTO whatsapp_sessoes (telefone, etapa, dados, atualizado_em) VALUES (?, ?, ?, ?)')->execute(['5521977776666', 'carrinho', '{}', $haDias(10)]);
+$pdoL->prepare('INSERT INTO tentativas_login (chave, tentativas, bloqueado_ate, atualizado_em) VALUES (?, 1, NULL, ?)')->execute(['ip:203.0.113.9', $haDias(10)]);
+
+$guarda = $priv->aplicarRetencao();
+$pedidoL = static function (int $id) use ($pdoL): array {
+    $c = $pdoL->prepare('SELECT cliente_nome, cliente_telefone, endereco_rua, entrega_lat, observacoes, total_centavos, cliente_id FROM pedidos WHERE id = ?');
+    $c->execute([$id]);
+    return $c->fetch();
+};
+$velhoDepois = $pedidoL($velhoL);
+conferir('Pedido com mais de 365 dias perde nome, telefone, endereço, mapa e observação; o valor fica', [
+    $velhoDepois['cliente_nome'], $velhoDepois['cliente_telefone'], $velhoDepois['endereco_rua'], $velhoDepois['entrega_lat'], $velhoDepois['observacoes'], $velhoDepois['cliente_id'],
+    $velhoDepois['total_centavos'] === $pedidoL($novoL)['total_centavos'],
+], ['Cliente', '', null, null, '', null, true]);
+conferir('Pedido recente do mesmo cliente continua com os dados', [$pedidoL($novoL)['cliente_nome'], $pedidoL($novoL)['endereco_rua']], ['Maria Souza', 'Rua das Flores']);
+$contarL = static function (string $sql, array $valores = []) use ($pdoL): int {
+    $c = $pdoL->prepare($sql);
+    $c->execute($valores);
+    return (int) $c->fetchColumn();
+};
+conferir('Conversa parada há 90 dias, pedido largado no chat há 7 dias e tentativa de login antiga saem; a conversa recente fica', [
+    $contarL('SELECT COUNT(*) FROM whatsapp_conversas WHERE telefone = ?', ['5521977776666']),
+    $contarL('SELECT COUNT(*) FROM whatsapp_conversas WHERE telefone = ?', ['5521988887777']),
+    $contarL('SELECT COUNT(*) FROM whatsapp_sessoes WHERE telefone = ?', ['5521977776666']),
+    $contarL('SELECT COUNT(*) FROM tentativas_login WHERE chave = ?', ['ip:203.0.113.9']),
+], [0, 1, 0, 0]);
+conferir('Guarda de novo no mesmo dia não reescreve o que já foi anonimizado', $priv->aplicarRetencao()['pedidos'], 0);
+conferir('A guarda roda sozinha uma vez por dia e marca a data', (function () use ($priv): string {
+    $priv->aplicarRetencaoSeHora();
+    App\Repositories\ConfigRepository::esquecer();
+    return (new ConfigRepository())->get('lgpd_retencao_em');
+})(), (new DateTimeImmutable('now', App\Core\Relogio::fusoDaLoja()))->format('Y-m-d'));
+conferir('JSON do iFood perde cliente (com CPF) e endereço, e guarda valores e o resto da entrega', json_decode(App\Services\Privacidade::semDadosPessoaisDoIfood(
+    '{"customer":{"name":"Ana","documentNumber":"12345678909"},"delivery":{"mode":"DEFAULT","deliveryAddress":{"streetName":"Rua X"}},"total":{"orderAmount":50}}'), true),
+    ['delivery' => ['mode' => 'DEFAULT'], 'total' => ['orderAmount' => 50]]);
+conferir('Prazo dos pedidos: LGPD_DIAS_PEDIDOS abaixo de 30 volta ao padrão de 365', (function (): array {
+    App\Core\Env::definir('LGPD_DIAS_PEDIDOS', '5');
+    $curto = App\Services\Privacidade::diasDosPedidos();
+    App\Core\Env::definir('LGPD_DIAS_PEDIDOS', '90');
+    $noventa = App\Services\Privacidade::diasDosPedidos();
+    App\Core\Env::definir('LGPD_DIAS_PEDIDOS', '');
+    return [$curto, $noventa, App\Services\Privacidade::diasDosPedidos()];
+})(), [365, 90, 365]);
+
+conferir('Telefone com e sem o 9 é o mesmo titular', App\Services\Privacidade::variantesDoTelefone('(21) 98888-7777'), ['5521988887777', '552188887777']);
+conferir('Telefone inválido na busca é recusado', codigoDoErro(fn () => $priv->dadosDoTitular('123')), '422 validacao');
+$titular = $priv->dadosDoTitular('21 98888-7777');
+conferir('Consulta do titular: pedido recente, mensagens com e sem o 9, cadastro e conversa (o pedido anonimizado já não aparece)', [
+    array_column($titular['pedidos'], 'id'), count($titular['mensagens_whatsapp']), count($titular['cadastro']), count($titular['conversa_whatsapp']), $titular['pedidos_em_andamento'],
+], [[$novoL], 2, 1, 1, 0]);
+$abertoL = $pedidos->criar($daMaria)['id'];
+conferir('Com pedido em andamento, apagar é recusado (a loja ainda precisa do endereço)', codigoDoErro(fn () => $priv->apagarTitular('21988887777', 1)), '409 pedido_em_andamento');
+$concluir($abertoL);
+$logAntesL = ini_get('error_log');
+ini_set('error_log', sys_get_temp_dir() . '/familiamassas-lgpd-teste.log');
+$apagado = $priv->apagarTitular('21988887777', 1);
+ini_set('error_log', (string) $logAntesL);
+$registroL = (string) @file_get_contents(sys_get_temp_dir() . '/familiamassas-lgpd-teste.log');
+@unlink(sys_get_temp_dir() . '/familiamassas-lgpd-teste.log');
+conferir('Apagar: pedidos anonimizados, cadastro, conversa e mensagens (com e sem o 9) somem', [
+    $apagado['pedidos'], $apagado['clientes'], $apagado['whatsapp_conversas'], $apagado['whatsapp_eventos'],
+    $pedidoL($novoL)['cliente_nome'], $pedidoL($novoL)['endereco_rua'],
+], [2, 1, 1, 2, 'Cliente', null]);
+conferir('Depois de apagar, a consulta não acha nada deste número', [count($priv->dadosDoTitular('21988887777')['pedidos']), count($priv->dadosDoTitular('21988887777')['mensagens_whatsapp'])], [0, 0]);
+conferir('O registro do apagamento diz quem e quanto, sem o telefone', [str_contains($registroL, 'usuário 1'), str_contains($registroL, '8888')], [true, false]);
+
+ob_start();
+(static function (): void {
+    $loja = (new LojaService())->publica();
+    $diasPedidos = 365;
+    require dirname(__DIR__) . '/src/Views/privacidade.php';
+})();
+$aviso = (string) ob_get_clean();
+conferir('Aviso de privacidade: prazo dos pedidos, IA, direitos, canal e ANPD', [
+    str_contains($aviso, '12 meses'), str_contains($aviso, 'inteligência artificial'), str_contains($aviso, 'art. 18'), str_contains($aviso, 'gov.br/anpd'),
+], [true, true, true, true]);
+conferir('A apresentação do bot leva ao aviso de privacidade', str_contains(App\Integrations\WhatsApp\WhatsApp::AVISO_CARDAPIO_WEB, '/privacidade'), true);
+(new ConfigRepository())->salvar(['funcionamento' => 'fechada']);
 
 echo "\nATUALIZAÇÃO DO BANCO (migrações)\n";
 if ($emPg) {

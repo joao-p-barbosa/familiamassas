@@ -129,6 +129,7 @@ final class WhatsAppController
         } catch (\Throwable $e) {
             error_log('[whatsapp] fila de avisos: ' . $e->getMessage());
         }
+        (new \App\Services\Privacidade())->aplicarRetencaoSeHora();   // D136: a guarda da LGPD, uma vez por dia (nunca lança)
     }
 
     /** GET /api/admin/whatsapp: situação da integração (sem nenhum segredo e sem o texto das mensagens). */

@@ -24,6 +24,7 @@ const MODULOS = {
   impressora: () => import('./impressora.js'),
   vendas: () => import('./vendas.js'),
   fechamento: () => import('./fechamento.js'),
+  privacidade: () => import('./privacidade.js'),
 };
 
 const abertas = new Map();   // nome → { raiz, modulo }: cada tela fica no DOM (escondida) depois de aberta

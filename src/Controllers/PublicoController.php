@@ -53,6 +53,15 @@ final class PublicoController
         ]);
     }
 
+    /** Aviso de privacidade (D136): que dados a loja guarda, para quê, com quem, por quanto tempo e como pedir para ver ou apagar. */
+    public function paginaPrivacidade(Requisicao $req): void
+    {
+        Resposta::pagina('privacidade', [
+            'loja' => (new LojaService())->publica(),
+            'diasPedidos' => \App\Services\Privacidade::diasDosPedidos(),
+        ]);
+    }
+
     public function paginaStyleguide(Requisicao $req): void
     {
         Resposta::pagina('styleguide', ['loja' => (new LojaService())->publica()]);

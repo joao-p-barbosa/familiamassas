@@ -156,6 +156,7 @@ function formularioHtml() {
         </section>
 
         <button type="submit" class="botao botao--g botao--bloco botao--com-valor"><span>Revisar pedido</span><span class="botao__valor" id="checkout-total">${reais(t.total)}</span></button>
+        <p class="nota-privacidade">Usamos seus dados só para preparar, entregar e avisar sobre este pedido. <a href="/privacidade" target="_blank" rel="noopener">Como cuidamos dos seus dados</a></p>
       </form>
     </div>`;
 }

@@ -13,6 +13,7 @@ return [
     'trust_proxy' => Env::get('TRUST_PROXY'),                 // nº de proxies na frente (Render: 1). VPS com Nginx real_ip: 0
     'cron_token' => Env::get('CRON_TOKEN'),                   // chave das rotas chamadas por cron
     'migrado_para' => Env::get('MIGRADO_PARA'),               // D134: endereço novo; este servidor só redireciona e para o iFood
+    'lgpd_dias_pedidos' => Env::get('LGPD_DIAS_PEDIDOS', '365'), // D136: depois disso o pedido perde nome, telefone e endereço (mínimo 30)
     'senha_admin_inicial' => Env::get('SENHA_ADMIN_INICIAL'),
     'senha_atendente_inicial' => Env::get('SENHA_ATENDENTE_INICIAL'),
 ];

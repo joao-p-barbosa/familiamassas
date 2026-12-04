@@ -29,6 +29,7 @@ fwrite(STDERR, "[ifood] processo de fundo ligado\n");
 while (true) {
     try {
         ConfigRepository::esquecer();
+        (new App\Services\Privacidade())->aplicarRetencaoSeHora();   // D136: guarda da LGPD, uma vez por dia, mesmo com o painel fechado
         $r = (new Ifood())->cicloSeHora();
         if ($r['rodou'] && ($r['eventos'] > 0 || $r['acoes'] > 0)) {
             fwrite(STDERR, sprintf("[ifood] %s: %d evento(s), %d pedido(s) novo(s), %d etapa(s) enviada(s)\n", gmdate('H:i:s'), $r['eventos'], $r['pedidos'], $r['acoes']));

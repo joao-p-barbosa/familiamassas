@@ -28,6 +28,7 @@ final class PainelController
         'usuarios'      => ['titulo' => 'Usuários',                'grupo' => 'Loja',     'perfis' => ['admin']],
         'configuracoes' => ['titulo' => 'Configurações',           'grupo' => 'Loja',     'perfis' => ['admin']],
         'whatsapp'      => ['titulo' => 'WhatsApp',                'grupo' => 'Loja',     'perfis' => ['admin']],
+        'privacidade'   => ['titulo' => 'Privacidade',             'grupo' => 'Loja',     'perfis' => ['admin']],   // D136 (LGPD)
         'ifood'         => ['titulo' => 'iFood',                   'grupo' => 'Integrações', 'perfis' => ['admin']],
         'impressora'    => ['titulo' => 'Impressora',              'grupo' => 'Integrações', 'perfis' => ['admin']],
     ];

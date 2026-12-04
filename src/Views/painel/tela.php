@@ -32,6 +32,7 @@ $icones = [
     'vendas'        => '<path d="M4 19.5h16"/><path d="M7 16V11M12 16V6.5M17 16v-7"/>',
     'fechamento'    => '<rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 9.5h17M8 3.5v3M16 3.5v3"/><path d="m9 14.5 2 2 4-4"/>',
     'impressora'    => '<path d="M7 9V4h10v5"/><rect x="3.5" y="9" width="17" height="8" rx="1.5"/><path d="M7 14h10v6H7z"/>',
+    'privacidade'   => '<path d="M12 3.5 19 6v5.5c0 4.2-2.9 7.6-7 9-4.1-1.4-7-4.8-7-9V6l7-2.5Z"/><path d="m9 12 2 2 4-4"/>',
     'recolher'      =>'<path d="M11 6 5 12l6 6M19 6l-6 6 6 6"/>',
     'menu'          => '<path d="M4 7h16M4 12h16M4 17h16"/>',
     'fechar'        => '<path d="m6 6 12 12M18 6 6 18"/>',

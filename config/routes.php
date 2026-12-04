@@ -7,6 +7,7 @@ use App\Controllers\AdminAssistenteController;
 use App\Controllers\AdminAtendimentoController;
 use App\Controllers\AdminConfigController;
 use App\Controllers\AdminPedidoController;
+use App\Controllers\AdminPrivacidadeController;
 use App\Controllers\AdminUsuarioController;
 use App\Controllers\FaturamentoController;
 use App\Controllers\IntegracoesController;
@@ -29,6 +30,7 @@ return static function (Roteador $r): void {
     // ---------- Páginas do cliente ----------
     $r->get('/', $publico->paginaCardapio(...));
     $r->get('/pedido/{codigo}', $publico->paginaPedido(...));
+    $r->get('/privacidade', $publico->paginaPrivacidade(...));          // D136: aviso de privacidade (LGPD art. 9)
     $r->get('/styleguide', $publico->paginaStyleguide(...));
     $r->get('/uploads/{nome}', $publico->foto(...));
 
@@ -98,6 +100,11 @@ return static function (Roteador $r): void {
     $r->put('/api/admin/usuarios/{id}', $usuarios->atualizar(...));
     $r->delete('/api/admin/usuarios/{id}', $usuarios->apagar(...));
     $r->post('/api/admin/usuarios/{id}/senha', $usuarios->senha(...));
+
+    // Privacidade (D136, LGPD art. 18): ver e apagar os dados de um cliente pelo telefone (só o proprietário)
+    $privacidade = new AdminPrivacidadeController();
+    $r->get('/api/admin/privacidade', $privacidade->consultar(...));
+    $r->post('/api/admin/privacidade/apagar', $privacidade->apagar(...));
 
     // ---------- WhatsApp (Cloud API) ----------
     // Webhook da Meta: sem sessão; vale a assinatura X-Hub-Signature-256 (POST) e o verify token (GET).

@@ -26,6 +26,7 @@ $estilos = ['cardapio'];
   <h1 class="acompanhar__titulo"><?= e($pedido['rotulo']) ?></h1>
   <p class="acompanhar__numero">Pedido #<?= e($pedido['numero']) ?></p>
 </main>
+<p class="nota-privacidade"><a href="/privacidade">Privacidade e seus dados</a></p>
 
 <script type="application/json" id="dados-pedido"><?= json_embutido(['pedido' => $pedido, 'loja' => ['nome' => $loja['nome'], 'whatsapp' => $loja['whatsapp'], 'endereco' => $loja['endereco']]]) ?></script>
 <script type="module" src="<?= e(asset('js/cardapio/acompanhar.js')) ?>"></script>

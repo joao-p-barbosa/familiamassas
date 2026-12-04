@@ -2565,3 +2565,13 @@ button.dia:active {
   font-size: var(--texto-2);
   color: var(--cor-texto-2);
 }
+
+/* ---------- Privacidade (D136) ---------- */
+.lista-simples {
+  margin-top: var(--e-2);
+  padding-left: var(--e-5);
+  list-style: disc;
+}
+.lista-simples li + li {
+  margin-top: var(--e-1);
+}
