@@ -3,7 +3,7 @@
 // Nenhum segredo chega aqui: a API só diz se cada credencial está preenchida.
 import { $, esc, delegar, guardado } from '../shared/dom.js';
 import { icone } from '../shared/icones.js';
-import { telefone as formatarTelefone, hora, plural } from '../shared/formato.js';
+import { telefone as formatarTelefone, hora, dataHora, minutosDesde, duracao, plural } from '../shared/formato.js';
 import { api } from '../shared/api.js';
 import { avisar } from '../shared/avisos.js';
 import { recipienteDaTela, mostrarErro } from './casca.js';
@@ -74,6 +74,10 @@ function conectorHtml(s) {
     desconectado: `O WhatsApp está desconectado${desde}. O conector tenta voltar sozinho; se o celular tiver desconectado o aparelho, aparece um QR code novo aqui.`,
     sem_sinal: `O conector não dá sinal${desde}. Ele reinicia sozinho; se passar de alguns minutos, veja os logs do serviço na Render.`,
   }[c.estado];
+  // "Conectado" só quer dizer que o conector dá sinal de vida. Uma conexão pode ficar aberta e muda: depois de um bom tempo sem
+  // mensagem de cliente, o painel avisa (o conector também reconecta sozinho; ver conector/silencio.js).
+  const muda = c.estado === 'conectado' && c.ultima_recebida_em && minutosDesde(c.ultima_recebida_em) >= 360
+    ? `<p class="campo__ajuda">A última mensagem de cliente chegou em ${dataHora(c.ultima_recebida_em)} (há ${duracao(minutosDesde(c.ultima_recebida_em))}). Se a loja está aberta e os clientes estão escrevendo, o WhatsApp pode ter parado de entregar: no celular da loja, em Aparelhos conectados, desconecte este aparelho e leia o QR code novo.</p>` : '';
   const fila = c.pendentes > 0 ? `
     <p class="campo__ajuda">${plural(c.pendentes, 'aviso de pedido está esperando', 'avisos de pedido estão esperando')} para sair${c.fila_retida ? ' (retidos depois da queda)' : ''}. Avisos com mais de 30 minutos são descartados ao enviar.</p>
     <div style="display: flex; gap: var(--e-2); flex-wrap: wrap;">
@@ -87,6 +91,7 @@ function conectorHtml(s) {
       ${c.estado === 'aguardando_qr' ? (c.qr
         ? `<img src="${esc(c.qr)}" alt="QR code para conectar o WhatsApp da loja" width="280" height="280" style="background: #fff; padding: var(--e-2); border-radius: var(--raio-2);">`
         : '<p class="campo__ajuda">Gerando o QR code…</p>') : ''}
+      ${muda}
       ${fila}
     </section>`;
 }

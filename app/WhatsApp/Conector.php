@@ -90,6 +90,16 @@ final class Conector
         ];
     }
 
+    /**
+     * Quando chegou a última mensagem de cliente (UTC, formato do banco), ou null se nunca chegou nenhuma. O estado "conectado" só
+     * diz que o conector dá sinal de vida: uma conexão pode ficar aberta e muda. Esta data deixa o painel mostrar isso.
+     */
+    public function ultimaRecebida(): ?string
+    {
+        $valor = Banco::conexao()->query("SELECT MAX(criado_em) FROM whatsapp_eventos WHERE direcao = 'in'")->fetchColumn();
+        return is_string($valor) && $valor !== '' ? $valor : null;
+    }
+
     /** A fila de avisos pode andar? Só com o Node conectado, com sinal recente e a fila não retida. Sem efeito colateral. */
     public function liberada(): bool
     {
