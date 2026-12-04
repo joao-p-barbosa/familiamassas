@@ -25,12 +25,12 @@ x-seguro: &seguro
 services:
   db:
     <<: *seguro
-    image: postgres:17-alpine
+    image: postgres:18-alpine
     # O entrypoint do Postgres sobe como root só para acertar a pasta de dados e trocar para o usuário postgres.
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
     env_file: /srv/familiamassas/segredos/db.env
     volumes:
-      - dados-pg:/var/lib/postgresql/data
+      - dados-pg:/var/lib/postgresql   # Postgres 18: o diretório de dados fica em /var/lib/postgresql/18/docker; montar em .../data perderia os dados
       - ./postgres/10-usuario-da-aplicacao.sh:/docker-entrypoint-initdb.d/10-usuario-da-aplicacao.sh:ro
     networks: [dados]
     shm_size: 128mb
