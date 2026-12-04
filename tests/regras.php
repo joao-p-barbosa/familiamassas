@@ -762,7 +762,7 @@ conferir('"oi" → boas-vindas com o nome do cliente, o status da loja e os 3 bo
     str_contains($boasVindas['interactive']['body']['text'] ?? '', 'Olá, Maria!'), str_contains($boasVindas['interactive']['body']['text'] ?? '', 'Aberto agora'),
     array_column(array_column($boasVindas['interactive']['action']['buttons'] ?? [], 'reply'), 'id'),
 ], [1, 1, 'interactive', true, true, ['pedir', 'acompanhar', 'atendente']]);
-conferir('As boas-vindas avisam que o cardápio agora é na web, com o link', str_contains($boasVindas['interactive']['body']['text'] ?? '', 'https://familia-massas.onrender.com/'), true);
+conferir('As boas-vindas avisam que o cardápio agora é na web, com o link', str_contains($boasVindas['interactive']['body']['text'] ?? '', 'https://familiamassas.cloud/'), true);
 $r = $webhook->processar($mensagemWa('wamid.oi.1', 'oi'));
 conferir('Evento repetido da Meta (mesmo wamid): não responde de novo', [$r['repetidas'], $r['mensagens'], count($falsoWhats->enviadas) - $antes], [1, 0, 1]);
 conferir('A mensagem do cliente abre a janela de 24 h', $conversasWa->janelaAberta($foneWa), true);
@@ -1234,7 +1234,7 @@ conferir('A conversa anterior vai junto (o que o cliente e o assistente já diss
     count(array_keys($historicoEnviado, 'quero pedir', true)),
 ], [true, true, 1]);
 conferir('Só a primeira mensagem tem o aviso de "primeira mensagem" no prompt', str_contains((string) ($pedidosIa[0]['corpo']['messages'][0]['content'] ?? ''), 'primeira mensagem da conversa'), false);
-conferir('O aviso do cardápio na web vai só na apresentação, não nas respostas seguintes', str_contains($textoFinalDoLink, 'familia-massas.onrender.com'), false);
+conferir('O aviso do cardápio na web vai só na apresentação, não nas respostas seguintes', str_contains($textoFinalDoLink, 'familiamassas.cloud'), false);
 $registroFerramenta = $pdoIa->query('SELECT ferramentas FROM ia_uso ORDER BY id DESC LIMIT 1')->fetchColumn();
 conferir('O registro diz quais ferramentas foram usadas', $registroFerramenta, 'enviar_link_do_cardapio');
 
