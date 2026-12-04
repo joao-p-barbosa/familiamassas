@@ -18,9 +18,7 @@ final class WhatsApp
     public const BOTOES = ['pedir' => 'Fazer pedido', 'acompanhar' => 'Acompanhar pedido', 'atendente' => 'Falar com atendente'];
 
     /** Vai na apresentação do bot (menu de boas-vindas e primeira resposta da IA). Escrito pelo sistema: o link não passa pelo modelo. */
-    /** D136: a apresentação também diz onde ler como a loja cuida dos dados (LGPD art. 9): a conversa passa pelo assistente com IA. */
-    public const AVISO_CARDAPIO_WEB = "Nosso cardápio agora é na web! 🍝 Veja e faça o seu pedido em:\nhttps://familiamassas.cloud/"
-        . "\n\nComo cuidamos dos seus dados: https://familiamassas.cloud/privacidade";
+    public const AVISO_CARDAPIO_WEB = "Nosso cardápio agora é na web! 🍝 Veja e faça o seu pedido em:\nhttps://familiamassas.cloud/";
 
     private static ?Mensageiro $mensageiro = null;
 
