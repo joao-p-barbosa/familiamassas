@@ -47,6 +47,7 @@ $estilos = ['cardapio'];
       <div class="esqueleto esqueleto--cartao" style="margin-top: var(--e-3);"></div>
       <div class="esqueleto esqueleto--cartao" style="margin-top: var(--e-3);"></div>
     </div>
+    <p class="nota-privacidade"><a href="/privacidade">Privacidade e seus dados</a></p>
   </main>
 
   <aside class="cardapio__carrinho" aria-label="Seu pedido">

@@ -968,6 +968,59 @@
   background: var(--cor-perigo-suave);
 }
 
+/* ---------- Aviso de privacidade (D136) ---------- */
+.texto-legal {
+  max-width: 42rem;
+  margin: 0 auto;
+  padding: var(--e-6) var(--margem) var(--e-12);
+  line-height: 1.6;
+}
+.texto-legal h1 {
+  font-family: var(--fonte-titulo);
+  font-weight: 400;
+  font-size: var(--texto-8);
+  line-height: 1.2;
+}
+.texto-legal h2 {
+  margin-top: var(--e-8);
+  font-size: var(--texto-5);
+  font-weight: 700;
+}
+.texto-legal p,
+.texto-legal ul {
+  margin-top: var(--e-3);
+}
+.texto-legal ul {
+  padding-left: var(--e-5);
+  list-style: disc;
+}
+.texto-legal li + li {
+  margin-top: var(--e-2);
+}
+.texto-legal a:not(.botao) {
+  color: inherit;
+  text-decoration: underline;
+}
+.texto-legal__nota {
+  color: var(--cor-texto-2);
+  font-size: var(--texto-3);
+}
+.texto-legal__voltar {
+  margin-top: var(--e-10);
+}
+
+/* Linha discreta com o link do aviso de privacidade (cardápio, fechar pedido e acompanhamento). */
+.nota-privacidade {
+  margin-top: var(--e-4);
+  font-size: var(--texto-2);
+  color: var(--cor-texto-2);
+  text-align: center;
+}
+.nota-privacidade a {
+  color: inherit;
+  text-decoration: underline;
+}
+
 /* ---------- Acompanhamento do pedido ---------- */
 .acompanhar {
   max-width: 36rem;

@@ -16,7 +16,7 @@ Internet ──80/443──▶ [ Caddy ]  (deploy/borda; HTTPS de todos os domí
               │         │              │
               └─────────┴──────┬───────┘  rede "dados" (internal: sem internet, sem porta)
                                ▼
-                        [ db: Postgres 17 ]  volume dados-pg; backup diário cifrado
+                        [ db: Postgres 18 ]  volume dados-pg; backup diário cifrado
 ```
 
 | Pasta na VPS | Conteúdo | Dono / permissão |
@@ -244,17 +244,17 @@ Use uma `APP_KEY` de ensaio (diferente da real) no app.env. Assim o secret do iF
 
    ```bash
    read -rs NEON_URL    # cole a connection string DIRETA do Neon (sem "-pooler") e Enter; não aparece na tela nem no histórico
-   docker run --rm -e NEON_URL postgres:17-alpine sh -c 'psql "$NEON_URL" -Atc "show server_version"'
+   docker run --rm -e NEON_URL postgres:18-alpine sh -c 'psql "$NEON_URL" -Atc "show server_version"'
    ```
 
-   Se for 18 ou mais, troque `postgres:17-alpine` por `postgres:18-alpine` aqui e no `compose.yaml` antes de continuar.
+   O Neon do projeto roda Postgres 18.7, por isso a imagem é `postgres:18-alpine` aqui e no `compose.yaml` (no 18, o volume monta em `/var/lib/postgresql`). Se o Neon for atualizado para uma versão acima da imagem, troque as duas antes de continuar.
 
 2. Banco e cópia:
 
    ```bash
    cd /srv/familiamassas/app/deploy/vps
    docker compose up -d db && docker compose ps
-   docker run --rm -e NEON_URL postgres:17-alpine sh -c 'pg_dump "$NEON_URL" -Fc --no-owner --no-privileges' > /srv/backups/familiamassas/neon-ensaio.dump
+   docker run --rm -e NEON_URL postgres:18-alpine sh -c 'pg_dump "$NEON_URL" -Fc --no-owner --no-privileges' > /srv/backups/familiamassas/neon-ensaio.dump
    docker compose exec -T db pg_restore -U postgres -d familiamassas --no-owner --role=familiamassas --exit-on-error < /srv/backups/familiamassas/neon-ensaio.dump
    ```
 
@@ -281,7 +281,7 @@ Ordem obrigatória:
    docker compose stop php web
    docker compose exec -T db psql -U postgres -c "DROP DATABASE familiamassas WITH (FORCE)" -c "CREATE DATABASE familiamassas OWNER familiamassas ENCODING 'UTF8' TEMPLATE template0"
    read -rs NEON_URL
-   docker run --rm -e NEON_URL postgres:17-alpine sh -c 'pg_dump "$NEON_URL" -Fc --no-owner --no-privileges' > /srv/backups/familiamassas/neon-corte.dump
+   docker run --rm -e NEON_URL postgres:18-alpine sh -c 'pg_dump "$NEON_URL" -Fc --no-owner --no-privileges' > /srv/backups/familiamassas/neon-corte.dump
    docker compose exec -T db pg_restore -U postgres -d familiamassas --no-owner --role=familiamassas --exit-on-error < /srv/backups/familiamassas/neon-corte.dump
    ```
 
