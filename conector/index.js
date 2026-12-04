@@ -91,6 +91,14 @@ async function contaDe(telefone) {
 const saida = criarServidor({
   segredo: SEGREDO,
   conectado: () => estado === 'conectado' && sock !== null,
+  // Conectar pelo número de telefone, sem o QR code: o WhatsApp devolve um código de 8 caracteres que a pessoa digita no
+  // celular (Aparelhos conectados → Conectar com número de telefone). Só vale enquanto o aparelho espera o pareamento.
+  parear: async (telefone) => {
+    const falha = (status, mensagem) => Object.assign(new Error(mensagem), { status });
+    if (estado === 'conectado') throw falha(409, 'O WhatsApp já está conectado. Para trocar de número, desconecte este aparelho no celular primeiro.');
+    if (estado !== 'aguardando_qr' || !sock) throw falha(503, 'O conector ainda está iniciando. Tente de novo em alguns segundos.');
+    return sock.requestPairingCode(telefone);
+  },
   enviar: async (telefone, texto) => {
     const enviada = await sock.sendMessage(await contaDe(telefone), { text: texto });
     enviadas.marcar(enviada?.key?.id);

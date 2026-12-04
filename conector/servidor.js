@@ -10,7 +10,7 @@ const LIMITE_CORPO = 100_000;
  * com `espacoMs` entre eles, para não parecer rajada de robô. Se o WhatsApp cair, a fila é descartada (limparFila):
  * mensagem velha não deve sair de uma vez quando a conexão voltar (D68).
  */
-function criarServidor({ segredo, conectado, enviar, espacoMs = 2000, filaMax = 50, dormir = (ms) => new Promise((r) => setTimeout(r, ms)), registrar = console.log }) {
+function criarServidor({ segredo, conectado, enviar, parear = null, espacoMs = 2000, filaMax = 50, dormir = (ms) => new Promise((r) => setTimeout(r, ms)), registrar = console.log }) {
   const fila = [];
   let drenando = false;
 
@@ -35,8 +35,20 @@ function criarServidor({ segredo, conectado, enviar, espacoMs = 2000, filaMax = 
     res.end(JSON.stringify(corpo));
   };
 
+  /** POST /parear: pede ao WhatsApp o código de 8 caracteres para conectar pelo número, em vez do QR code. */
+  async function parearPorNumero(res, dados) {
+    const telefone = String(dados.telefone ?? '').replace(/\D/g, '');
+    if (telefone.length < 10 || telefone.length > 15) return responder(res, 400, { erro: 'telefone inválido' });
+    if (!parear) return responder(res, 501, { erro: 'pareamento por número indisponível' });
+    try {
+      return responder(res, 200, { codigo: await parear(telefone) });
+    } catch (erro) {
+      return responder(res, Number.isInteger(erro?.status) ? erro.status : 502, { erro: String(erro?.message ?? erro).slice(0, 200) });
+    }
+  }
+
   const servidor = http.createServer((req, res) => {
-    if (req.method !== 'POST' || req.url !== '/enviar') return responder(res, 404, { erro: 'não existe' });
+    if (req.method !== 'POST' || (req.url !== '/enviar' && req.url !== '/parear')) return responder(res, 404, { erro: 'não existe' });
     if (!segredo || !igual(String(req.headers['x-conector-segredo'] ?? ''), segredo)) return responder(res, 403, { erro: 'segredo inválido' });
     let corpo = '';
     req.on('data', (parte) => {
@@ -50,6 +62,7 @@ function criarServidor({ segredo, conectado, enviar, espacoMs = 2000, filaMax = 
       } catch {
         return responder(res, 400, { erro: 'JSON inválido' });
       }
+      if (req.url === '/parear') return parearPorNumero(res, dados ?? {});
       const telefone = String(dados.telefone ?? '').replace(/\D/g, '');
       const texto = String(dados.texto ?? '');
       if (telefone.length < 10 || telefone.length > 15 || texto === '') return responder(res, 400, { erro: 'telefone ou texto inválido' });

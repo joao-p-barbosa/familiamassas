@@ -2303,6 +2303,13 @@ conferir('A apresentação do bot só leva ao cardápio; o aviso de privacidade 
     str_contains((string) file_get_contents(dirname(__DIR__) . '/src/Views/pedido.php'), 'href="/privacidade"'),
     str_contains((string) file_get_contents(dirname(__DIR__) . '/public/assets/js/cardapio/checkout.js'), 'href="/privacidade"'),
 ], [false, true, true, true]);
+conferir('Conectar pelo número: o telefone vira só dígitos com o 55 na frente, e o que não parece telefone é recusado', [
+    App\Integrations\WhatsApp\Conector::telefoneDoPareamento('(21) 99999-9999'),
+    App\Integrations\WhatsApp\Conector::telefoneDoPareamento('+55 21 99999-9999'),
+    App\Integrations\WhatsApp\Conector::telefoneDoPareamento('2133334444'),
+    App\Integrations\WhatsApp\Conector::telefoneDoPareamento('12345'),
+    App\Integrations\WhatsApp\Conector::telefoneDoPareamento(''),
+], ['5521999999999', '5521999999999', '552133334444', null, null]);
 (new ConfigRepository())->salvar(['funcionamento' => 'fechada']);
 
 echo "\nATUALIZAÇÃO DO BANCO (migrações)\n";
