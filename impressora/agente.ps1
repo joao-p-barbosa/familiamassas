@@ -269,7 +269,7 @@ function Escolhida($ajustes, $lista) {
 }
 
 # ---------------------------------------------------------------- desenho da comanda
-# Unidades em milimetros. Estilos da linha (app/Impressao/Comanda.php): loja, numero, caixa, destaque, negrito, normal,
+# Unidades em milimetros. Estilos da linha (src/Integrations/Impressao/Comanda.php): loja, numero, caixa, destaque, negrito, normal,
 # pequeno, linha (separador), espaco.
 # Lista de marcar (v4, D95): a linha traz c = 'cheia' | 'vazia' e n = o texto sem o simbolo. O agente desenha o quadrado (cheio ou so
 # o contorno) do tamanho da letra e escreve o texto ao lado. Agente antigo ignora c e n e imprime t, que ja traz o simbolo como texto.

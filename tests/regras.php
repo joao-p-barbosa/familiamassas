@@ -4,7 +4,7 @@
 // Usa um banco temporário com os dados iniciais; não toca no banco de desenvolvimento.
 declare(strict_types=1);
 
-require dirname(__DIR__) . '/app/bootstrap.php';
+require dirname(__DIR__) . '/src/bootstrap.php';
 
 use App\Core\Banco;
 use App\Core\Env;
@@ -148,7 +148,7 @@ conferir('Dois molhos na montagem: a lista na ordem do cardápio e uma linha só
     $nomes($doisMolhos['montagem']['molhos']), $doisMolhos['montagem']['molho']['acrescimo_centavos'],
     str_contains($doisMolhos['montagem']['molho']['nome'], ' e '),
 ], [array_values(array_intersect($nomes($cardapio['molhos']), ['Quatro queijos', 'Bolonhesa'])), 800, true]);
-$marcados = array_column(array_filter(array_values(array_filter(App\Impressao\Comanda::checklist($doisMolhos['montagem'], $cardapio), static fn (array $s): bool => $s['titulo'] === 'Molho'))[0]['opcoes'], static fn (array $o): bool => $o['marcada']), 'nome');
+$marcados = array_column(array_filter(array_values(array_filter(App\Integrations\Impressao\Comanda::checklist($doisMolhos['montagem'], $cardapio), static fn (array $s): bool => $s['titulo'] === 'Molho'))[0]['opcoes'], static fn (array $o): bool => $o['marcada']), 'nome');
 conferir('A comanda da cozinha marca os dois molhos', array_values($marcados), array_values(array_intersect($nomes($cardapio['molhos']), ['Quatro queijos', 'Bolonhesa'])));
 try {
     $preco->montar($cardapio, ['tamanho_id' => $id('tamanhos', 'Meio'), 'massa_id' => $id('massas', 'Penne'), 'molho_ids' => [], 'ingrediente_ids' => []]);
@@ -170,7 +170,7 @@ $duasCalabresas = $preco->montar($cardapio, ['tamanho_id' => $id('tamanhos', 'Me
 $noveComDuas = array_merge(array_slice(array_values(array_diff($acomps, [$calabresa])), 0, 7), [$calabresa, $calabresa]);
 conferir('Duas porções de calabresa (D117): a montagem guarda a quantidade, a comanda sai "2x Calabresa" e conta 2 das 8', [
     array_column($duasCalabresas['montagem']['inclusos'], 'quantidade', 'nome')['Calabresa'] ?? null,
-    in_array('2x Calabresa', array_merge(...array_map(static fn (array $sec): array => array_column($sec['opcoes'], 'nome'), App\Impressao\Comanda::checklist($duasCalabresas['montagem'], $cardapio))), true),
+    in_array('2x Calabresa', array_merge(...array_map(static fn (array $sec): array => array_column($sec['opcoes'], 'nome'), App\Integrations\Impressao\Comanda::checklist($duasCalabresas['montagem'], $cardapio))), true),
     App\Services\PrecoService::nomeComPorcoes(['nome' => 'Calabresa', 'quantidade' => 2]),
     codigoDoErro(fn () => $preco->montar($cardapio, ['tamanho_id' => $id('tamanhos', 'Meio'), 'massa_id' => $id('massas', 'Penne'), 'molho_ids' => [$id('molhos', 'Sugo')], 'ingrediente_ids' => $noveComDuas])),
 ], [2, true, '2x Calabresa', '422 montagem_invalida']);
@@ -232,7 +232,7 @@ conferir('Customizável só com um grupo: preço base + o que tem preço; sem ta
     $acai['preco_centavos'], $acai['montagem']['tamanho'], $acai['montagem']['massa'], $acai['montagem']['molho'], $nomes($acai['montagem']['extras']), $acai['nome'],
 ], [1500 + 300, null, null, null, ['Bacon'], 'Açaí']);
 conferir('Ingrediente de um grupo desligado no item é recusado (queijo no açaí)', codigoDoErro(fn () => $preco->montar($cardapioAcai, ['item_id' => 9001, 'ingrediente_ids' => $ing('Muçarela')])), '422 montagem_invalida');
-conferir('A comanda do açaí sai só com o que foi escolhido (sem tamanho, massa e molho)', array_column(App\Impressao\Comanda::checklist($acai['montagem'], $cardapioAcai), 'titulo'), ['Acompanhamentos']);
+conferir('A comanda do açaí sai só com o que foi escolhido (sem tamanho, massa e molho)', array_column(App\Integrations\Impressao\Comanda::checklist($acai['montagem'], $cardapioAcai), 'titulo'), ['Acompanhamentos']);
 conferir('A linha do WhatsApp e da IA junta o que foi escolhido', [PrecoService::descricaoDaMontagem($acai['montagem']), PrecoService::descricaoDaMontagem($montar('Meio', 'Penne', ['Sugo', 'Bolonhesa'], $ing('Bacon'))['montagem'])],
     ['Milho, Bacon', 'Penne, molhos Sugo e Bolonhesa, Bacon']);
 conferir('"A partir de": o menor tamanho do Monte sua massa; o açaí, o preço base', [PrecoService::precoMinimo($cardapio, $itemDe($cardapio, 'Monte sua massa')), PrecoService::precoMinimo($cardapioAcai, $itemDe($cardapioAcai, 'Açaí'))], [2490, 1500]);
@@ -698,7 +698,7 @@ conferir('Pedido encerrado há mais de 3 h sai da Home', count($acompanhamento->
 
 echo "\nWHATSAPP: webhook, bot, avisos de status e atendimento humano (Etapa 4)\n";
 // Um mensageiro de mentira: guarda o que seria enviado e devolve a resposta que o teste quiser.
-$falsoWhats = new class implements App\WhatsApp\Mensageiro {
+$falsoWhats = new class implements App\Integrations\WhatsApp\Mensageiro {
     public array $enviadas = [];
     public array $respostas = [];
     public function enviar(string $telefone, array $mensagem): array
@@ -707,15 +707,15 @@ $falsoWhats = new class implements App\WhatsApp\Mensageiro {
         return array_shift($this->respostas) ?? ['ok' => true, 'wamid' => 'teste.' . bin2hex(random_bytes(6)), 'erro' => null, 'transitorio' => false, 'janela_fechada' => false];
     }
 };
-App\WhatsApp\WhatsApp::usarMensageiro($falsoWhats);
+App\Integrations\WhatsApp\WhatsApp::usarMensageiro($falsoWhats);
 Env::definir('APP_URL', 'https://exemplo.test');
 App\Core\Banco::conexao()->exec('DELETE FROM whatsapp_envios_pendentes');   // avisos de pedidos das seções anteriores não contam aqui
 $logAntesWa = (string) ini_get('error_log');
 ini_set('error_log', sys_get_temp_dir() . '/familiamassas-whatsapp-teste.log');   // as falhas simuladas de propósito não poluem a saída
 (new ConfigRepository())->salvar(['funcionamento' => 'aberta']);
-$webhook = new App\WhatsApp\Webhook();
-$conversasWa = new App\WhatsApp\Conversas();
-$avisosWa = new App\WhatsApp\Avisos();
+$webhook = new App\Integrations\WhatsApp\Webhook();
+$conversasWa = new App\Integrations\WhatsApp\Conversas();
+$avisosWa = new App\Integrations\WhatsApp\Avisos();
 $foneWa = '5511987650001';
 $mensagemWa = static fn (string $wamid, string $texto, ?string $botao = null): array => ['entry' => [['changes' => [['value' => [
     'contacts' => [['wa_id' => $foneWa, 'profile' => ['name' => 'Maria Silva']]],
@@ -727,15 +727,15 @@ $ultimaWa = static function () use ($falsoWhats): array {
     return $falsoWhats->enviadas[count($falsoWhats->enviadas) - 1] ?? [];
 };
 
-conferir('GET da Meta: verify token certo devolve o hub.challenge', App\WhatsApp\Webhook::desafio('subscribe', 'segredo-verificacao', '12345', 'segredo-verificacao'), '12345');
-conferir('GET da Meta: verify token errado, ou sem verify token configurado, é recusado', [App\WhatsApp\Webhook::desafio('subscribe', 'outro', '1', 'segredo-verificacao'), App\WhatsApp\Webhook::desafio('subscribe', '', '1', '')], [null, null]);
+conferir('GET da Meta: verify token certo devolve o hub.challenge', App\Integrations\WhatsApp\Webhook::desafio('subscribe', 'segredo-verificacao', '12345', 'segredo-verificacao'), '12345');
+conferir('GET da Meta: verify token errado, ou sem verify token configurado, é recusado', [App\Integrations\WhatsApp\Webhook::desafio('subscribe', 'outro', '1', 'segredo-verificacao'), App\Integrations\WhatsApp\Webhook::desafio('subscribe', '', '1', '')], [null, null]);
 $corpoWa = '{"entry":[]}';
 $assinaturaWa = 'sha256=' . hash_hmac('sha256', $corpoWa, 'app-secret-de-teste');
-conferir('Assinatura X-Hub-Signature-256 certa é aceita', App\WhatsApp\Webhook::assinaturaValida($corpoWa, $assinaturaWa, 'app-secret-de-teste'), true);
+conferir('Assinatura X-Hub-Signature-256 certa é aceita', App\Integrations\WhatsApp\Webhook::assinaturaValida($corpoWa, $assinaturaWa, 'app-secret-de-teste'), true);
 conferir('Corpo alterado, assinatura sem "sha256=" ou sem app secret: recusado', [
-    App\WhatsApp\Webhook::assinaturaValida($corpoWa . ' ', $assinaturaWa, 'app-secret-de-teste'),
-    App\WhatsApp\Webhook::assinaturaValida($corpoWa, substr($assinaturaWa, 7), 'app-secret-de-teste'),
-    App\WhatsApp\Webhook::assinaturaValida($corpoWa, $assinaturaWa, ''),
+    App\Integrations\WhatsApp\Webhook::assinaturaValida($corpoWa . ' ', $assinaturaWa, 'app-secret-de-teste'),
+    App\Integrations\WhatsApp\Webhook::assinaturaValida($corpoWa, substr($assinaturaWa, 7), 'app-secret-de-teste'),
+    App\Integrations\WhatsApp\Webhook::assinaturaValida($corpoWa, $assinaturaWa, ''),
 ], [false, false, false]);
 
 $antes = count($falsoWhats->enviadas);
@@ -842,8 +842,8 @@ conferir('"Devolver ao bot" no painel encerra o atendimento humano', $conversasW
 // Status de entrega que a Meta manda de volta: só as falhas ficam registradas, uma vez só.
 $statusFalho = ['entry' => [['changes' => [['value' => ['statuses' => [['id' => 'wamid.saida.9', 'status' => 'failed', 'recipient_id' => $foneWa, 'errors' => [['code' => 131026, 'title' => 'Message undeliverable']]]]]]]]]];
 conferir('Status "failed" da Meta fica registrado uma vez (repetido não duplica)', [$webhook->processar($statusFalho)['falhas_de_entrega'], $webhook->processar($statusFalho)['falhas_de_entrega']], [1, 0]);
-conferir('Sem credenciais da Meta o WhatsApp fica no modo simulado', App\WhatsApp\WhatsApp::simulado(), true);
-App\WhatsApp\WhatsApp::usarMensageiro(null);
+conferir('Sem credenciais da Meta o WhatsApp fica no modo simulado', App\Integrations\WhatsApp\WhatsApp::simulado(), true);
+App\Integrations\WhatsApp\WhatsApp::usarMensageiro(null);
 Env::definir('APP_URL', '');
 ini_set('error_log', $logAntesWa);
 @unlink(sys_get_temp_dir() . '/familiamassas-whatsapp-teste.log');
@@ -855,44 +855,44 @@ $pdoQr->exec('DELETE FROM whatsapp_envios_pendentes');
 Env::definir('WHATSAPP_CANAL', 'qr');
 Env::definir('CONECTOR_SEGREDO', 'segredo-do-conector-123');
 Env::definir('APP_URL', 'https://exemplo.test');
-App\WhatsApp\WhatsApp::usarMensageiro($falsoWhats);
+App\Integrations\WhatsApp\WhatsApp::usarMensageiro($falsoWhats);
 ini_set('error_log', sys_get_temp_dir() . '/familiamassas-whatsapp-teste.log');
-$conector = new App\WhatsApp\Conector();
+$conector = new App\Integrations\WhatsApp\Conector();
 $qrValido = 'data:image/png;base64,iVBORw0KGgo=';
 
 conferir('Segredo do conector: o certo passa; errado ou vazio não', [
-    App\WhatsApp\Conector::segredoValido('segredo-do-conector-123'), App\WhatsApp\Conector::segredoValido('outro'), App\WhatsApp\Conector::segredoValido(''),
+    App\Integrations\WhatsApp\Conector::segredoValido('segredo-do-conector-123'), App\Integrations\WhatsApp\Conector::segredoValido('outro'), App\Integrations\WhatsApp\Conector::segredoValido(''),
 ], [true, false, false]);
 Env::definir('CONECTOR_SEGREDO', 'curto');
-conferir('Segredo configurado com menos de 16 caracteres não é aceito (nem igual a ele mesmo)', App\WhatsApp\Conector::segredoValido('curto'), false);
+conferir('Segredo configurado com menos de 16 caracteres não é aceito (nem igual a ele mesmo)', App\Integrations\WhatsApp\Conector::segredoValido('curto'), false);
 Env::definir('CONECTOR_SEGREDO', 'segredo-do-conector-123');
-conferir('O canal QR troca o simulador pelo conector', [App\WhatsApp\WhatsApp::simulado(), App\WhatsApp\Conector::ativo()], [false, true]);
+conferir('O canal QR troca o simulador pelo conector', [App\Integrations\WhatsApp\WhatsApp::simulado(), App\Integrations\WhatsApp\Conector::ativo()], [false, true]);
 
 // Menu por número: o WhatsApp comum não tem botões.
 conferir('Números não viram mais botões: "1" é resposta ao passo do pedido; texto livre continua texto', [
-    App\WhatsApp\Conector::normalizar(['id' => 'a1', 'telefone' => '+55 (11) 98765-4321', 'texto' => '1'])['botao'] ?? null,
-    App\WhatsApp\Conector::normalizar(['id' => 'a2', 'telefone' => '5511987654321', 'texto' => ' 2 '])['botao'] ?? null,
-    App\WhatsApp\Conector::normalizar(['id' => 'a3', 'telefone' => '5511987654321', 'texto' => '3'])['botao'] ?? null,
-    App\WhatsApp\Conector::normalizar(['id' => 'a4', 'telefone' => '5511987654321', 'texto' => '4'])['botao'] ?? 'nenhum',
-    App\WhatsApp\Conector::normalizar(['id' => 'a5', 'telefone' => '5511987654321', 'texto' => 'oi, tudo bem?'])['tipo'] ?? null,
+    App\Integrations\WhatsApp\Conector::normalizar(['id' => 'a1', 'telefone' => '+55 (11) 98765-4321', 'texto' => '1'])['botao'] ?? null,
+    App\Integrations\WhatsApp\Conector::normalizar(['id' => 'a2', 'telefone' => '5511987654321', 'texto' => ' 2 '])['botao'] ?? null,
+    App\Integrations\WhatsApp\Conector::normalizar(['id' => 'a3', 'telefone' => '5511987654321', 'texto' => '3'])['botao'] ?? null,
+    App\Integrations\WhatsApp\Conector::normalizar(['id' => 'a4', 'telefone' => '5511987654321', 'texto' => '4'])['botao'] ?? 'nenhum',
+    App\Integrations\WhatsApp\Conector::normalizar(['id' => 'a5', 'telefone' => '5511987654321', 'texto' => 'oi, tudo bem?'])['tipo'] ?? null,
 ], [null, null, null, 'nenhum', 'text']);
 conferir('Localização (pin) chega com latitude e longitude; coordenada fora do planeta é ignorada', [
-    App\WhatsApp\Conector::normalizar(['id' => 'l1', 'telefone' => '5511987654321', 'texto' => '', 'local' => ['lat' => -22.9, 'lng' => -43.2]])['local'],
-    App\WhatsApp\Conector::normalizar(['id' => 'l2', 'telefone' => '5511987654321', 'texto' => '', 'local' => ['lat' => 200, 'lng' => 10]])['local'],
+    App\Integrations\WhatsApp\Conector::normalizar(['id' => 'l1', 'telefone' => '5511987654321', 'texto' => '', 'local' => ['lat' => -22.9, 'lng' => -43.2]])['local'],
+    App\Integrations\WhatsApp\Conector::normalizar(['id' => 'l2', 'telefone' => '5511987654321', 'texto' => '', 'local' => ['lat' => 200, 'lng' => 10]])['local'],
 ], [['lat' => -22.9, 'lng' => -43.2], null]);
 conferir('Mensagem sem id, sem telefone ou com telefone longo demais é ignorada', [
-    App\WhatsApp\Conector::normalizar(['telefone' => '5511987654321', 'texto' => 'oi']), App\WhatsApp\Conector::normalizar(['id' => 'x', 'texto' => 'oi']),
-    App\WhatsApp\Conector::normalizar(['id' => 'x', 'telefone' => '1234567890123456', 'texto' => 'oi']),
+    App\Integrations\WhatsApp\Conector::normalizar(['telefone' => '5511987654321', 'texto' => 'oi']), App\Integrations\WhatsApp\Conector::normalizar(['id' => 'x', 'texto' => 'oi']),
+    App\Integrations\WhatsApp\Conector::normalizar(['id' => 'x', 'telefone' => '1234567890123456', 'texto' => 'oi']),
 ], [null, null, null]);
 conferir('O telefone chega só com dígitos e o wamid ganha o prefixo qr.', [
-    App\WhatsApp\Conector::normalizar(['id' => 'a1', 'telefone' => '+55 (11) 98765-4321', 'texto' => 'oi'])['telefone'],
-    App\WhatsApp\Conector::normalizar(['id' => 'a1', 'telefone' => '5511987654321', 'texto' => 'oi'])['wamid'],
+    App\Integrations\WhatsApp\Conector::normalizar(['id' => 'a1', 'telefone' => '+55 (11) 98765-4321', 'texto' => 'oi'])['telefone'],
+    App\Integrations\WhatsApp\Conector::normalizar(['id' => 'a1', 'telefone' => '5511987654321', 'texto' => 'oi'])['wamid'],
 ], ['5511987654321', 'qr.a1']);
 
 // A mensagem no formato da Cloud API vira texto simples.
-$textoDosBotoes = App\WhatsApp\Conector::texto(App\WhatsApp\WhatsApp::botoes('Como podemos ajudar?', ['pedir' => 'Fazer pedido', 'atendente' => 'Falar com atendente']));
+$textoDosBotoes = App\Integrations\WhatsApp\Conector::texto(App\Integrations\WhatsApp\WhatsApp::botoes('Como podemos ajudar?', ['pedir' => 'Fazer pedido', 'atendente' => 'Falar com atendente']));
 conferir('Botões viram menu numerado pela posição fixa (o 3 continua sendo "Falar com atendente")', $textoDosBotoes, "Como podemos ajudar?\n\nResponda com o número:\n1 - Fazer pedido\n3 - Falar com atendente");
-conferir('O botão de link vira o endereço no texto', App\WhatsApp\Conector::texto(App\WhatsApp\WhatsApp::link('Monte o seu prato.', 'Abrir cardápio', 'https://exemplo.test/?t=abc')), "Monte o seu prato.\n\nAbrir cardápio: https://exemplo.test/?t=abc");
+conferir('O botão de link vira o endereço no texto', App\Integrations\WhatsApp\Conector::texto(App\Integrations\WhatsApp\WhatsApp::link('Monte o seu prato.', 'Abrir cardápio', 'https://exemplo.test/?t=abc')), "Monte o seu prato.\n\nAbrir cardápio: https://exemplo.test/?t=abc");
 
 // Estado do conector.
 $situacao = $conector->situacao();
@@ -976,19 +976,19 @@ $resultadoQr = $conector->receber([
     ['id' => 'm.nova', 'telefone' => '5511911112222', 'texto' => 'oi', 'nome' => 'Joana', 'em' => time()],
     ['id' => 'm.velha', 'telefone' => '5511933334444', 'texto' => 'oi', 'em' => time() - 20 * 60],
     ['id' => 'm.vazia', 'telefone' => '5511933334444', 'texto' => '   ', 'em' => time()],
-], new App\WhatsApp\Bot());
+], new App\Integrations\WhatsApp\Bot());
 conferir('Mensagem nova passa pelo bot; repetida não; atrasada não; vazia é ignorada. E um "oi" sem palavra-chave fica sem resposta (no canal QR quem cumprimenta é o WhatsApp Business)', [$resultadoQr, count($falsoWhats->enviadas) - $antes], [['respondidas' => 1, 'repetidas' => 1, 'antigas' => 1, 'ignoradas' => 1], 0]);
 $antes = count($falsoWhats->enviadas);
-$conector->receber([['id' => 'm.um', 'telefone' => '5511911112222', 'texto' => '1', 'em' => time()]], new App\WhatsApp\Bot());
+$conector->receber([['id' => 'm.um', 'telefone' => '5511911112222', 'texto' => '1', 'em' => time()]], new App\Integrations\WhatsApp\Bot());
 conferir('Fora de um pedido, "1" também fica sem resposta (não existe mais o menu de 3 opções no canal QR)', count($falsoWhats->enviadas) - $antes, 0);
 $antes = count($falsoWhats->enviadas);
-$conector->receber([['id' => 'm.cardapio', 'telefone' => '5511911112222', 'texto' => 'Cardápio', 'em' => time()]], new App\WhatsApp\Bot());
-conferir('"Cardápio" não abre mais o pedido pelo chat (D119): sem a IA, no canal QR, fica sem resposta', [count($falsoWhats->enviadas) - $antes, (new App\WhatsApp\FluxoPedido())->ativo('5511911112222')], [0, false]);
+$conector->receber([['id' => 'm.cardapio', 'telefone' => '5511911112222', 'texto' => 'Cardápio', 'em' => time()]], new App\Integrations\WhatsApp\Bot());
+conferir('"Cardápio" não abre mais o pedido pelo chat (D119): sem a IA, no canal QR, fica sem resposta', [count($falsoWhats->enviadas) - $antes, (new App\Integrations\WhatsApp\FluxoPedido())->ativo('5511911112222')], [0, false]);
 $pdoQr->exec('DELETE FROM whatsapp_sessoes');
 
 // O envio ao Node: com o conector fora do ar, a falha é "tentar de novo" (e não um erro definitivo).
 Env::definir('CONECTOR_URL', 'http://127.0.0.1:9');
-$falhaDeEnvio = (new App\WhatsApp\MensageiroConector())->enviar($foneQr, App\WhatsApp\WhatsApp::texto('oi'));
+$falhaDeEnvio = (new App\Integrations\WhatsApp\MensageiroConector())->enviar($foneQr, App\Integrations\WhatsApp\WhatsApp::texto('oi'));
 conferir('Conector fora do ar: o envio falha como transitório (a fila tenta de novo)', [$falhaDeEnvio['ok'], $falhaDeEnvio['transitorio']], [false, true]);
 Env::definir('CONECTOR_URL', '');
 
@@ -1031,7 +1031,7 @@ conferir('Editar: os itens são trocados, o total é recalculado com o cardápio
     count($editado['itens']), $editado['itens'][0]['quantidade'], $editado['itens'][0]['item_id'], $editado['subtotal_centavos'], $editado['total_centavos'], $editado['pagamento'], $editado['troco_para_centavos'],
 ], [1, 2, $monte, 2 * $unitPenne, 2 * $unitPenne, 'dinheiro', 20000]);   // D129: o Monte sua massa é um item
 conferir('O pedido continua o mesmo (número, código e etapa) e fica marcado como editado', [$editado['id'], $editado['codigo'], $editado['status'], $editado['editado_em'] !== null], [$pedidoCd['id'], $salvoCd['codigo'], 'em_preparo', true]);
-$linhasEd = App\Impressao\Comanda::linhas($editado, ['nome_loja' => 'Família Massas', 'com_preco' => true]);
+$linhasEd = App\Integrations\Impressao\Comanda::linhas($editado, ['nome_loja' => 'Família Massas', 'com_preco' => true]);
 conferir('A comanda impressa volta para a fila (o pedido está na cozinha) e sai com "PEDIDO ALTERADO"', [
     $editado['impresso_em'], count(array_filter($linhasEd, static fn (array $l): bool => str_starts_with((string) $l['t'], 'PEDIDO ALTERADO'))),
 ], [null, 1]);
@@ -1071,7 +1071,7 @@ conferir('Pedido do salão com a conta aberta: edita os itens; o pagamento conti
     $pedidoSalaoEd['total_centavos'], $pedidoSalaoEd['pagamento'], $salao->detalhe($contaEd['id'])['total_centavos'], count($avisosWa->pendentes()),
 ], [3380, 'caixa', 3380, 0]);
 
-$resumoEntrega = App\WhatsApp\Avisos::resumo(['tipo' => 'entrega', 'cliente_nome' => 'Ana', 'observacoes' => '', 'pagamento' => 'dinheiro', 'troco_para_centavos' => null,
+$resumoEntrega = App\Integrations\WhatsApp\Avisos::resumo(['tipo' => 'entrega', 'cliente_nome' => 'Ana', 'observacoes' => '', 'pagamento' => 'dinheiro', 'troco_para_centavos' => null,
     'subtotal_centavos' => 600, 'taxa_entrega_centavos' => 700, 'total_centavos' => 1300,
     'endereco_rua' => 'Rua A', 'endereco_numero' => '12', 'endereco_bairro' => 'Centro', 'endereco_complemento' => 'ap 3',
     'itens' => [['item_id' => 9, 'nome' => 'Refrigerante', 'quantidade' => 1, 'preco_unit_centavos' => 600, 'montagem' => null, 'observacoes' => '']]]);
@@ -1079,7 +1079,7 @@ conferir('Resumo da entrega: subtotal, taxa, total, pagamento sem troco e o ende
     str_contains($resumoEntrega, 'Subtotal: R$ 6,00'), str_contains($resumoEntrega, 'Taxa de entrega: R$ 7,00'), str_contains($resumoEntrega, '*Total: R$ 13,00*'),
     str_contains($resumoEntrega, 'Pagamento: Dinheiro (sem troco), na entrega'), str_contains($resumoEntrega, 'Entrega em: Rua A, 12, Centro, ap 3'),
 ], [true, true, true, true, true]);
-conferir('Entrega com a taxa a confirmar (sem localização, D112): o resumo diz "a confirmar"', str_contains(App\WhatsApp\Avisos::resumo(['tipo' => 'entrega', 'cliente_nome' => 'Ana',
+conferir('Entrega com a taxa a confirmar (sem localização, D112): o resumo diz "a confirmar"', str_contains(App\Integrations\WhatsApp\Avisos::resumo(['tipo' => 'entrega', 'cliente_nome' => 'Ana',
     'observacoes' => App\Services\PedidoService::TAXA_A_CONFIRMAR, 'pagamento' => 'pix', 'troco_para_centavos' => null, 'subtotal_centavos' => 600, 'taxa_entrega_centavos' => 0, 'total_centavos' => 600,
     'endereco_rua' => 'Rua A', 'endereco_numero' => '12', 'endereco_bairro' => 'Centro', 'endereco_complemento' => null, 'itens' => []]), 'Taxa de entrega: a confirmar'), true);
 $pdoQr->exec('DELETE FROM whatsapp_envios_pendentes');
@@ -1089,7 +1089,7 @@ $pdoQr->exec('DELETE FROM whatsapp_envios_pendentes');
 Env::definir('WHATSAPP_CANAL', '');
 Env::definir('CONECTOR_SEGREDO', '');
 Env::definir('APP_URL', '');
-App\WhatsApp\WhatsApp::usarMensageiro(null);
+App\Integrations\WhatsApp\WhatsApp::usarMensageiro(null);
 ini_set('error_log', $logAntesWa);
 @unlink(sys_get_temp_dir() . '/familiamassas-whatsapp-teste.log');
 
@@ -1101,9 +1101,9 @@ foreach (['ia_uso', 'assistente_faq', 'assistente_fluxos'] as $tabelaIa) {
 $chaveIa = 'sk-or-v1-chave-de-teste-0123456789';
 Env::definir('OPENROUTER_API_KEY', $chaveIa);
 Env::definir('APP_URL', 'https://exemplo.test');
-App\WhatsApp\WhatsApp::usarMensageiro($falsoWhats);
+App\Integrations\WhatsApp\WhatsApp::usarMensageiro($falsoWhats);
 ini_set('error_log', sys_get_temp_dir() . '/familiamassas-whatsapp-teste.log');
-$repoIa = new App\IA\AssistenteRepository();
+$repoIa = new App\Integrations\IA\AssistenteRepository();
 $repoIa->salvarConfig(['ia_pedido' => '0']);   // esta parte testa o assistente que só tira dúvidas; o pedido pela IA (D106) tem a parte dele
 
 // O OpenRouter de mentira: guarda o que seria enviado e devolve as respostas na ordem.
@@ -1119,8 +1119,8 @@ $ferramentaIa = static fn (string $nome): array => ['status' => 200, 'erro' => n
     'choices' => [['message' => ['role' => 'assistant', 'content' => null, 'tool_calls' => [['id' => 'chamada_1', 'type' => 'function', 'function' => ['name' => $nome, 'arguments' => '{}']]]]]],
     'usage' => ['prompt_tokens' => 900, 'completion_tokens' => 15, 'cost' => 0.0001]])];
 $erroIa = static fn (int $status, string $mensagem): array => ['status' => $status, 'erro' => null, 'corpo' => json_encode(['error' => ['message' => $mensagem]])];
-$assistenteIa = new App\IA\Assistente($repoIa, new App\IA\OpenRouter($transporteIa));
-$botIa = new App\WhatsApp\Bot(assistente: $assistenteIa);
+$assistenteIa = new App\Integrations\IA\Assistente($repoIa, new App\Integrations\IA\OpenRouter($transporteIa));
+$botIa = new App\Integrations\WhatsApp\Bot(assistente: $assistenteIa);
 $mensagemIa = static fn (string $fone, string $id, string $texto, ?string $botao = null): array => ['wamid' => $id, 'telefone' => $fone, 'tipo' => $botao !== null ? 'interactive' : 'text', 'texto' => $texto, 'botao' => $botao, 'nome' => 'Ana Souza'];
 $foneIa = '5511977770001';
 
@@ -1128,7 +1128,7 @@ $foneIa = '5511977770001';
 conferir('IA desligada: o assistente diz que está indisponível e o texto livre recebe o menu de 3 opções', [$assistenteIa->indisponivel($foneIa), $botIa->receber($mensagemIa($foneIa, 'ia.0', 'oi')), count($pedidosIa)], ['desligada', 'boas_vindas', 0]);
 $repoIa->salvarConfig(['ia_ativo' => '1']);
 Env::definir('OPENROUTER_API_KEY', 'curta');
-conferir('Ligada, mas sem chave (ou chave curta demais): indisponível, sem chamada de rede', [$assistenteIa->indisponivel($foneIa), App\IA\OpenRouter::configurada()], ['sem_chave', false]);
+conferir('Ligada, mas sem chave (ou chave curta demais): indisponível, sem chamada de rede', [$assistenteIa->indisponivel($foneIa), App\Integrations\IA\OpenRouter::configurada()], ['sem_chave', false]);
 Env::definir('OPENROUTER_API_KEY', $chaveIa);
 conferir('Ligada e com chave: disponível', $assistenteIa->indisponivel($foneIa), null);
 
@@ -1209,10 +1209,10 @@ $filaIa = [$ferramentaIa('enviar_link_do_cardapio'), $textoIa('Pronto! Monte aqu
 $comMarcador = $assistenteIa->responder('5511977770099', 'quero pedir', null, ['historico' => [], 'origem' => 'teste', 'simulacao' => true]);
 conferir('O modelo escreve o marcador: o texto sai com o link real, uma vez só e sem sobra do marcador', [
     $comMarcador['texto'], substr_count($comMarcador['texto'], 'https://exemplo.test/?t=teste'), str_contains($comMarcador['texto'], '{{'),
-], ['Pronto! Monte aqui: https://exemplo.test/?t=teste e bom apetite.' . "\n\n" . App\WhatsApp\WhatsApp::AVISO_CARDAPIO_WEB, 1, false]);
+], ['Pronto! Monte aqui: https://exemplo.test/?t=teste e bom apetite.' . "\n\n" . App\Integrations\WhatsApp\WhatsApp::AVISO_CARDAPIO_WEB, 1, false]);
 $filaIa = [$textoIa('Veja o cardápio: {{LINK_DO_CARDAPIO}}')];
 $semFerramenta = $assistenteIa->responder('5511977770099', 'quero pedir', null, ['historico' => [], 'origem' => 'teste', 'simulacao' => true]);
-conferir('Marcador inventado, sem a ferramenta por trás: some (nunca vai "{{...}}" para o cliente)', [$semFerramenta['texto'], str_contains($semFerramenta['texto'], '{{')], ['Veja o cardápio:' . "\n\n" . App\WhatsApp\WhatsApp::AVISO_CARDAPIO_WEB, false]);
+conferir('Marcador inventado, sem a ferramenta por trás: some (nunca vai "{{...}}" para o cliente)', [$semFerramenta['texto'], str_contains($semFerramenta['texto'], '{{')], ['Veja o cardápio:' . "\n\n" . App\Integrations\WhatsApp\WhatsApp::AVISO_CARDAPIO_WEB, false]);
 $filaIa = [$textoIa("Vou te mandar o link. <function=enviar_link_do_cardapio>{}</function>\nO link já vai.")];
 $vazou = $assistenteIa->responder('5511977770099', 'quero pedir', null, ['historico' => [], 'origem' => 'teste', 'simulacao' => true]);
 conferir('Chamada de ferramenta vazada como texto (<function=...>) é retirada da resposta ao cliente', [str_contains($vazou['texto'], 'function'), str_contains($vazou['texto'], 'O link já vai.')], [false, true]);
@@ -1220,10 +1220,10 @@ conferir('Chamada de ferramenta vazada como texto (<function=...>) é retirada d
 // D109: o jeito de escrever (adaptado da skill humanizer) vai no prompt, e a resposta passa por uma rede de segurança.
 conferir('O prompt traz o jeito de escrever de WhatsApp, com exemplos', [str_contains($assistenteIa->prompt(), 'COMO ESCREVER'), str_contains($assistenteIa->prompt(), 'Nunca use travessão')], [true, true]);
 conferir('Travessão vira vírgula e a despedida de robô sai do fim; texto que é só isso fica como está', [
-    App\IA\Assistente::humanizar('Tem sim — Pix, cartão e dinheiro. Posso ajudar em mais alguma coisa?'),
-    App\IA\Assistente::humanizar("Anotei! 👍\nQualquer dúvida, estou à disposição."),
-    App\IA\Assistente::humanizar('Fico à disposição!'),
-    App\IA\Assistente::humanizar('Fica R$ 39,90 e chega em 40 min.'),
+    App\Integrations\IA\Assistente::humanizar('Tem sim — Pix, cartão e dinheiro. Posso ajudar em mais alguma coisa?'),
+    App\Integrations\IA\Assistente::humanizar("Anotei! 👍\nQualquer dúvida, estou à disposição."),
+    App\Integrations\IA\Assistente::humanizar('Fico à disposição!'),
+    App\Integrations\IA\Assistente::humanizar('Fica R$ 39,90 e chega em 40 min.'),
 ], ['Tem sim, Pix, cartão e dinheiro.', 'Anotei! 👍', 'Fico à disposição!', 'Fica R$ 39,90 e chega em 40 min.']);
 
 // Os botões e o menu numérico não passam pela IA.
@@ -1242,7 +1242,7 @@ $filaIa = [$textoIa('')];
 conferir('Modelo que devolve vazio: volta ao menu', $botIa->receber($mensagemIa($foneIa, 'ia.7', 'e aí')), 'boas_vindas');
 $erros = $pdoIa->query('SELECT erro FROM ia_uso WHERE erro IS NOT NULL ORDER BY id')->fetchAll(PDO::FETCH_COLUMN);
 conferir('Cada falha fica registrada, com mensagem legível e sem a chave', [count($erros), str_contains((string) $erros[0], 'Limite de uso'), str_contains((string) $erros[1], 'Sem conexão'), str_contains(implode(' ', $erros), $chaveIa)], [3, true, true, false]);
-$legivel = static fn (int $status, string $mensagem = ''): string => (string) ((new App\IA\OpenRouter(static fn (): array => ['status' => $status, 'erro' => null, 'corpo' => json_encode(['error' => ['message' => $mensagem]])]))->conversar('x/y', [])['erro']);
+$legivel = static fn (int $status, string $mensagem = ''): string => (string) ((new App\Integrations\IA\OpenRouter(static fn (): array => ['status' => $status, 'erro' => null, 'corpo' => json_encode(['error' => ['message' => $mensagem]])]))->conversar('x/y', [])['erro']);
 conferir('Mensagens de erro do OpenRouter em português: chave, créditos e privacidade', [
     str_contains($legivel(401), 'OPENROUTER_API_KEY'), str_contains($legivel(402), 'créditos'), str_contains($legivel(404, 'No endpoints found matching your data policy'), 'privacidade'),
 ], [true, true, true]);
@@ -1267,14 +1267,14 @@ conferir('Teste do painel: usa o modelo pedido, não mexe em conversa nenhuma e 
     $pedidosIa[0]['corpo']['model'] ?? null, $conversasWa->conversa('teste'), $usoTeste['origem'], $usoTeste['telefone'], $usoTeste['modelo'],
 ], ['openai/gpt-oss-20b', null, 'teste', null, 'openai/gpt-oss-20b']);
 conferir('Modelo que não é da Anthropic não recebe o parâmetro de raciocínio', array_key_exists('reasoning', $pedidosIa[0]['corpo'] ?? []), false);
-conferir('A resposta sai limpa: negrito do WhatsApp (*assim*) e sem raciocínio em tags', [$teste['texto'], $teste['ferramentas']], ['*Pronto*, já chamei alguém.' . "\n\n" . App\WhatsApp\WhatsApp::AVISO_CARDAPIO_WEB, ['falar_com_atendente']]);
+conferir('A resposta sai limpa: negrito do WhatsApp (*assim*) e sem raciocínio em tags', [$teste['texto'], $teste['ferramentas']], ['*Pronto*, já chamei alguém.' . "\n\n" . App\Integrations\WhatsApp\WhatsApp::AVISO_CARDAPIO_WEB, ['falar_com_atendente']]);
 
 // Modelo informado à mão e saldo.
 conferir('Identificador de modelo: aceita o formato do OpenRouter e recusa lixo', [
     App\Controllers\AdminAssistenteController::modeloValido('anthropic/claude-haiku-5.5'), App\Controllers\AdminAssistenteController::modeloValido('google/gemma-4-31b-it:free'),
     App\Controllers\AdminAssistenteController::modeloValido('semBarra'), App\Controllers\AdminAssistenteController::modeloValido('../../etc/passwd'), App\Controllers\AdminAssistenteController::modeloValido(str_repeat('a', 60) . '/' . str_repeat('b', 60)),
 ], [true, true, false, false, false]);
-$saldo = (new App\IA\OpenRouter(static fn (): array => ['status' => 200, 'erro' => null, 'corpo' => json_encode(['data' => [
+$saldo = (new App\Integrations\IA\OpenRouter(static fn (): array => ['status' => 200, 'erro' => null, 'corpo' => json_encode(['data' => [
     'limit' => 10, 'limit_remaining' => 9.5, 'usage' => 0.5, 'usage_monthly' => 0.4, 'usage_daily' => 0.1, 'is_free_tier' => false, 'free_model_daily_requests' => ['used' => 3, 'limit' => 1000]]])]))->saldo();
 conferir('Saldo da chave: limite, restante, uso do mês e do dia', [$saldo['ok'], $saldo['restante'], $saldo['uso_mes'], $saldo['uso_hoje'], $saldo['gratis_hoje']], [true, 9.5, 0.4, 0.1, ['usadas' => 3, 'limite' => 1000]]);
 $totais = $repoIa->resumoDeUso();
@@ -1286,57 +1286,57 @@ foreach (['ia_uso', 'assistente_faq', 'assistente_fluxos'] as $tabelaIa) {
 foreach (['whatsapp_eventos', 'whatsapp_conversas'] as $tabelaIa) {
     $pdoIa->exec("DELETE FROM {$tabelaIa} WHERE telefone LIKE '551197777%' OR telefone = 'teste'");
 }
-foreach (App\IA\AssistenteRepository::PADROES as $chaveConfig => $padraoConfig) {
+foreach (App\Integrations\IA\AssistenteRepository::PADROES as $chaveConfig => $padraoConfig) {
     $pdoIa->prepare('DELETE FROM configuracoes WHERE chave = ?')->execute([$chaveConfig]);
 }
 (new ConfigRepository())->salvar(['ia_pedido' => '0']);   // limpa o cache da configuração
 Env::definir('OPENROUTER_API_KEY', '');
 Env::definir('APP_URL', '');
-App\WhatsApp\WhatsApp::usarMensageiro(null);
+App\Integrations\WhatsApp\WhatsApp::usarMensageiro(null);
 ini_set('error_log', $logAntesWa);
 @unlink(sys_get_temp_dir() . '/familiamassas-whatsapp-teste.log');
 
 echo "\nÁUDIO DO CLIENTE VIRA TEXTO (D120)\n";
 $ativoAntesAudio = $repoIa->config()['ia_ativo'] ?? '0';
-App\WhatsApp\WhatsApp::usarMensageiro($falsoWhats);
+App\Integrations\WhatsApp\WhatsApp::usarMensageiro($falsoWhats);
 $repoIa->salvarConfig(['ia_ativo' => '1']);
 Env::definir('OPENROUTER_API_KEY', $chaveIa);
-$transcricaoAudio = new App\IA\Transcricao($assistenteIa, new App\IA\OpenRouter($transporteIa), $repoIa);
-$botAudio = new App\WhatsApp\Bot(assistente: $assistenteIa);
+$transcricaoAudio = new App\Integrations\IA\Transcricao($assistenteIa, new App\Integrations\IA\OpenRouter($transporteIa), $repoIa);
+$botAudio = new App\Integrations\WhatsApp\Bot(assistente: $assistenteIa);
 $foneAudio = '5511977770099';
 $audioOgg = base64_encode('OggS-de-mentira');
 $pedidosIa = [];
 $filaIa = [['status' => 200, 'erro' => null, 'corpo' => json_encode(['text' => 'Quero uma carbonara inteira', 'usage' => ['cost' => 0.0006]])]];
-$rAudio = (new App\WhatsApp\Conector())->receber([['id' => 'audio.1', 'telefone' => $foneAudio, 'texto' => '', 'nome' => 'Bia', 'em' => time(), 'audio' => ['dados' => $audioOgg, 'formato' => 'ogg', 'segundos' => 9]]], $botAudio, $transcricaoAudio);
+$rAudio = (new App\Integrations\WhatsApp\Conector())->receber([['id' => 'audio.1', 'telefone' => $foneAudio, 'texto' => '', 'nome' => 'Bia', 'em' => time(), 'audio' => ['dados' => $audioOgg, 'formato' => 'ogg', 'segundos' => 9]]], $botAudio, $transcricaoAudio);
 $msgsAudio = $conversasWa->mensagens($foneAudio);
 $usoAudio = Banco::conexao()->query("SELECT origem, modelo, custo_micro FROM ia_uso WHERE telefone = '{$foneAudio}' AND origem = 'audio'")->fetch();
 conferir('Áudio do cliente: vai ao modelo de transcrição (ogg em base64, português), o texto chega ao bot e o custo entra como "audio"', [
     $pedidosIa[0]['url'] ?? null, $pedidosIa[0]['corpo']['model'] ?? null, $pedidosIa[0]['corpo']['input_audio'] ?? null, $pedidosIa[0]['corpo']['language'] ?? null,
     $rAudio['respondidas'], $msgsAudio[0]['tipo'] ?? null, $msgsAudio[0]['texto'] ?? null, $usoAudio,
-], [App\IA\OpenRouter::URL . '/audio/transcriptions', App\IA\Transcricao::MODELO, ['data' => $audioOgg, 'format' => 'ogg'], 'pt', 1, 'audio', 'Quero uma carbonara inteira',
-    ['origem' => 'audio', 'modelo' => App\IA\Transcricao::MODELO, 'custo_micro' => 600]]);
+], [App\Integrations\IA\OpenRouter::URL . '/audio/transcriptions', App\Integrations\IA\Transcricao::MODELO, ['data' => $audioOgg, 'format' => 'ogg'], 'pt', 1, 'audio', 'Quero uma carbonara inteira',
+    ['origem' => 'audio', 'modelo' => App\Integrations\IA\Transcricao::MODELO, 'custo_micro' => 600]]);
 $pedidosIa = [];
-$rRepetido = (new App\WhatsApp\Conector())->receber([['id' => 'audio.1', 'telefone' => $foneAudio, 'texto' => '', 'em' => time(), 'audio' => ['dados' => $audioOgg, 'segundos' => 9]]], $botAudio, $transcricaoAudio);
+$rRepetido = (new App\Integrations\WhatsApp\Conector())->receber([['id' => 'audio.1', 'telefone' => $foneAudio, 'texto' => '', 'em' => time(), 'audio' => ['dados' => $audioOgg, 'segundos' => 9]]], $botAudio, $transcricaoAudio);
 conferir('O mesmo áudio de novo (o conector repetiu) não é transcrito outra vez', [count($pedidosIa), $rRepetido['repetidas']], [0, 1]);
 
 $enviadasAntesAudio = count($falsoWhats->enviadas);
 $filaIa = [$erroIa(500, 'falhou')];
-$rFalhou = (new App\WhatsApp\Conector())->receber([['id' => 'audio.2', 'telefone' => $foneAudio, 'texto' => '', 'em' => time(), 'audio' => ['dados' => $audioOgg, 'segundos' => 5]]], $botAudio, $transcricaoAudio);
+$rFalhou = (new App\Integrations\WhatsApp\Conector())->receber([['id' => 'audio.2', 'telefone' => $foneAudio, 'texto' => '', 'em' => time(), 'audio' => ['dados' => $audioOgg, 'segundos' => 5]]], $botAudio, $transcricaoAudio);
 conferir('Transcrição falhou: o cliente recebe "pode escrever?" e a falha fica no registro sem custo', [
     $rFalhou['ignoradas'], count($falsoWhats->enviadas) - $enviadasAntesAudio, str_contains($falsoWhats->enviadas[count($falsoWhats->enviadas) - 1]['text']['body'] ?? '', 'Pode escrever'),
 ], [1, 1, true]);
 $pedidosIa = [];
 $enviadasAntesAudio = count($falsoWhats->enviadas);
-(new App\WhatsApp\Conector())->receber([['id' => 'audio.3', 'telefone' => $foneAudio, 'texto' => '', 'em' => time(), 'audio' => ['dados' => '', 'segundos' => 400]]], $botAudio, $transcricaoAudio);
+(new App\Integrations\WhatsApp\Conector())->receber([['id' => 'audio.3', 'telefone' => $foneAudio, 'texto' => '', 'em' => time(), 'audio' => ['dados' => '', 'segundos' => 400]]], $botAudio, $transcricaoAudio);
 conferir('Áudio longo demais (o conector não baixou): nada é cobrado e o cliente é avisado', [count($pedidosIa), str_contains($falsoWhats->enviadas[count($falsoWhats->enviadas) - 1]['text']['body'] ?? '', 'comprido demais')], [0, true]);
 $repoIa->salvarConfig(['ia_ativo' => '0']);
 $enviadasAntesAudio = count($falsoWhats->enviadas);
-$rDesligada = (new App\WhatsApp\Conector())->receber([['id' => 'audio.4', 'telefone' => $foneAudio, 'texto' => '', 'em' => time(), 'audio' => ['dados' => $audioOgg, 'segundos' => 5]]], $botAudio, $transcricaoAudio);
+$rDesligada = (new App\Integrations\WhatsApp\Conector())->receber([['id' => 'audio.4', 'telefone' => $foneAudio, 'texto' => '', 'em' => time(), 'audio' => ['dados' => $audioOgg, 'segundos' => 5]]], $botAudio, $transcricaoAudio);
 conferir('IA desligada: o áudio é ignorado como antes (sem transcrição e sem resposta)', [$rDesligada['ignoradas'], count($pedidosIa), count($falsoWhats->enviadas) - $enviadasAntesAudio], [1, 0, 0]);
-conferir('Normalizar: formato desconhecido vira ogg e base64 inválido vira vazio', App\WhatsApp\Conector::normalizar(['id' => 'a', 'telefone' => '5511900000000', 'audio' => ['dados' => 'não é base64!', 'formato' => 'exe', 'segundos' => 3]])['audio'], ['dados' => '', 'formato' => 'ogg', 'segundos' => 3]);
+conferir('Normalizar: formato desconhecido vira ogg e base64 inválido vira vazio', App\Integrations\WhatsApp\Conector::normalizar(['id' => 'a', 'telefone' => '5511900000000', 'audio' => ['dados' => 'não é base64!', 'formato' => 'exe', 'segundos' => 3]])['audio'], ['dados' => '', 'formato' => 'ogg', 'segundos' => 3]);
 $repoIa->salvarConfig(['ia_ativo' => $ativoAntesAudio]);
 Banco::conexao()->exec("DELETE FROM ia_uso WHERE telefone = '{$foneAudio}'");
-App\WhatsApp\WhatsApp::usarMensageiro(null);
+App\Integrations\WhatsApp\WhatsApp::usarMensageiro(null);
 
 echo "\nCRÉDITO DO CLIENTE NO ASSISTENTE: recargas, saldo, alerta e \"sem crédito\" (D72)\n";
 foreach (['ia_uso', 'ia_recargas'] as $tabelaCr) {
@@ -1344,7 +1344,7 @@ foreach (['ia_uso', 'ia_recargas'] as $tabelaCr) {
 }
 Env::definir('OPENROUTER_API_KEY', $chaveIa);
 Env::definir('APP_URL', 'https://exemplo.test');
-App\WhatsApp\WhatsApp::usarMensageiro($falsoWhats);
+App\Integrations\WhatsApp\WhatsApp::usarMensageiro($falsoWhats);
 ini_set('error_log', sys_get_temp_dir() . '/familiamassas-whatsapp-teste.log');
 $repoIa->salvarConfig(['ia_ativo' => '1', 'ia_alerta_saldo_usd' => '1', 'ia_teto_usd' => '100']);
 $foneCr = '5511977770010';
@@ -1426,14 +1426,14 @@ foreach (['ia_uso', 'ia_recargas'] as $tabelaCr) {
 }
 $pdoIa->exec("DELETE FROM whatsapp_eventos WHERE telefone LIKE '551197777%'");
 $pdoIa->exec("DELETE FROM whatsapp_conversas WHERE telefone LIKE '551197777%'");
-foreach (App\IA\AssistenteRepository::PADROES as $chaveConfig => $padraoConfig) {
+foreach (App\Integrations\IA\AssistenteRepository::PADROES as $chaveConfig => $padraoConfig) {
     $pdoIa->prepare('DELETE FROM configuracoes WHERE chave = ?')->execute([$chaveConfig]);
 }
 $pdoIa->exec("DELETE FROM configuracoes WHERE chave = 'ia_sem_credito_em'");
 (new ConfigRepository())->salvar(['ia_pedido' => '0']);   // o passo a passo com IA (D89) é o modo sem o pedido pela IA
 Env::definir('OPENROUTER_API_KEY', '');
 Env::definir('APP_URL', '');
-App\WhatsApp\WhatsApp::usarMensageiro(null);
+App\Integrations\WhatsApp\WhatsApp::usarMensageiro(null);
 ini_set('error_log', $logAntesWa);
 @unlink(sys_get_temp_dir() . '/familiamassas-whatsapp-teste.log');
 
@@ -1442,10 +1442,10 @@ App\Services\Geocodificador::$transporte = static fn (string $url): ?string => n
 $pdoFx = App\Core\Banco::conexao();
 $pdoFx->exec('DELETE FROM whatsapp_sessoes');
 Env::definir('APP_URL', 'https://exemplo.test');
-App\WhatsApp\WhatsApp::usarMensageiro($falsoWhats);
+App\Integrations\WhatsApp\WhatsApp::usarMensageiro($falsoWhats);
 ini_set('error_log', sys_get_temp_dir() . '/familiamassas-whatsapp-teste.log');
 (new ConfigRepository())->salvar(['funcionamento' => 'aberta']);
-$botFx = new App\WhatsApp\Bot();
+$botFx = new App\Integrations\WhatsApp\Bot();
 $foneFx = '5511966660001';
 $nFx = 0;
 $diz = static function (string $texto, ?array $local = null, string $fone = '5511966660001') use ($botFx, &$nFx): string {
@@ -1459,7 +1459,7 @@ $opcao = static function (string $nome) use ($tela): string {
 };
 $taxaFx = 0;   // sem faixas de distância, a entrega sai sem taxa
 // D119: sem palavra-chave, o passo a passo só abre quando a IA falha; aqui ele é aberto direto.
-$abre = static fn (string $fone = '5511966660001'): string => (new App\WhatsApp\FluxoPedido())->iniciar($fone, 'Ana Souza');
+$abre = static fn (string $fone = '5511966660001'): string => (new App\Integrations\WhatsApp\FluxoPedido())->iniciar($fone, 'Ana Souza');
 
 conferir('O passo a passo abre o cardápio: os itens dos pratos da casa (Monte sua massa e os padrão, com preço), bebidas e sobremesas', [
     $abre(), str_contains($tela(), 'Carbonara da casa — R$ 39,90'), str_contains($tela(), '*Monte sua massa* (você escolhe tudo, a partir de R$ 24,90)'), str_contains($tela(), 'Bebidas') && str_contains($tela(), 'Sobremesas'),
@@ -1588,7 +1588,7 @@ $diz($opcao('Entrega'), null, $foneComPin);
 $diz('Rui', null, $foneComPin);
 $diz('Rua das Flores, 120, Vila Nova', null, $foneComPin);
 conferir('Pediu a localização e o cliente mandou: taxa da faixa (2 km, R$ 8,00) e segue para o pagamento, com a rua escrita', [
-    $diz('', ['lat' => -23.5680, 'lng' => -46.6300], $foneComPin), str_contains($tela(), 'Taxa de entrega: R$ 8,00'), (new App\WhatsApp\FluxoPedido())->ativo($foneComPin),
+    $diz('', ['lat' => -23.5680, 'lng' => -46.6300], $foneComPin), str_contains($tela(), 'Taxa de entrega: R$ 8,00'), (new App\Integrations\WhatsApp\FluxoPedido())->ativo($foneComPin),
 ], ['pagamento', true, true]);
 $pdoFx->exec("DELETE FROM whatsapp_sessoes WHERE telefone = '{$foneComPin}'");
 $pedidoRaio = ['tipo' => 'entrega', 'cliente' => ['nome' => 'Rui', 'telefone' => '(11) 91234-5678'], 'pagamento' => ['forma' => 'pix'], 'itens' => [['tipo' => 'simples', 'item_id' => $id('itens', 'Tiramisù'), 'quantidade' => 1]]];
@@ -1618,15 +1618,15 @@ conferir('Retirada confirmada: pedido sem endereço e sem taxa', [$diz('1', null
 $abre('5511966660003');
 $diz($opcao('Carbonara da casa'), null, '5511966660003');
 conferir('"cancelar" encerra e o bot volta ao silêncio', [
-    $diz('cancelar', null, '5511966660003'), str_contains($tela(), 'Pedido cancelado'), (new App\WhatsApp\FluxoPedido())->ativo('5511966660003'),
+    $diz('cancelar', null, '5511966660003'), str_contains($tela(), 'Pedido cancelado'), (new App\Integrations\WhatsApp\FluxoPedido())->ativo('5511966660003'),
 ], ['cancelado', true, false]);
 $abre('5511966660004');
 $pdoFx->prepare('UPDATE whatsapp_sessoes SET atualizado_em = ? WHERE telefone = ?')->execute([gmdate('Y-m-d H:i:s', time() - 31 * 60), '5511966660004']);
-conferir('Pedido parado há mais de 30 minutos some sozinho', (new App\WhatsApp\FluxoPedido())->ativo('5511966660004'), false);
+conferir('Pedido parado há mais de 30 minutos some sozinho', (new App\Integrations\WhatsApp\FluxoPedido())->ativo('5511966660004'), false);
 $abre('5511966660005');
 conferir('"atendente" no meio do pedido passa para uma pessoa', [$diz('atendente', null, '5511966660005'), $conversasWa->emAtendimentoHumano('5511966660005')], ['atendente', true]);
 (new ConfigRepository())->salvar(['funcionamento' => 'fechada']);
-conferir('Loja fechada: o passo a passo avisa o horário e não abre pedido', [$abre('5511966660006'), str_contains($tela(), 'Agora estamos fechados'), (new App\WhatsApp\FluxoPedido())->ativo('5511966660006')], ['fechada', true, false]);
+conferir('Loja fechada: o passo a passo avisa o horário e não abre pedido', [$abre('5511966660006'), str_contains($tela(), 'Agora estamos fechados'), (new App\Integrations\WhatsApp\FluxoPedido())->ativo('5511966660006')], ['fechada', true, false]);
 (new ConfigRepository())->salvar(['funcionamento' => 'aberta']);
 
 $pdoFx->exec('DELETE FROM whatsapp_sessoes');
@@ -1636,14 +1636,14 @@ Env::definir('OPENROUTER_API_KEY', $chaveIa);
 $repoIa->salvarConfig(['ia_ativo' => '1']);
 $pedidosIa = [];
 $filaIa = [$textoIa('{"tipo":"duvida"}'), $textoIa('Temos sim: a massa sem glúten custa R$ 5 a mais.')];   // a IA primeiro tenta ler como resposta do passo (D89)
-$botFxIa = new App\WhatsApp\Bot(assistente: $assistenteIa);
-(new App\WhatsApp\FluxoPedido())->iniciar('5511966660007', null);
+$botFxIa = new App\Integrations\WhatsApp\Bot(assistente: $assistenteIa);
+(new App\Integrations\WhatsApp\FluxoPedido())->iniciar('5511966660007', null);
 $enviadasAntes = count($falsoWhats->enviadas);
 $resultadoIa = $botFxIa->receber(['wamid' => 'fx.ia.2', 'telefone' => '5511966660007', 'tipo' => 'text', 'texto' => 'tem opção sem glúten?', 'botao' => null, 'nome' => null]);
 $doisUltimos = array_slice($falsoWhats->enviadas, -2);
 conferir('Dúvida no meio do pedido: a IA responde e o bot repete a pergunta do passo (o pedido continua)', [
     $resultadoIa, count($falsoWhats->enviadas) - $enviadasAntes, $doisUltimos[0]['text']['body'] ?? null, str_contains($doisUltimos[1]['text']['body'] ?? '', 'Pratos da casa'),
-    (new App\WhatsApp\FluxoPedido())->ativo('5511966660007'),
+    (new App\Integrations\WhatsApp\FluxoPedido())->ativo('5511966660007'),
 ], ['ia', 2, 'Temos sim: a massa sem glúten custa R$ 5 a mais.', true, true]);
 conferir('A IA recebe a situação: está no meio de um pedido e não deve mandar link', [
     str_contains((string) ($pedidosIa[1]['corpo']['messages'][0]['content'] ?? ''), 'SITUAÇÃO AGORA'), str_contains((string) ($pedidosIa[1]['corpo']['messages'][0]['content'] ?? ''), 'Não mande link do cardápio'),
@@ -1660,7 +1660,7 @@ $dizIa = static function (string $texto) use ($botFxIa, $foneIa): string {
     return $botFxIa->receber(['wamid' => "fx.ia.int.{$n}", 'telefone' => $foneIa, 'tipo' => 'text', 'texto' => $texto, 'botao' => null, 'nome' => 'Carla Dias', 'local' => null]);
 };
 $etapaIa = static fn (): ?string => ($pdoFx->query("SELECT etapa FROM whatsapp_sessoes WHERE telefone = '{$foneIa}'")->fetchColumn() ?: null);
-(new App\WhatsApp\FluxoPedido())->iniciar($foneIa, 'Carla Dias');
+(new App\Integrations\WhatsApp\FluxoPedido())->iniciar($foneIa, 'Carla Dias');
 $dizIa($opcao('Bebidas'));
 $dizIa($opcao('Água mineral'));
 $pedidosIa = [];
@@ -1685,7 +1685,7 @@ $filaIa = [$textoIa('não sei')];
 conferir('Resposta da IA fora do JSON: o bot não trava, repete a pergunta', [$dizIa('cartao de credito sem contato'), $etapaIa()], ['ia', 'pagamento']);
 $repoIa->salvarConfig(['ia_ativo' => '0']);
 $dizIa('2');
-(new App\WhatsApp\FluxoPedido())->iniciar($foneIa, 'Carla Dias');
+(new App\Integrations\WhatsApp\FluxoPedido())->iniciar($foneIa, 'Carla Dias');
 $dizIa($opcao('Bebidas'));
 $dizIa($opcao('Água mineral'));
 $dizIa('1');
@@ -1701,7 +1701,7 @@ $pdoFx->exec('DELETE FROM ia_uso');
 $repoIa->salvarConfig(['ia_ativo' => '0']);
 Env::definir('OPENROUTER_API_KEY', '');
 Env::definir('APP_URL', '');
-App\WhatsApp\WhatsApp::usarMensageiro(null);
+App\Integrations\WhatsApp\WhatsApp::usarMensageiro(null);
 ini_set('error_log', $logAntesWa);
 @unlink(sys_get_temp_dir() . '/familiamassas-whatsapp-teste.log');
 
@@ -1711,12 +1711,12 @@ $pdoPi->exec('DELETE FROM whatsapp_sessoes');
 $pdoPi->exec('DELETE FROM ia_uso');
 Env::definir('OPENROUTER_API_KEY', $chaveIa);
 Env::definir('APP_URL', 'https://exemplo.test');
-App\WhatsApp\WhatsApp::usarMensageiro($falsoWhats);
+App\Integrations\WhatsApp\WhatsApp::usarMensageiro($falsoWhats);
 ini_set('error_log', sys_get_temp_dir() . '/familiamassas-whatsapp-teste.log');
 (new ConfigRepository())->salvar(['funcionamento' => 'aberta']);
 $repoIa->salvarConfig(['ia_ativo' => '1', 'ia_pedido' => '1', 'ia_teto_usd' => '100']);
 App\Services\Geocodificador::$transporte = static fn (string $url): ?string => null;
-$botPi = new App\WhatsApp\Bot(assistente: $assistenteIa);
+$botPi = new App\Integrations\WhatsApp\Bot(assistente: $assistenteIa);
 $nPi = 0;
 $dizPi = static function (string $fone, string $texto, ?array $local = null) use ($botPi, &$nPi): string {
     $nPi++;
@@ -1762,7 +1762,7 @@ $resPi = $dizPi($fonePi, 'oi, quero 2 carbonara e uma água, vou retirar, pago n
 $saidasPi = $enviadasPi($antesPi);
 conferir('Pedido na primeira mensagem: a IA monta tudo de uma vez e o sistema manda o resumo dele logo depois da frase da IA', [
     $resPi, count($saidasPi), $saidasPi[0] ?? null, str_contains($saidasPi[1] ?? '', '*Total: ' . $reaisPi($esperadoPi) . '*'), str_contains($saidasPi[1] ?? '', '2x Carbonara da casa'), str_contains($saidasPi[1] ?? '', '(sem pimenta)'), str_contains($saidasPi[1] ?? '', 'Retirada no balcão'), str_contains($saidasPi[1] ?? '', 'Responda *sim*'),
-], ['ia', 2, 'Anotei tudo! Confere o resumo aqui embaixo:' . "\n\n" . App\WhatsApp\WhatsApp::AVISO_CARDAPIO_WEB, true, true, true, true, true]);
+], ['ia', 2, 'Anotei tudo! Confere o resumo aqui embaixo:' . "\n\n" . App\Integrations\WhatsApp\WhatsApp::AVISO_CARDAPIO_WEB, true, true, true, true, true]);
 $primeiraPi = $pedidosIa[0]['corpo'] ?? [];
 $sistemaPi = $primeiraPi['messages'][0]['content'] ?? '';
 conferir('O modelo recebe as ferramentas do pedido, o cardápio com os códigos, as regras do pedido e a situação de agora', [
@@ -1852,9 +1852,9 @@ $repoIa->salvarConfig(['ia_continuar_com_equipe' => '1']);
 $fonePi8 = '5511977771008';
 $pausouPi = $botPi->equipeRespondeu($fonePi8, 'Oi! Aqui é a Ana, da loja. Temos nhoque hoje sim.', 'EQ-1');
 $botPi->equipeRespondeu($fonePi8, 'Oi! Aqui é a Ana, da loja. Temos nhoque hoje sim.', 'EQ-1');   // o conector repetiu o mesmo id
-$msgsEquipe = array_values(array_filter((new App\WhatsApp\Conversas())->mensagens($fonePi8), static fn (array $m): bool => $m['tipo'] === 'equipe'));
+$msgsEquipe = array_values(array_filter((new App\Integrations\WhatsApp\Conversas())->mensagens($fonePi8), static fn (array $m): bool => $m['tipo'] === 'equipe'));
 conferir('D123: o bot continua quando a equipe responde (não pausa) e a mensagem da pessoa fica na conversa uma vez só', [
-    $pausouPi, (new App\WhatsApp\Conversas())->emAtendimentoHumano($fonePi8), count($msgsEquipe), $msgsEquipe[0]['direcao'] ?? null,
+    $pausouPi, (new App\Integrations\WhatsApp\Conversas())->emAtendimentoHumano($fonePi8), count($msgsEquipe), $msgsEquipe[0]['direcao'] ?? null,
 ], [false, false, 1, 'out']);
 $filaIa = [$textoIa('Perfeito! Qual tamanho do nhoque?')];
 $antesChamadasPi = count($pedidosIa);
@@ -1866,7 +1866,7 @@ conferir('D123: o cliente escreve depois da pessoa, a IA continua atendendo e l�
 $repoIa->salvarConfig(['ia_continuar_com_equipe' => '0']);
 $repoIa->salvarConfig(['ia_pedido' => '0']);
 $botPi->equipeRespondeu('5511977771007');
-conferir('Com o pedido pela IA desligado, a mensagem do celular da loja não pausa o bot (a saudação do WhatsApp Business também sai de lá)', (new App\WhatsApp\Conversas())->emAtendimentoHumano('5511977771007'), false);
+conferir('Com o pedido pela IA desligado, a mensagem do celular da loja não pausa o bot (a saudação do WhatsApp Business também sai de lá)', (new App\Integrations\WhatsApp\Conversas())->emAtendimentoHumano('5511977771007'), false);
 
 $pdoPi->exec('DELETE FROM whatsapp_sessoes');
 $pdoPi->exec('DELETE FROM ia_uso');
@@ -1874,7 +1874,7 @@ $pdoPi->exec('DELETE FROM whatsapp_envios_pendentes');
 $repoIa->salvarConfig(['ia_ativo' => '0']);
 Env::definir('OPENROUTER_API_KEY', '');
 Env::definir('APP_URL', '');
-App\WhatsApp\WhatsApp::usarMensageiro(null);
+App\Integrations\WhatsApp\WhatsApp::usarMensageiro(null);
 ini_set('error_log', $logAntesWa);
 @unlink(sys_get_temp_dir() . '/familiamassas-whatsapp-teste.log');
 
@@ -1962,7 +1962,7 @@ conferir('Loja fechada recusa pedido', codigoDoErro(fn () => $pedidos->criar($ba
 
 echo "\nOS DOIS ESQUEMAS (SQLite e Postgres) DESCREVEM AS MESMAS TABELAS\n";
 $tabelasDoEsquema = static function (string $arquivo): array {
-    $sql = (string) file_get_contents(dirname(__DIR__) . '/data/' . $arquivo);
+    $sql = (string) file_get_contents(dirname(__DIR__) . '/database/' . $arquivo);
     $tabelas = [];
     preg_match_all('/CREATE TABLE (\w+) \((.*?)\n\);/s', $sql, $achadas, PREG_SET_ORDER);
     foreach ($achadas as [, $nome, $corpo]) {
@@ -2061,7 +2061,7 @@ $abrirEmParalelo = static function (array $config, int $quantos = 8): array {
     foreach ($config + ['APP_ENV' => 'dev'] as $chave => $valor) {
         $ajustes .= ' App\Core\Env::definir(' . var_export($chave, true) . ', ' . var_export($valor, true) . ');';
     }
-    $codigo = 'require ' . var_export(dirname(__DIR__) . '/app/bootstrap.php', true) . ';' . $ajustes
+    $codigo = 'require ' . var_export(dirname(__DIR__) . '/src/bootstrap.php', true) . ';' . $ajustes
         . ' try { $pdo = App\Core\Banco::conexao(); $v = App\Core\Banco::versaoDoBanco($pdo); echo $v === App\Core\Banco::VERSAO_DO_ESQUEMA ? "ok" : "versao " . $v; }'
         . ' catch (Throwable $e) { echo "ERRO: " . $e->getMessage(); }';
     $filhos = [];
@@ -2125,8 +2125,8 @@ ini_set('error_log', sys_get_temp_dir() . '/familiamassas-seed-teste.log');   //
 $senhas = static function (string $ambiente) use ($banco): array {
     Env::definir('APP_ENV', $ambiente);
     $pdo = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]);
-    $pdo->exec((string) file_get_contents(dirname(__DIR__) . '/data/schema.sqlite.sql'));
-    (require dirname(__DIR__) . '/data/seed.php')($pdo);
+    $pdo->exec((string) file_get_contents(dirname(__DIR__) . '/database/schema.sqlite.sql'));
+    (require dirname(__DIR__) . '/database/seed.php')($pdo);
     return array_column($pdo->query('SELECT login, senha_hash FROM usuarios')->fetchAll(), 'senha_hash', 'login');
 };
 $emDev = $senhas('dev');
@@ -2147,7 +2147,7 @@ if ($emPg) {
     echo "  (só no SQLite: as migrações 001 e 002 foram escritas para o banco antigo, que nunca existiu no Postgres)\n";
 }
 if (!$emPg) {
-$ultima = max(array_map(static fn (string $caminho): int => (int) basename($caminho), glob(dirname(__DIR__) . '/data/migracoes/*.php') ?: [0]));
+$ultima = max(array_map(static fn (string $caminho): int => (int) basename($caminho), glob(dirname(__DIR__) . '/database/migracoes/*.php') ?: [0]));
 conferir('A versão do esquema é a da última migração', App\Core\Banco::VERSAO_DO_ESQUEMA, $ultima);
 
 // Um banco "antigo": o esquema da versão 1 (congelado em tests/fixtures) com dados de antes dos atendimentos.

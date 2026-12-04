@@ -6,7 +6,7 @@
 // Tudo acontece num schema temporário, apagado no fim: os dados reais não são tocados. Leva alguns segundos.
 declare(strict_types=1);
 
-require dirname(__DIR__) . '/app/bootstrap.php';
+require dirname(__DIR__) . '/src/bootstrap.php';
 
 use App\Core\Banco;
 use App\Core\Env;
@@ -92,7 +92,7 @@ $conferir('A regra nova do tipo vale: "prato_casa" é recusado; "customizavel" e
 $pdo->exec('ROLLBACK');
 $colunas = $pdo->query("SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'itens' ORDER BY ordinal_position")->fetchAll(PDO::FETCH_COLUMN);
 $novo = [];
-preg_match('/CREATE TABLE itens \((.*?)\n\);/s', (string) file_get_contents(dirname(__DIR__) . '/data/schema.pgsql.sql'), $m);
+preg_match('/CREATE TABLE itens \((.*?)\n\);/s', (string) file_get_contents(dirname(__DIR__) . '/database/schema.pgsql.sql'), $m);
 foreach (explode("\n", $m[1] ?? '') as $linha) {
     if (preg_match('/^\s+([a-z_]+)\s/', $linha, $c) === 1) {
         $novo[] = $c[1];

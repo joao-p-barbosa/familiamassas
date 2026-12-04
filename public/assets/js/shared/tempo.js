@@ -5,7 +5,7 @@
 //   0 a 19 min   neutro
 //   20 a 29 min  atencao  (amarelo)
 //   30 min ou +  atrasado (vermelho)
-// Os mesmos limites estão em app/Services/TempoDePreparo.php.
+// Os mesmos limites estão em src/Services/TempoDePreparo.php.
 export const LIMITE_ATENCAO_MIN = 20;
 export const LIMITE_ATRASO_MIN = 30;
 

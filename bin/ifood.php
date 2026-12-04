@@ -7,10 +7,10 @@
 // A trava no banco (ifood_conexao.proximo_polling_em) garante um polling por vez, mesmo com o painel ajudando ao mesmo tempo.
 declare(strict_types=1);
 
-require dirname(__DIR__) . '/app/bootstrap.php';
+require dirname(__DIR__) . '/src/bootstrap.php';
 
 use App\Core\Banco;
-use App\Ifood\Ifood;
+use App\Integrations\Ifood\Ifood;
 use App\Repositories\ConfigRepository;
 
 $umaVez = in_array('--uma-vez', $argv ?? [], true);
@@ -31,5 +31,5 @@ while (true) {
         break;
     }
     // Sem credenciais (nem no ambiente nem na tela) não há o que buscar: confere de novo só a cada 30 s.
-    sleep(App\Ifood\IfoodApi::configurada() ? 5 : 30);
+    sleep(App\Integrations\Ifood\IfoodApi::configurada() ? 5 : 30);
 }

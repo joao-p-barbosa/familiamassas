@@ -1,5 +1,5 @@
 // Vocabulário do atendimento do salão (a conta de um cliente), usado no painel.
-// O servidor calcula a fase de cada atendimento (app/Services/AtendimentoService.php): aqui só ficam os rótulos.
+// O servidor calcula a fase de cada atendimento (src/Services/AtendimentoService.php): aqui só ficam os rótulos.
 import { esc } from './dom.js';
 import { reais } from './formato.js';
 import { resumoMontagem } from './pedido.js';

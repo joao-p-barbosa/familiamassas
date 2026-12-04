@@ -5,15 +5,15 @@
 // Usa um banco SQLite temporário e um "iFood de mentira" (transporte HTTP falso): nada sai para a internet.
 declare(strict_types=1);
 
-require dirname(__DIR__) . '/app/bootstrap.php';
+require dirname(__DIR__) . '/src/bootstrap.php';
 
 use App\Core\Banco;
 use App\Core\Env;
-use App\Ifood\Ifood;
-use App\Ifood\IfoodApi;
-use App\Impressao\AgenteImpressao;
-use App\Impressao\Instalador;
-use App\Impressao\Comanda;
+use App\Integrations\Ifood\Ifood;
+use App\Integrations\Ifood\IfoodApi;
+use App\Integrations\Impressao\AgenteImpressao;
+use App\Integrations\Impressao\Instalador;
+use App\Integrations\Impressao\Comanda;
 use App\Repositories\ConfigRepository;
 use App\Repositories\PedidoRepository;
 use App\Services\PedidoService;
@@ -697,7 +697,7 @@ $agente->revogar();
 
 echo "\nOS DOIS ESQUEMAS TÊM AS TABELAS NOVAS\n";
 foreach (['schema.sqlite.sql', 'schema.pgsql.sql'] as $arquivo) {
-    $sql = (string) file_get_contents(dirname(__DIR__) . '/data/' . $arquivo);
+    $sql = (string) file_get_contents(dirname(__DIR__) . '/database/' . $arquivo);
     conferir("{$arquivo}: ifood_conexao, ifood_pedidos, ifood_eventos, ifood_acoes e impressao_trabalhos", array_map(static fn (string $t): bool => str_contains($sql, "CREATE TABLE {$t} ("), ['ifood_conexao', 'ifood_pedidos', 'ifood_eventos', 'ifood_acoes', 'impressao_trabalhos']), [true, true, true, true, true]);
 }
 

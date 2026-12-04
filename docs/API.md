@@ -1,6 +1,6 @@
 # API
 
-Tudo em JSON, dinheiro em centavos, datas em ISO 8601 UTC. Rotas em `app/routes.php`.
+Tudo em JSON, dinheiro em centavos, datas em ISO 8601 UTC. Rotas em `config/routes.php`.
 
 **Erros** sempre no mesmo formato, com mensagem pronta para mostrar:
 

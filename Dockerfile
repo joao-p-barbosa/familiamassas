@@ -1,5 +1,5 @@
 # Imagem de produção (Render e qualquer hospedagem com Docker): PHP 8.3 + Apache.
-# A pasta /public é a raiz do site; o resto (app, data) fica fora dela, como no desenvolvimento.
+# A pasta /public é a raiz do site; o resto (app, config, database, storage) fica fora dela, como no desenvolvimento.
 
 # Estágio do conector do WhatsApp por QR code: instala as dependências do Node. Precisa da imagem completa porque o Baileys
 # busca uma dependência (libsignal) no GitHub, e isso exige o git. O package-lock.json fixa a versão exata.
@@ -35,8 +35,8 @@ COPY . /var/www/html
 COPY --from=conector /build/node_modules /var/www/html/conector/node_modules
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod +x /usr/local/bin/entrypoint.sh \
- && mkdir -p data/sessoes \
- && chown -R www-data:www-data data public/uploads
+ && mkdir -p storage/sessoes \
+ && chown -R www-data:www-data storage public/uploads
 
 # A Render manda a porta pela variável PORT (padrão 10000); o entrypoint ajusta o Apache a ela.
 EXPOSE 10000
