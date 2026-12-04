@@ -10,8 +10,9 @@ return [
     'url' => Env::get('APP_URL'),                             // endereço público do site (links do WhatsApp)
     'key' => Env::get('APP_KEY'),                             // assina links e cifra segredos no banco
     'timezone' => Env::get('APP_TIMEZONE', 'America/Sao_Paulo'),
-    'trust_proxy' => Env::get('TRUST_PROXY'),                 // "1" atrás de proxy (Render): vale o X-Forwarded-For
+    'trust_proxy' => Env::get('TRUST_PROXY'),                 // nº de proxies na frente (Render: 1). VPS com Nginx real_ip: 0
     'cron_token' => Env::get('CRON_TOKEN'),                   // chave das rotas chamadas por cron
+    'migrado_para' => Env::get('MIGRADO_PARA'),               // D134: endereço novo; este servidor só redireciona e para o iFood
     'senha_admin_inicial' => Env::get('SENHA_ADMIN_INICIAL'),
     'senha_atendente_inicial' => Env::get('SENHA_ATENDENTE_INICIAL'),
 ];

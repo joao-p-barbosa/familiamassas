@@ -46,7 +46,9 @@ final class AdminUsuarioController
     public function senha(Requisicao $req): void
     {
         Sessao::exigir($req, ['admin'], true);
-        (new UsuarioService())->definirSenha((int) $req->parametro('id'), $req->json());
+        $id = (int) $req->parametro('id');
+        (new UsuarioService())->definirSenha($id, $req->json());
+        Sessao::renovarMarcaDaSenha($id);   // trocou a própria senha: segue logado aqui; as outras sessões caem
         Resposta::json(['ok' => true]);
     }
 }

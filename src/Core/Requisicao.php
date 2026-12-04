@@ -72,14 +72,18 @@ final class Requisicao
 
     /**
      * IP de quem está acessando (usado no bloqueio de tentativas de login). Atrás de um proxy (Render) o REMOTE_ADDR é o do
-     * proxy, e todo mundo cairia no mesmo contador: com TRUST_PROXY=1 vale o primeiro IP de X-Forwarded-For.
+     * proxy, e todo mundo cairia no mesmo contador. TRUST_PROXY = quantos proxies de confiança há na frente (0 = nenhum).
+     * Cada proxy ACRESCENTA no fim do X-Forwarded-For o IP de quem falou com ele; o começo da lista é escrito pelo cliente e
+     * pode ser inventado. Por isso o IP vem da direita: com 1 proxy, o último da lista; com 2, o penúltimo.
      */
     public function ip(): string
     {
-        if (Config::get('app.trust_proxy') === '1') {
-            $primeiro = trim(explode(',', (string) ($_SERVER['HTTP_X_FORWARDED_FOR'] ?? ''))[0]);
-            if (filter_var($primeiro, FILTER_VALIDATE_IP) !== false) {
-                return $primeiro;
+        $saltos = (int) Config::get('app.trust_proxy');
+        if ($saltos > 0) {
+            $ips = array_values(array_filter(array_map('trim', explode(',', (string) ($_SERVER['HTTP_X_FORWARDED_FOR'] ?? ''))), 'strlen'));
+            $doProxy = $ips[count($ips) - $saltos] ?? '';
+            if (filter_var($doProxy, FILTER_VALIDATE_IP) !== false) {
+                return $doProxy;
             }
         }
         return (string) ($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0');

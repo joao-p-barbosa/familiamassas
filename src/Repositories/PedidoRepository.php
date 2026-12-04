@@ -126,6 +126,14 @@ final class PedidoRepository
         return $pedido ? $this->completar([$pedido], true)[0] : null;
     }
 
+    /** Pedidos do cardápio deste telefone que a loja ainda não aceitou (status "novo"). Limite contra pedidos falsos em série (D133). */
+    public function naoAceitosDoTelefone(string $telefone): int
+    {
+        $sql = Banco::conexao()->prepare("SELECT COUNT(*) FROM pedidos WHERE cliente_telefone = ? AND origem = 'cardapio' AND status = 'novo'");
+        $sql->execute([$telefone]);
+        return (int) $sql->fetchColumn();
+    }
+
     /** O pedido mais recente ainda em andamento deste telefone (o "Acompanhar pedido" do bot do WhatsApp). */
     public function ultimoAbertoDoTelefone(string $telefone): ?array
     {

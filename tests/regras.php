@@ -286,6 +286,7 @@ conferir('A montagem não guarda mais "queijo ralado"', array_key_exists('queijo
 conferir('O cliente vê entrega, retirada e mesa (D96)', (new LojaService())->publica()['tipos_pedido'], ['entrega', 'retirada', 'mesa']);
 
 echo "\nPEDIDO\n";
+PedidoService::$maxNaoAceitosPorTelefone = PHP_INT_MAX;   // os testes repetem o mesmo telefone; o limite (D133) tem teste próprio
 $pedidos = new PedidoService();
 (new ConfigRepository())->salvar(['funcionamento' => 'aberta']);
 $base = ['tipo' => 'retirada', 'cliente' => ['nome' => 'Teste', 'telefone' => '(11) 91234-5678'], 'pagamento' => ['forma' => 'pix'],
@@ -658,7 +659,22 @@ conferir('Sessão de usuário desativado deixa de valer na hora', [Sessao::usuar
 $gestao->atualizar($maria['id'], ['ativo' => true, 'perfil' => 'atendente', 'nome' => 'Maria S.'], $proprietario);
 $_SESSION['usuario'] = ['id' => $maria['id'], 'nome' => 'Maria Souza', 'login' => 'maria.souza', 'perfil' => 'admin'];
 conferir('Perfil e nome trocados valem no próximo clique, sem entrar de novo', [Sessao::usuario()['perfil'], Sessao::usuario()['nome']], ['atendente', 'Maria S.']);
-unset($_SESSION['usuario']);
+conferir('A sessão guarda a marca da senha, nunca o hash', [isset($_SESSION['marca_senha']), str_contains((string) $_SESSION['marca_senha'], '$2y$')], [true, false]);
+$gestao->definirSenha($maria['id'], ['senha' => 'trocada-depois-1']);
+conferir('Senha trocada em outro lugar: a sessão aberta antes cai na hora', [Sessao::usuario(), isset($_SESSION['usuario'])], [null, false]);
+$_SESSION['usuario'] = ['id' => $maria['id'], 'nome' => 'Maria S.', 'login' => 'maria.souza', 'perfil' => 'atendente'];
+$_SESSION['marca_senha'] = $usuariosRepo->marcaDaSenha($maria['id']);
+$gestao->definirSenha($maria['id'], ['senha' => 'trocada-por-ela-2']);
+Sessao::renovarMarcaDaSenha($maria['id']);
+conferir('Quem troca a própria senha continua logado nesta sessão', Sessao::usuario()['id'] ?? null, $maria['id']);
+unset($_SESSION['usuario'], $_SESSION['marca_senha']);
+conferir('Bloqueio de login cresce: 4 erros nada; 5ª 5 min; 10ª 15 min; 15ª 1 h; 20ª 6 h', array_map([App\Repositories\UsuarioRepository::class, 'segundosDeBloqueio'], [4, 5, 10, 15, 20]), [0, 300, 900, 3600, 21600]);
+foreach (range(1, 10) as $_) {
+    $usuariosRepo->registrarFalha('teste:progressivo');
+}
+$ate = strtotime((string) $usuariosRepo->bloqueadoAte('teste:progressivo') . ' UTC');
+conferir('Na 10ª tentativa errada o bloqueio é de 15 minutos', $ate > time() + 800 && $ate <= time() + 900, true);
+$usuariosRepo->limparFalhas('teste:progressivo');
 conferir('Login trocado: o novo entra, o antigo não; login de outra pessoa é recusado', [
     $gestao->atualizar($maria['id'], ['login' => 'Maria.S'], $proprietario)['login'], $usuariosRepo->porLogin('maria.souza'), $usuariosRepo->porLogin('maria.s') !== null,
     array_keys(camposDoErro(fn () => $gestao->atualizar($maria['id'], ['login' => 'admin'], $proprietario))),
@@ -797,8 +813,9 @@ conferir('Fora da janela de 24 h: o aviso vai pelo template aprovado (número e 
 ], ['template', 'atualizacao_pedido', [(string) $pedidoWa['id'], 'Concluído']]);
 
 $pedidoSemBot = $pedidos->criar($base);
+conferir('Pedido feito direto no cardápio (telefone não verificado): nada na fila enquanto a loja não aceita (D133)', array_column($avisosWa->pendentes(), 'tipo'), []);
 $pedidos->mudarStatus($pedidoSemBot['id'], 'em_preparo', null, $atendente);
-conferir('Pedido feito direto no cardápio (sem o bot): também entra na fila de avisos do WhatsApp (D126)', array_column($avisosWa->pendentes(), 'tipo'), ['em_preparo', 'novo']);
+conferir('No aceite entra um aviso só: o resumo (no lugar do "está em preparo") (D126, D133)', array_column($avisosWa->pendentes(), 'tipo'), ['novo']);
 App\Core\Banco::conexao()->exec('DELETE FROM whatsapp_envios_pendentes');   // os testes de falha abaixo contam só os avisos deles
 
 // Falhas: tentativa de novo (com espera) quando a falha é passageira; desiste quando é definitiva.
@@ -1006,18 +1023,20 @@ $pedidoCd = $pedidos->criar(['tipo' => 'retirada', 'cliente' => ['nome' => 'Carl
 $salvoCd = $repo->porId($pedidoCd['id']);
 $antes = count($falsoWhats->enviadas);
 $avisosWa->processar(10);
+conferir('Pedido do cardápio ainda não aceito: nenhuma mensagem para o número digitado (D133)', [$salvoCd['origem'], count($falsoWhats->enviadas) - $antes], ['cardapio', 0]);
+$pedidos->mudarStatus($pedidoCd['id'], 'em_preparo', null, $atendente);
+$salvoCd = $repo->porId($pedidoCd['id']);
+$avisosWa->processar(10);
 $msgCd = $textoWa();
-conferir('Pedido feito direto no cardápio (origem "cardapio"): o resumo vai para o WhatsApp que o cliente digitou', [
-    $salvoCd['origem'], count($falsoWhats->enviadas) - $antes, $ultimaWa()['para'] ?? null, str_contains($msgCd, "Recebemos seu pedido #{$pedidoCd['id']}"),
-], ['cardapio', 1, '5511955550001', true]);
+conferir('No aceite, o resumo vai para o WhatsApp que o cliente digitou, dizendo que foi aceito', [
+    count($falsoWhats->enviadas) - $antes, $ultimaWa()['para'] ?? null, str_contains($msgCd, "Seu pedido #{$pedidoCd['id']} foi aceito pela loja!"), str_contains($msgCd, 'Recebemos'),
+], [1, '5511955550001', true, false]);
 conferir('O resumo tem cada item com a montagem, a observação, o total, o pagamento, como recebe e o link', [
     str_contains($msgCd, '1x Monte sua massa (Meio · Penne · Sugo)'), str_contains($msgCd, 'com Bacon'), str_contains($msgCd, 'Obs.: sem cebola'),
     str_contains($msgCd, '1x Tiramisù — R$ 16,90'), str_contains($msgCd, '*Total: ' . $rs($salvoCd['total_centavos']) . '*'),
     str_contains($msgCd, 'Pagamento: Pix, na retirada'), str_contains($msgCd, 'Retirada no balcão, em nome de Carla Dias'), str_contains($msgCd, "https://exemplo.test/pedido/{$salvoCd['codigo']}"),
 ], [true, true, true, true, true, true, true, true]);
-$pedidos->mudarStatus($pedidoCd['id'], 'em_preparo', null, $atendente);
-$avisosWa->processar(10);
-conferir('E cada etapa do Kanban também chega a ele', str_contains($textoWa(), "Seu pedido #{$pedidoCd['id']} está em preparo"), true);
+$pdoQr->exec('DELETE FROM whatsapp_envios_pendentes');
 
 $pedidoMesaCd = $pedidos->criar(['tipo' => 'mesa', 'cliente' => ['nome' => 'Rui'], 'itens' => [$tiramisuCd]]);
 conferir('Pedido de mesa pelo cardápio (sem telefone): nenhum aviso', count($avisosWa->pendentes()), 0);
@@ -1059,9 +1078,29 @@ $pedidoNovoCd = $pedidos->criar(['tipo' => 'retirada', 'cliente' => ['nome' => '
 $pedidos->editar($pedidoNovoCd['id'], ['itens' => [array_merge($tiramisuCd, ['quantidade' => 3])]]);
 $antes = count($falsoWhats->enviadas);
 $avisosWa->processar(10);
-conferir('Editado antes do "Recebemos" sair: vai um aviso só, já com o pedido novo', [
-    count($falsoWhats->enviadas) - $antes, str_contains($textoWa(), "Recebemos seu pedido #{$pedidoNovoCd['id']}"), str_contains($textoWa(), '3x Tiramisù'), count($avisosWa->pendentes()),
+conferir('Editado antes do aceite: nada sai ainda (D133)', [count($falsoWhats->enviadas) - $antes, count($avisosWa->pendentes())], [0, 0]);
+$pedidos->mudarStatus($pedidoNovoCd['id'], 'em_preparo', null, $atendente);
+$avisosWa->processar(10);
+conferir('No aceite vai um aviso só, já com o pedido editado', [
+    count($falsoWhats->enviadas) - $antes, str_contains($textoWa(), "Seu pedido #{$pedidoNovoCd['id']} foi aceito"), str_contains($textoWa(), '3x Tiramisù'), count($avisosWa->pendentes()),
 ], [1, true, true, 0]);
+$pedidos->mudarStatus($pedidoNovoCd['id'], 'pronto', null, $atendente);
+$avisosWa->processar(10);
+conferir('Depois do aceite, cada etapa do Kanban também chega a ele', [count($falsoWhats->enviadas) - $antes, str_contains($textoWa(), "Seu pedido #{$pedidoNovoCd['id']} está pronto")], [2, true]);
+$antes = count($falsoWhats->enviadas);
+$pedidoFalso = $pedidos->criar(['tipo' => 'retirada', 'cliente' => ['nome' => 'Falso', 'telefone' => '(11) 95555-0003'], 'pagamento' => ['forma' => 'pix'], 'itens' => [$tiramisuCd]]);
+$pedidos->mudarStatus($pedidoFalso['id'], 'cancelado', 'Pedido falso', $atendente);
+$avisosWa->processar(10);
+conferir('Pedido do cardápio recusado ainda como novo: o número digitado não recebe nem o cancelamento', [count($falsoWhats->enviadas) - $antes, count($avisosWa->pendentes())], [0, 0]);
+
+PedidoService::$maxNaoAceitosPorTelefone = 3;
+$falso = ['tipo' => 'retirada', 'cliente' => ['nome' => 'Robô', 'telefone' => '(11) 95555-0099'], 'pagamento' => ['forma' => 'pix'], 'itens' => [$tiramisuCd]];
+$tres = [$pedidos->criar($falso), $pedidos->criar($falso), $pedidos->criar($falso)];
+conferir('Mesmo telefone digitado com 3 pedidos esperando a loja: o 4º é recusado (D133)', codigoDoErro(fn () => $pedidos->criar($falso)), '429 muitos_pedidos');
+$pedidos->mudarStatus($tres[0]['id'], 'em_preparo', null, $atendente);
+conferir('A loja aceitou um: o telefone volta a poder pedir', $pedidos->criar($falso)['codigo'] !== '', true);
+PedidoService::$maxNaoAceitosPorTelefone = PHP_INT_MAX;
+$pdoQr->exec('DELETE FROM whatsapp_envios_pendentes');
 $pdoQr->prepare("UPDATE pedidos SET origem = 'ifood' WHERE id = ?")->execute([$pedidoNovoCd['id']]);
 conferir('Pedido do iFood não é editado pelo painel', codigoDoErro(fn () => $pedidos->editar($pedidoNovoCd['id'], ['itens' => [$tiramisuCd]])), '409 pedido_ifood');
 
@@ -2108,13 +2147,20 @@ conferir('Sem .env, vale a variável de ambiente do processo', Env::get('FM_TEST
 Env::definir('FM_TESTE_AMBIENTE', 'do-env');
 conferir('Com o .env, ele vale primeiro', Env::get('FM_TESTE_AMBIENTE'), 'do-env');
 $_SERVER['REMOTE_ADDR'] = '10.0.0.1';
-$_SERVER['HTTP_X_FORWARDED_FOR'] = '203.0.113.9, 10.0.0.1';
+// O cliente mandou "X-Forwarded-For: 198.51.100.7" (inventado); o proxy acrescentou o IP real (203.0.113.9) no fim.
+$_SERVER['HTTP_X_FORWARDED_FOR'] = '198.51.100.7, 203.0.113.9';
 $requisicaoProxy = new Requisicao();
 Env::definir('TRUST_PROXY', '0');
 conferir('Sem TRUST_PROXY o IP é o da conexão (X-Forwarded-For não vale)', $requisicaoProxy->ip(), '10.0.0.1');
 Env::definir('TRUST_PROXY', '1');
-conferir('Com TRUST_PROXY o IP é o do cliente em X-Forwarded-For', $requisicaoProxy->ip(), '203.0.113.9');
-$_SERVER['HTTP_X_FORWARDED_FOR'] = 'lixo, 10.0.0.1';
+conferir('Com 1 proxy vale o último IP do X-Forwarded-For (o que o proxy escreveu), nunca o inventado pelo cliente', $requisicaoProxy->ip(), '203.0.113.9');
+$_SERVER['HTTP_X_FORWARDED_FOR'] = '198.51.100.7, 203.0.113.9, 10.9.9.9';
+Env::definir('TRUST_PROXY', '2');
+conferir('Com 2 proxies vale o penúltimo', $requisicaoProxy->ip(), '203.0.113.9');
+$_SERVER['HTTP_X_FORWARDED_FOR'] = '203.0.113.9';
+conferir('Lista mais curta que o número de proxies: vale a conexão', $requisicaoProxy->ip(), '10.0.0.1');
+Env::definir('TRUST_PROXY', '1');
+$_SERVER['HTTP_X_FORWARDED_FOR'] = '203.0.113.9, lixo';
 conferir('X-Forwarded-For inválido é ignorado', $requisicaoProxy->ip(), '10.0.0.1');
 Env::definir('TRUST_PROXY', '0');
 unset($_SERVER['HTTP_X_FORWARDED_FOR'], $_SERVER['REMOTE_ADDR']);
@@ -2136,7 +2182,23 @@ Env::definir('SENHA_ATENDENTE_INICIAL', 'curta');
 $emProducao = $senhas('producao');
 conferir('Em produção, a senha do admin vem da variável SENHA_ADMIN_INICIAL', password_verify('minha-senha-forte', $emProducao['admin']), true);
 conferir('Em produção, senha curta demais não vale: a do atendente é sorteada, nunca "trocar123"', [password_verify('curta', $emProducao['atendente']), password_verify('trocar123', $emProducao['atendente']), password_verify('trocar123', $emProducao['admin'])], [false, false, false]);
+Env::definir('APP_URL', 'https://familiamassas.cloud');
+$devPublico = $senhas('dev');
+conferir('APP_ENV=dev com endereço público não vira modo dev: nunca "trocar123"', [App\Core\Config::modoDev(), password_verify('trocar123', $devPublico['admin'])], [false, false]);
+Env::definir('APP_URL', 'http://localhost:8090');
+conferir('APP_ENV=dev em localhost continua modo dev', App\Core\Config::modoDev(), true);
+Env::definir('APP_URL', '');
 Env::definir('APP_ENV', $antesAmbiente);
+
+Env::definir('MIGRADO_PARA', '');
+conferir('Sem MIGRADO_PARA o servidor atende normalmente (D134)', App\Core\Config::destinoDaMigracao('/pedido/abc'), null);
+Env::definir('MIGRADO_PARA', 'https://familiamassas.cloud/');
+conferir('Com MIGRADO_PARA, cada endereço vai para o mesmo caminho no servidor novo (com a consulta)', [
+    App\Core\Config::destinoDaMigracao('/pedido/abc123'), App\Core\Config::destinoDaMigracao('/?t=token.assinatura'), App\Core\Config::destinoDaMigracao('/'),
+], ['https://familiamassas.cloud/pedido/abc123', 'https://familiamassas.cloud/?t=token.assinatura', 'https://familiamassas.cloud/']);
+Env::definir('MIGRADO_PARA', 'http://inseguro.test');
+conferir('MIGRADO_PARA sem https (ou com caminho estranho) é ignorado', [App\Core\Config::destinoDaMigracao('/'), (function () { Env::definir('MIGRADO_PARA', 'https://x.test/@evil'); return App\Core\Config::destinoDaMigracao('/'); })()], [null, null]);
+Env::definir('MIGRADO_PARA', '');
 Env::definir('SENHA_ADMIN_INICIAL', '');
 Env::definir('SENHA_ATENDENTE_INICIAL', '');
 ini_set('error_log', $logAntes);

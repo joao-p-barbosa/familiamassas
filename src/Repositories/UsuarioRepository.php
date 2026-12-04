@@ -30,6 +30,15 @@ final class UsuarioRepository
     }
 
     /** @return array{id:int, nome:string, login:string, perfil:string, ativo:bool, criado_em:?string}|null */
+    /** Impressão digital da senha atual (não é a senha nem o hash): muda quando a senha muda. A sessão guarda e confere. */
+    public function marcaDaSenha(int $id): ?string
+    {
+        $sql = Banco::conexao()->prepare('SELECT senha_hash FROM usuarios WHERE id = ?');
+        $sql->execute([$id]);
+        $hash = $sql->fetchColumn();
+        return is_string($hash) ? substr(hash('sha256', 'marca-da-senha|' . $hash), 0, 32) : null;
+    }
+
     public function porId(int $id): ?array
     {
         $sql = Banco::conexao()->prepare('SELECT id, nome, login, perfil, ativo, criado_em FROM usuarios WHERE id = ?');
@@ -89,7 +98,10 @@ final class UsuarioRepository
         return is_string($ate) && $ate > Relogio::agora() ? $ate : null;
     }
 
-    /** Conta uma tentativa errada. A partir da 5ª, bloqueia por 5 minutos. */
+    /**
+     * Conta uma tentativa errada (as erradas das últimas 24 h somam). Bloqueio crescente: a partir da 5ª, 5 min; da 10ª, 15 min;
+     * da 15ª, 1 h; da 20ª, 6 h. Quem só errou a senha espera pouco; um robô insistindo fica horas parado.
+     */
     public function registrarFalha(string $chave): void
     {
         $pdo = Banco::conexao();
@@ -97,9 +109,9 @@ final class UsuarioRepository
         $sql = $pdo->prepare('SELECT tentativas, atualizado_em FROM tentativas_login WHERE chave = ?');
         $sql->execute([$chave]);
         $linha = $sql->fetch();
-        $recente = $linha && strtotime($linha['atualizado_em'] . ' UTC') > time() - 900;
+        $recente = $linha && strtotime($linha['atualizado_em'] . ' UTC') > time() - 86400;
         $tentativas = $recente ? (int) $linha['tentativas'] + 1 : 1;
-        $bloqueio = $tentativas >= 5 ? gmdate('Y-m-d H:i:s', time() + 300) : null;
+        $bloqueio = self::segundosDeBloqueio($tentativas) > 0 ? gmdate('Y-m-d H:i:s', time() + self::segundosDeBloqueio($tentativas)) : null;
         if ($linha) {
             $pdo->prepare('UPDATE tentativas_login SET tentativas = ?, bloqueado_ate = ?, atualizado_em = ? WHERE chave = ?')
                 ->execute([$tentativas, $bloqueio, $agora, $chave]);
@@ -107,6 +119,17 @@ final class UsuarioRepository
             $pdo->prepare('INSERT INTO tentativas_login (chave, tentativas, bloqueado_ate, atualizado_em) VALUES (?, ?, ?, ?)')
                 ->execute([$chave, $tentativas, $bloqueio, $agora]);
         }
+    }
+
+    public static function segundosDeBloqueio(int $tentativas): int
+    {
+        return match (true) {
+            $tentativas >= 20 => 21600,
+            $tentativas >= 15 => 3600,
+            $tentativas >= 10 => 900,
+            $tentativas >= 5 => 300,
+            default => 0,
+        };
     }
 
     public function limparFalhas(string $chave): void

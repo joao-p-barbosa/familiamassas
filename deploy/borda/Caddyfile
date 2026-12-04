@@ -1,0 +1,36 @@
+# Caddy da borda. Cada site ganha HTTPS automático. O Caddy ignora o X-Forwarded-For que o visitante mandar e escreve
+# o IP real de quem conectou nele (não há proxy confiável na frente dele).
+{
+	email {$ACME_EMAIL}
+	servers {
+		timeouts {
+			read_header 10s
+			idle 2m
+		}
+	}
+}
+
+# Bloco reutilizável: cabeçalhos que valem para qualquer aplicação.
+(seguranca) {
+	header {
+		# HSTS começa curto (5 min). Depois de validar o HTTPS, suba para 1 ano: max-age=31536000; includeSubDomains (docs/VPS.md).
+		Strict-Transport-Security "max-age=300"
+		-Server
+		-X-Powered-By
+	}
+	log {
+		output stdout
+		format json
+	}
+}
+
+familiamassas.cloud {
+	import seguranca
+	encode zstd gzip
+	reverse_proxy familiamassas-web:8080
+}
+
+www.familiamassas.cloud {
+	import seguranca
+	redir https://familiamassas.cloud{uri} permanent
+}

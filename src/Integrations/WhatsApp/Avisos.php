@@ -16,6 +16,8 @@ use App\Services\PrecoService;
  * Para os pedidos do cliente com telefone: os que vieram pelo link do bot (origem "whatsapp") e, desde D126, também os feitos
  * direto no cardápio digital (origem "cardapio"). O primeiro aviso ("Recebemos seu pedido") leva o resumo completo; o pedido
  * editado no painel (D125) manda o resumo novo. Pedido do salão sem telefone e pedido do iFood não recebem nada daqui.
+ * D133: no pedido do cardápio o telefone é só digitado (ninguém confere), então nada sai antes de a loja aceitar o pedido; no
+ * aceite vai o resumo ("foi aceito") e, depois, cada etapa.
  *
  * Todo aviso passa pela fila whatsapp_envios_pendentes: a mudança de status não espera a Meta responder, e o que falha é
  * tentado de novo (1, 5, 15, 60 e 240 minutos; depois disso a fila desiste e a tela WhatsApp mostra o erro). A fila é
@@ -43,11 +45,33 @@ final class Avisos
         return in_array($pedido['origem'] ?? '', self::ORIGENS_AVISADAS, true) && ($pedido['cliente_telefone'] ?? '') !== '';
     }
 
+    /**
+     * Quantas etapas de aceite o pedido já teve (status do histórico que não são "novo" nem "cancelado").
+     * D133: o telefone digitado no cardápio não é verificado (qualquer um digita o número de outra pessoa). Por isso o pedido do
+     * cardápio só fala com o cliente depois que a loja ACEITA: um pedido falso, recusado ainda como "novo", não manda nada.
+     */
+    public static function etapasAceitas(array $pedido): int
+    {
+        return count(array_filter($pedido['historico'] ?? [], static fn (array $h): bool => !in_array($h['status'], ['novo', 'cancelado'], true)));
+    }
+
     /** Pedido criado ou com status novo: põe o aviso na fila. */
     public function pedidoMudou(array $pedido): void
     {
         if (!self::avisaCliente($pedido) || !isset(PedidoService::ROTULOS[$pedido['status']])) {
             return;
+        }
+        if (($pedido['origem'] ?? '') === 'cardapio') {
+            $aceitas = self::etapasAceitas($pedido);
+            if ($aceitas === 0) {
+                return;   // ainda "novo", ou cancelado antes do aceite: nada sai para um número não verificado
+            }
+            if ($aceitas === 1 && $pedido['status'] !== 'cancelado') {
+                // O aceite: a primeira mensagem é o resumo completo ("foi aceito"), no lugar do "está em preparo".
+                $this->conversas->definirUltimoPedido($pedido['cliente_telefone'], (int) $pedido['id']);
+                $this->enfileirar($pedido, 'novo');
+                return;
+            }
         }
         if ($pedido['status'] === 'novo') {
             $this->conversas->definirUltimoPedido($pedido['cliente_telefone'], (int) $pedido['id']);
@@ -63,6 +87,9 @@ final class Avisos
     {
         if ($pedido === null || !self::avisaCliente($pedido)) {
             return;
+        }
+        if (($pedido['origem'] ?? '') === 'cardapio' && self::etapasAceitas($pedido) === 0) {
+            return;   // D133: pedido do cardápio ainda não aceito; o resumo sai no aceite, já com o pedido editado
         }
         $pdo = Banco::conexao();
         $pendente = $pdo->prepare("SELECT COUNT(*) FROM whatsapp_envios_pendentes WHERE pedido_id = ? AND tipo IN ('novo', 'editado') AND proxima_tentativa_em <> ?");
@@ -170,7 +197,8 @@ final class Avisos
             ? "\nFica pronto em cerca de {$pedido['previsao_minutos']} minutos" . ($pedido['tipo'] === 'entrega' ? ' e então sai para entrega' : '') . '.'
             : '';
         return match ($tipo) {
-            'novo' => "Recebemos seu pedido #{$n}! Confira o resumo:\n\n" . self::resumo($pedido) . "\n{$previsao}"
+            'novo' => ($pedido['status'] === 'novo' ? "Recebemos seu pedido #{$n}!" : "Seu pedido #{$n} foi aceito pela loja!")
+                . " Confira o resumo:\n\n" . self::resumo($pedido) . "\n{$previsao}"
                 . "\nVamos avisando por aqui a cada etapa. Acompanhe também: {$link}",
             'editado' => "Seu pedido #{$n} foi alterado pela loja. Veja como ficou:\n\n" . self::resumo($pedido) . "\n{$previsao}"
                 . "\nSe algo não estiver certo, responda esta mensagem. Acompanhe: {$link}",

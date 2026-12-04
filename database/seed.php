@@ -40,7 +40,7 @@ return static function (PDO $pdo): void {
     // SENHA_ATENDENTE_INICIAL (8+ caracteres); sem ela, o sistema sorteia uma e a registra no log do servidor, para um
     // site público nunca nascer com a senha padrão conhecida.
     $senhaInicial = static function (string $variavel, string $login): string {
-        if (\App\Core\Config::get('app.env') === 'dev') {
+        if (\App\Core\Config::modoDev()) {   // dev só sem endereço público (Config::modoDev)
             return 'trocar123';
         }
         $valor = \App\Core\Config::get('app.' . strtolower($variavel)); // SENHA_ADMIN_INICIAL -> app.senha_admin_inicial

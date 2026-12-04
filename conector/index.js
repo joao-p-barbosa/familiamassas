@@ -2,7 +2,7 @@
 // Conector do WhatsApp por QR code (D66): mantém o número da loja conectado (Baileys) e conversa com o site por HTTP.
 //   WhatsApp → site:  POST /api/conector/mensagens  (o que o cliente escreveu) e POST /api/conector/sinal (sinal de vida + QR)
 //   site → WhatsApp:  POST http://127.0.0.1:CONECTOR_PORTA/enviar  (servidor.js; fila com 2 s entre mensagens)
-// Variáveis: CONECTOR_SEGREDO (obrigatória), CONECTOR_SITE_URL (padrão http://127.0.0.1:$PORT), CONECTOR_PORTA (3001),
+// Variáveis: CONECTOR_SEGREDO (obrigatória), CONECTOR_SITE_URL (padrão http://127.0.0.1:$PORT), CONECTOR_PORTA (3001), CONECTOR_HOST (127.0.0.1),
 // DATABASE_URL (guarda o pareamento no Postgres; sem ela, em arquivos na pasta .auth, para desenvolvimento),
 // CONECTOR_SILENCIO_MIN (minutos sem mensagem de cliente até reconectar sozinho; padrão 180, 0 desliga).
 const path = require('node:path');
@@ -18,6 +18,9 @@ const { criarMedidorDeSilencio } = require('./silencio');
 const SEGREDO = process.env.CONECTOR_SEGREDO ?? '';
 const SITE = (process.env.CONECTOR_SITE_URL || `http://127.0.0.1:${process.env.PORT || 10000}`).replace(/\/$/, '');
 const PORTA = Number(process.env.CONECTOR_PORTA || 3001);
+// Endereço em que o conector escuta. Padrão 127.0.0.1 (mesma máquina que o PHP). Em Docker, com o conector num contêiner
+// próprio, use 0.0.0.0: a porta fica só na rede interna do Docker (nunca publicada) e o segredo continua obrigatório.
+const HOST = process.env.CONECTOR_HOST || '127.0.0.1';
 const SINAL_MS = 30_000;
 const SILENCIO_MIN = Number(process.env.CONECTOR_SILENCIO_MIN ?? 180);
 const log = pino({ level: process.env.CONECTOR_LOG || 'warn' });
@@ -94,7 +97,7 @@ const saida = criarServidor({
     return enviada;
   },
 });
-saida.servidor.listen(PORTA, '127.0.0.1', () => console.log(`[conector] ouvindo em 127.0.0.1:${PORTA}`));
+saida.servidor.listen(PORTA, HOST, () => console.log(`[conector] ouvindo em ${HOST}:${PORTA}`));
 
 // ---------- Pareamento guardado ----------
 async function abrirAuth() {
