@@ -63,6 +63,9 @@ function desenharConversa(alvo, conversa, opcoes) {
 }
 
 // ---------- Canal QR code (conector Baileys) ----------
+// O código de pareamento por número e o telefone digitado ficam aqui, fora do bloco: o bloco é redesenhado a cada troca de QR.
+const CODIGO_VALE_MS = 3 * 60_000;
+let pareamento = { telefone: '', codigo: '', ate: 0, erro: '', pedindo: false };
 const ROTULO_CONECTOR = { conectado: 'conectado', aguardando_qr: 'aguardando o QR code', desconectado: 'desconectado', sem_sinal: 'sem sinal do conector' };
 
 function conectorHtml(s) {
@@ -70,7 +73,7 @@ function conectorHtml(s) {
   const desde = c.desde ? ` desde ${hora(c.desde)}` : '';
   const explicacao = {
     conectado: 'O número da loja está conectado. Com o assistente ligado (logo abaixo), ele responde toda mensagem, monta o pedido e o pedido cai no Kanban depois do “sim” do cliente. Se a IA falhar, o pedido segue passo a passo, com as opções numeradas. “Acompanhar” mostra o pedido em andamento e “atendente” chama uma pessoa. Com o assistente desligado, o bot fica em silêncio fora dessas palavras: a saudação é a do seu WhatsApp Business.',
-    aguardando_qr: 'No celular da loja: WhatsApp → Aparelhos conectados → Conectar um aparelho, e aponte a câmera para o QR code abaixo. O código troca sozinho a cada poucos segundos. Use um número dedicado à loja.',
+    aguardando_qr: 'No celular da loja: WhatsApp → Aparelhos conectados → Conectar um aparelho, e aponte a câmera para o QR code abaixo. O código troca sozinho a cada poucos segundos. Se a leitura do QR falhar, use a opção de conectar pelo número de telefone, logo abaixo do QR.',
     desconectado: `O WhatsApp está desconectado${desde}. O conector tenta voltar sozinho; se o celular tiver desconectado o aparelho, aparece um QR code novo aqui.`,
     sem_sinal: `O conector não dá sinal${desde}. Ele reinicia sozinho; se passar de alguns minutos, veja os logs do serviço na Render.`,
   }[c.estado];
@@ -91,9 +94,32 @@ function conectorHtml(s) {
       ${c.estado === 'aguardando_qr' ? (c.qr
         ? `<img src="${esc(c.qr)}" alt="QR code para conectar o WhatsApp da loja" width="280" height="280" style="background: #fff; padding: var(--e-2); border-radius: var(--raio-2);">`
         : '<p class="campo__ajuda">Gerando o QR code…</p>') : ''}
+      ${c.estado === 'aguardando_qr' ? parearHtml() : ''}
       ${muda}
       ${fila}
     </section>`;
+}
+
+/** Conectar pelo número de telefone: o WhatsApp devolve um código de 8 caracteres e a pessoa digita no celular, sem câmera. */
+function parearHtml() {
+  const codigoValido = pareamento.codigo && Date.now() < pareamento.ate;
+  const codigo = codigoValido ? `${pareamento.codigo.slice(0, 4)}-${pareamento.codigo.slice(4)}` : '';
+  return `
+    <form id="form-parear" class="campo" style="margin-top: var(--e-4);">
+      <span class="campo__rotulo">Ou conecte pelo número de telefone, sem QR code</span>
+      <p class="campo__ajuda">Digite o número do celular da loja, com DDD, e peça o código. No celular: WhatsApp → Aparelhos conectados → Conectar um aparelho → <strong>Conectar com número de telefone</strong>, e digite o código que aparecer aqui.</p>
+      <div style="display: flex; gap: var(--e-2); flex-wrap: wrap; align-items: center;">
+        <input class="entrada" name="parear-telefone" type="tel" inputmode="tel" autocomplete="off" placeholder="(21) 99999-9999" value="${esc(pareamento.telefone)}" maxlength="20" aria-label="Número do celular da loja" style="max-width: 16rem;">
+        <button type="submit" class="botao botao--p" ${pareamento.pedindo ? 'disabled' : ''}>${pareamento.pedindo ? 'Pedindo…' : 'Gerar código'}</button>
+      </div>
+      ${pareamento.erro ? `<p class="campo__ajuda" role="alert">${esc(pareamento.erro)}</p>` : ''}
+      ${codigo ? `<p class="campo__ajuda">Código para digitar no celular (vale por poucos minutos):</p><code class="codigo" style="font-size: 2rem; letter-spacing: 0.15em;">${esc(codigo)}</code>` : ''}
+    </form>`;
+}
+
+function redesenharConector() {
+  const bloco = $('#bloco-conector', conteudo);
+  if (bloco && situacao?.conector) bloco.outerHTML = conectorHtml(situacao);
 }
 
 async function atualizarConector() {
@@ -102,7 +128,9 @@ async function atualizarConector() {
     const nova = await api('/api/admin/whatsapp');
     situacao = nova;
     const bloco = $('#bloco-conector', conteudo);
-    if (bloco && bloco.dataset.assinatura !== JSON.stringify(nova.conector)) bloco.outerHTML = conectorHtml(nova);
+    const digitando = bloco?.contains(document.activeElement) && document.activeElement?.name === 'parear-telefone';
+    if (bloco && !digitando && bloco.dataset.assinatura !== JSON.stringify(nova.conector)) bloco.outerHTML = conectorHtml(nova);
+    if (nova.conector?.estado !== 'aguardando_qr') pareamento = { ...pareamento, codigo: '', erro: '' };
   } catch { /* tenta no próximo ciclo */ }
 }
 document.addEventListener('whatsapp:fila', atualizarConector);
@@ -251,6 +279,9 @@ async function simular(corpo) {
 }
 
 // ---------- Eventos ----------
+delegar(conteudo, 'input', 'input[name="parear-telefone"]', (e, entrada) => {
+  pareamento.telefone = entrada.value;
+});
 delegar(conteudo, 'input', 'input[name="telefone"], input[name="sim-telefone"]', (e, entrada) => {
   entrada.value = formatarTelefone(entrada.value);
 });
@@ -283,6 +314,19 @@ delegar(conteudo, 'click', '[data-devolver]', async () => {
 conteudo.addEventListener('submit', async (e) => {
   e.preventDefault();
   const form = e.target;
+  if (form.id === 'form-parear') {
+    if (pareamento.pedindo) return;
+    pareamento = { ...pareamento, telefone: form.elements['parear-telefone'].value, codigo: '', erro: '', pedindo: true };
+    redesenharConector();
+    try {
+      const r = await api('/api/admin/whatsapp/parear', { metodo: 'POST', corpo: { telefone: pareamento.telefone } });
+      pareamento = { ...pareamento, codigo: r.codigo, ate: Date.now() + CODIGO_VALE_MS, pedindo: false };
+    } catch (erro) {
+      pareamento = { ...pareamento, erro: erro.campos?.telefone ?? erro.message, pedindo: false };
+    }
+    redesenharConector();
+    return;
+  }
   if (form.id === 'form-simulador') {
     const texto = form.texto.value.trim();
     if (!texto) return;

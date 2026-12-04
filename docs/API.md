@@ -178,6 +178,7 @@ Painel (proprietário):
 | Rota | O que faz |
 |---|---|
 | `GET /api/admin/whatsapp` | Com o canal QR traz também `canal: "qr"` e `conector: {estado: "conectado"\|"aguardando_qr"\|"desconectado"\|"sem_sinal", desde, qr, fila_retida, pendentes, alarme}`. |
+| `POST /api/admin/whatsapp/parear` | **Só admin.** `{telefone}` → `{codigo}` (8 caracteres): conecta o WhatsApp da loja pelo número, sem QR code (D137). Só no canal `qr` e enquanto o conector espera o pareamento; 409 se já estiver conectado, 422 se o telefone não parecer um telefone. |
 | `POST /api/admin/whatsapp/fila/liberar` | "Enviar pendentes": a fila retida volta a andar (avisos com mais de 30 min são descartados ao enviar). Devolve o `conector`. |
 | `POST /api/admin/whatsapp/fila/descartar` | "Descartar": apaga os avisos esperando e libera a fila. Devolve o `conector` mais `descartados`. |
 

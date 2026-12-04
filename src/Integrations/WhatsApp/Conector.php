@@ -36,6 +36,49 @@ final class Conector
         return strlen($segredo) >= 16 && hash_equals($segredo, $recebido);
     }
 
+    /**
+     * O número digitado no painel, no formato que o WhatsApp pede para o pareamento por código: só dígitos, com o código do
+     * país (55 quando vem só o DDD e o número). Nulo se não parecer um telefone.
+     */
+    public static function telefoneDoPareamento(string $bruto): ?string
+    {
+        $digitos = preg_replace('/\D+/', '', $bruto) ?? '';
+        if (strlen($digitos) === 10 || strlen($digitos) === 11) {
+            $digitos = '55' . $digitos;
+        }
+        return strlen($digitos) >= 12 && strlen($digitos) <= 15 ? $digitos : null;
+    }
+
+    /**
+     * Pede ao Node o código de 8 caracteres para conectar pelo número (POST /parear no conector). Só funciona enquanto o
+     * conector espera o pareamento (estado aguardando_qr).
+     * @return array{ok:bool, codigo:?string, erro:?string, status:int}
+     */
+    public function pedirCodigo(string $telefone): array
+    {
+        $conexao = curl_init(rtrim(Config::get('servicos.conector.url'), '/') . '/parear');
+        curl_setopt_array($conexao, [
+            CURLOPT_POST => true,
+            CURLOPT_POSTFIELDS => (string) json_encode(['telefone' => $telefone]),
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_CONNECTTIMEOUT => 2,
+            CURLOPT_TIMEOUT => 20,
+            CURLOPT_HTTPHEADER => ['X-Conector-Segredo: ' . Config::get('servicos.conector.segredo'), 'Content-Type: application/json'],
+        ]);
+        $resposta = curl_exec($conexao);
+        $status = (int) curl_getinfo($conexao, CURLINFO_RESPONSE_CODE);
+        if ($resposta === false) {
+            return ['ok' => false, 'codigo' => null, 'erro' => 'O conector não respondeu. Veja se ele está no ar.', 'status' => 503];
+        }
+        $dados = json_decode((string) $resposta, true);
+        $dados = is_array($dados) ? $dados : [];
+        $codigo = isset($dados['codigo']) ? strtoupper(preg_replace('/[^A-Za-z0-9]/', '', (string) $dados['codigo']) ?? '') : '';
+        if ($status === 200 && strlen($codigo) === 8) {
+            return ['ok' => true, 'codigo' => $codigo, 'erro' => null, 'status' => 200];
+        }
+        return ['ok' => false, 'codigo' => null, 'erro' => mb_substr((string) ($dados['erro'] ?? 'O WhatsApp não devolveu o código. Tente de novo.'), 0, 200), 'status' => $status === 409 ? 409 : 502];
+    }
+
     /** O sinal de vida do Node. O QR só é guardado enquanto o estado for "aguardando_qr". */
     public function registrarSinal(string $estado, ?string $qr): void
     {

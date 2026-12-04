@@ -103,6 +103,24 @@ final class WhatsAppController
         Resposta::json(['ok' => true, 'pausou' => (new Bot())->equipeRespondeu($telefone, (string) ($corpo['texto'] ?? ''), (string) ($corpo['id'] ?? ''))]);
     }
 
+    /** POST /api/admin/whatsapp/parear  {"telefone"}: código de 8 caracteres para conectar o WhatsApp da loja pelo número, sem QR code. */
+    public function parear(Requisicao $req): void
+    {
+        Sessao::exigir($req, ['admin'], true);
+        if (!Conector::ativo()) {
+            throw new ErroHttp(409, 'canal_sem_conector', 'Este sistema não usa o conector do WhatsApp por QR code.');
+        }
+        $telefone = Conector::telefoneDoPareamento((string) ($req->json()['telefone'] ?? ''));
+        if ($telefone === null) {
+            throw ErroHttp::validacao(['telefone' => 'Digite o número do celular da loja, com DDD.']);
+        }
+        $r = (new Conector())->pedirCodigo($telefone);
+        if (!$r['ok']) {
+            throw new ErroHttp($r['status'], 'pareamento_indisponivel', (string) $r['erro']);
+        }
+        Resposta::json(['codigo' => $r['codigo']]);
+    }
+
     /** POST /api/admin/whatsapp/fila/liberar: "Enviar pendentes" depois de uma queda. */
     public function liberarFila(Requisicao $req): void
     {

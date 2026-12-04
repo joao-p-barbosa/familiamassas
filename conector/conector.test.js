@@ -66,6 +66,33 @@ test('/enviar: segredo, validação e fila com 202', async () => {
   t.fechar();
 });
 
+test('/parear: segredo, validação, código devolvido e erros do conector', async () => {
+  const pedidos = [];
+  const t = await subir({ parear: async (telefone) => { pedidos.push(telefone); return 'ABCD1234'; } });
+  assert.equal((await t.postar({ telefone: '5521999999999' }, 'errado', '/parear')).status, 403);
+  assert.equal((await t.postar('isto não é json', 'segredo-de-teste-123', '/parear')).status, 400);
+  assert.equal((await t.postar({ telefone: '123' }, 'segredo-de-teste-123', '/parear')).status, 400);
+  const ok = await t.postar({ telefone: '+55 (21) 99999-9999' }, 'segredo-de-teste-123', '/parear');
+  assert.equal(ok.status, 200);
+  assert.equal(ok.corpo.codigo, 'ABCD1234');
+  assert.deepEqual(pedidos, ['5521999999999']);
+  t.fechar();
+
+  const ja = await subir({ parear: async () => { throw Object.assign(new Error('O WhatsApp já está conectado.'), { status: 409 }); } });
+  const recusado = await ja.postar({ telefone: '5521999999999' }, 'segredo-de-teste-123', '/parear');
+  assert.equal(recusado.status, 409);
+  assert.match(recusado.corpo.erro, /já está conectado/);
+  ja.fechar();
+
+  const quebrou = await subir({ parear: async () => { throw new Error('rate-overlimit'); } });
+  assert.equal((await quebrou.postar({ telefone: '5521999999999' }, 'segredo-de-teste-123', '/parear')).status, 502);
+  quebrou.fechar();
+
+  const sem = await subir({});
+  assert.equal((await sem.postar({ telefone: '5521999999999' }, 'segredo-de-teste-123', '/parear')).status, 501);
+  sem.fechar();
+});
+
 test('/enviar: desconectado devolve 503 e fila cheia devolve 429; a queda descarta o que esperava', async () => {
   const fora = await subir({ conectado: () => false });
   assert.equal((await fora.postar({ telefone: '5511912345678', texto: 'oi' })).status, 503);
