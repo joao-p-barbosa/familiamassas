@@ -2297,7 +2297,12 @@ $aviso = (string) ob_get_clean();
 conferir('Aviso de privacidade: prazo dos pedidos, IA, direitos, canal e ANPD', [
     str_contains($aviso, '12 meses'), str_contains($aviso, 'inteligência artificial'), str_contains($aviso, 'art. 18'), str_contains($aviso, 'gov.br/anpd'),
 ], [true, true, true, true]);
-conferir('A apresentação do bot leva ao aviso de privacidade', str_contains(App\Integrations\WhatsApp\WhatsApp::AVISO_CARDAPIO_WEB, '/privacidade'), true);
+conferir('A apresentação do bot só leva ao cardápio; o aviso de privacidade fica no cardápio e no fechar pedido', [
+    str_contains(App\Integrations\WhatsApp\WhatsApp::AVISO_CARDAPIO_WEB, '/privacidade'),
+    str_contains((string) file_get_contents(dirname(__DIR__) . '/src/Views/cardapio.php'), 'href="/privacidade"'),
+    str_contains((string) file_get_contents(dirname(__DIR__) . '/src/Views/pedido.php'), 'href="/privacidade"'),
+    str_contains((string) file_get_contents(dirname(__DIR__) . '/public/assets/js/cardapio/checkout.js'), 'href="/privacidade"'),
+], [false, true, true, true]);
 (new ConfigRepository())->salvar(['funcionamento' => 'fechada']);
 
 echo "\nATUALIZAÇÃO DO BANCO (migrações)\n";
