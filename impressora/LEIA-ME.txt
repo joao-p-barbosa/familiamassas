@@ -14,7 +14,7 @@ INSTALAR A MAO (uma vez)
 1. Ponha os 3 arquivos (agente.ps1, iniciar-impressora.bat e este LEIA-ME) numa pasta, ex.: C:\Impressora
 2. No painel, tela Impressora, clique em "Gerar código do agente".
 3. Dê dois cliques em iniciar-impressora.bat. Na primeira vez ele pede:
-     - o endereço do servidor (ex.: https://familia-massas.onrender.com)
+     - o endereço do servidor (ex.: https://familiamassas.cloud)
      - o código do agente (o que o painel mostrou)
    Os dois ficam gravados no arquivo config.json desta pasta. Não mande esse arquivo para ninguém.
 4. No painel, a tela Impressora passa a mostrar "conectado" e a lista de impressoras deste computador.

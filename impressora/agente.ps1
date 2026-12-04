@@ -201,7 +201,7 @@ function Ler-Configuracao {
     }
     Write-Host ''
     Write-Host 'Primeira vez: o painel mostra estes dois dados na tela Impressora (botao "Gerar codigo do agente").'
-    $servidor = (Read-Host 'Endereco do servidor (ex.: https://familia-massas.onrender.com)').Trim().TrimEnd('/')
+    $servidor = (Read-Host 'Endereco do servidor (ex.: https://familiamassas.cloud)').Trim().TrimEnd('/')
     $codigo = (Read-Host 'Codigo do agente').Trim()
     if (-not $servidor -or -not $codigo) { throw 'Endereco e codigo sao obrigatorios.' }
     $c = [pscustomobject]@{ servidor = $servidor; codigo = $codigo }

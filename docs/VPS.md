@@ -290,7 +290,7 @@ Ordem obrigatória:
 5. **WhatsApp**: tela WhatsApp do painel precisa mostrar "conectado" sem pedir QR (o pareamento veio no banco). Se pedir QR, escaneie com o celular da loja.
 6. **iFood**: tela iFood mostra a loja conectada; `docker compose logs -f ifood` sem erros.
 7. **Impressora**: no painel, tela Impressora, gere o instalador de novo (já com o endereço novo) e rode no computador da loja.
-8. **Textos do bot** que citam `onrender.com`: troque para `https://familiamassas.cloud` (os links antigos continuam funcionando pelo redirecionamento).
+8. **Textos do bot** que citam `onrender.com`: já trocados para `https://familiamassas.cloud` no código (`WhatsApp::AVISO_CARDAPIO_WEB`, em 04/12/2026); os links antigos continuam funcionando pelo redirecionamento.
 9. Guarde o Neon por 7 dias, sem apagar, como plano B.
 
 **Rollback** (se algo grave aparecer nas primeiras horas): na VPS `docker compose stop conector ifood php web`; na Render apague `MIGRADO_PARA` e volte `WHATSAPP_CANAL=qr`. Pedidos feitos na VPS depois do corte ficam só no banco da VPS: anote-os ou copie de volta (`pg_dump` da VPS e `pg_restore` no Neon) antes de reabrir a loja na Render.
