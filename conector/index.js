@@ -3,7 +3,8 @@
 //   WhatsApp → site:  POST /api/conector/mensagens  (o que o cliente escreveu) e POST /api/conector/sinal (sinal de vida + QR)
 //   site → WhatsApp:  POST http://127.0.0.1:CONECTOR_PORTA/enviar  (servidor.js; fila com 2 s entre mensagens)
 // Variáveis: CONECTOR_SEGREDO (obrigatória), CONECTOR_SITE_URL (padrão http://127.0.0.1:$PORT), CONECTOR_PORTA (3001),
-// DATABASE_URL (guarda o pareamento no Postgres; sem ela, em arquivos na pasta .auth, para desenvolvimento).
+// DATABASE_URL (guarda o pareamento no Postgres; sem ela, em arquivos na pasta .auth, para desenvolvimento),
+// CONECTOR_SILENCIO_MIN (minutos sem mensagem de cliente até reconectar sozinho; padrão 180, 0 desliga).
 const path = require('node:path');
 const fs = require('node:fs');
 const pino = require('pino');
@@ -12,11 +13,13 @@ const { default: makeWASocket, DisconnectReason, fetchLatestBaileysVersion, useM
 const { criarServidor } = require('./servidor');
 const { telefoneDe, textoDe, localDe, segundosDe, audioDe, variantesDoTelefone, AUDIO_MAX_BYTES } = require('./util');
 const { criarRegistroDeEnviadas, podeSerDaEquipe, criarVigia } = require('./equipe');
+const { criarMedidorDeSilencio } = require('./silencio');
 
 const SEGREDO = process.env.CONECTOR_SEGREDO ?? '';
 const SITE = (process.env.CONECTOR_SITE_URL || `http://127.0.0.1:${process.env.PORT || 10000}`).replace(/\/$/, '');
 const PORTA = Number(process.env.CONECTOR_PORTA || 3001);
 const SINAL_MS = 30_000;
+const SILENCIO_MIN = Number(process.env.CONECTOR_SILENCIO_MIN ?? 180);
 const log = pino({ level: process.env.CONECTOR_LOG || 'warn' });
 
 if (SEGREDO.length < 16) {
@@ -30,6 +33,7 @@ let sock = null;
 let reconectando = false;
 let tentativas = 0;
 let auth = null;
+const silencio = criarMedidorDeSilencio({ limiteMs: SILENCIO_MIN * 60_000 });
 
 // ---------- Site ----------
 async function postar(caminho, corpo, limiteMs = 8000) {
@@ -120,6 +124,9 @@ async function conectar() {
     browser: Browsers.macOS('Desktop'),
     markOnlineOnConnect: false,   // o celular da loja continua recebendo as notificações normalmente
     syncFullHistory: false,
+    // Status (stories) dos contatos do celular da loja não interessam ao bot. Sem isto o conector recebia todos, e o WhatsApp
+    // derrubava a conexão a cada ~50 min por causa do ack deles (stream:error), além de falhas de descriptografia.
+    shouldIgnoreJid: (jid) => jid === 'status@broadcast',
   });
   sock.ev.on('creds.update', auth.saveCreds);
 
@@ -132,6 +139,7 @@ async function conectar() {
       console.log(`[conector] conectado como ***${String(sock.user?.id ?? '').split('@')[0].split(':')[0].slice(-4)}`);
       qr = null;
       tentativas = 0;
+      silencio.reiniciar();
       mudar('conectado');
     }
     if (u.connection === 'close') {
@@ -172,6 +180,7 @@ async function conectar() {
       }
       const tipoJid = (m.key.remoteJid ?? '').split('@')[1] ?? '?';
       if (tipoJid !== 's.whatsapp.net' && tipoJid !== 'lid') continue;   // grupo, status, canal
+      silencio.registrar();
       // Conversa com mensagens temporárias ou de visualização única traz o conteúdo embrulhado.
       const conteudo = normalizeMessageContent(m.message);
       let telefone = telefoneDe(m.key);
@@ -234,6 +243,15 @@ function agendar(esperaFixa) {
 }
 
 setInterval(sinal, SINAL_MS);
+// Conexão aberta mas muda: reconecta uma vez (ver silencio.js). O próprio pareamento continua o mesmo, não pede QR.
+if (SILENCIO_MIN > 0) {
+  setInterval(() => {
+    if (estado !== 'conectado' || !sock || !silencio.estourou()) return;
+    console.log(`[conector] ${Math.round(silencio.semEntradaMs() / 60_000)} min sem mensagem de cliente: reconectando para garantir a entrada`);
+    silencio.reiniciar();
+    sock.end(new Error('sem mensagens recebidas'));
+  }, 5 * 60_000).unref();
+}
 conectar().catch((erro) => {
   console.error(`[conector] erro ao iniciar: ${erro.message}`);
   agendar();

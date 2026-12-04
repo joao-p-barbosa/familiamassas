@@ -918,6 +918,20 @@ conferir('Queda de 3 min: alarme ligado e fila retida', [$situacao['estado'], $s
 $pdoQr->exec("UPDATE whatsapp_conector SET estado = 'conectado', estado_desde = '" . gmdate('Y-m-d H:i:s', time() - 400) . "', visto_em = '" . gmdate('Y-m-d H:i:s', time() - 400) . "'");
 conferir('Conector que parou de avisar há mais de 2 min vira "sem_sinal" (com alarme), mesmo dizendo "conectado"', [$conector->situacao()['estado'], $conector->situacao()['alarme'], $conector->liberada()], ['sem_sinal', true, false]);
 
+// A data da última mensagem de cliente (o painel avisa quando o "conectado" está mudo).
+$pdoQr->exec("DELETE FROM whatsapp_eventos WHERE telefone = '5511900000099'");
+$antesDaUltima = $conector->ultimaRecebida();
+$inserirEvento = static function (string $wamid, string $direcao, string $criadoEm) use ($pdoQr): void {
+    $pdoQr->prepare("INSERT INTO whatsapp_eventos (wamid, telefone, direcao, tipo, criado_em) VALUES (?, '5511900000099', ?, 'text', ?)")->execute([$wamid, $direcao, $criadoEm]);
+};
+$inserirEvento('ultima.in.1', 'in', '2099-01-01 10:00:00');
+$inserirEvento('ultima.in.2', 'in', '2099-01-01 12:30:00');
+$inserirEvento('ultima.out.1', 'out', '2099-01-02 08:00:00');
+conferir('Última mensagem recebida: a mais recente de cliente, sem contar o que o bot enviou', $conector->ultimaRecebida(), '2099-01-01 12:30:00');
+conferir('A data sai em ISO para o painel', App\Core\Relogio::iso($conector->ultimaRecebida()), '2099-01-01T12:30:00Z');
+$pdoQr->exec("DELETE FROM whatsapp_eventos WHERE telefone = '5511900000099'");
+conferir('Sem mensagem de cliente nenhuma (do teste): volta ao que havia antes', $conector->ultimaRecebida(), $antesDaUltima);
+
 // A fila de avisos.
 $pedidoDoAviso = (int) $pdoQr->query('SELECT id FROM pedidos ORDER BY id LIMIT 1')->fetchColumn();
 $foneQr = '5511987654321';
