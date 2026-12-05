@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
-const { telefoneDe, textoDe, localDe, segundosDe, audioDe, variantesDoTelefone } = require('./util');
+const { telefoneDe, textoDe, localDe, segundosDe, audioDe, variantesDoTelefone, escolherVersao } = require('./util');
 const { criarServidor } = require('./servidor');
 
 test('variantesDoTelefone: celular com e sem o 9; fixo e número de fora vão como vieram (D126)', () => {
@@ -114,4 +114,14 @@ test('audioDe: mensagem de voz curta, longa demais e o que não é áudio (D120)
   assert.deepEqual(audioDe({ audioMessage: { seconds: 30, fileLength: { toNumber: () => 900000 } } }), { segundos: 30, longo: true });
   assert.equal(audioDe({ conversation: 'oi' }), null);
   assert.equal(audioDe(undefined), null);
+});
+
+test('escolherVersao: só vale a versão marcada como atual; sem nenhuma, fica a última boa (405 com versão velha)', async () => {
+  const atual = async () => ({ version: [2, 3000, 1057568012], isLatest: true });
+  const embutida = async () => ({ version: [2, 3000, 1043857760], isLatest: false });   // como o Baileys devolve na falha (404)
+  const quebrada = async () => { throw new Error('rede'); };
+  assert.deepEqual(await escolherVersao([embutida, atual]), [2, 3000, 1057568012]);
+  assert.deepEqual(await escolherVersao([quebrada, atual]), [2, 3000, 1057568012]);
+  assert.deepEqual(await escolherVersao([embutida, quebrada], [2, 3000, 1050000000]), [2, 3000, 1050000000]);
+  assert.equal(await escolherVersao([embutida, quebrada]), undefined);
 });

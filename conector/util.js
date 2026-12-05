@@ -58,4 +58,22 @@ function variantesDoTelefone(telefone) {
   return /^[6-9]/.test(resto) ? [d, `55${ddd}9${resto}`] : [d];
 }
 
-module.exports = { telefoneDe, textoDe, localDe, segundosDe, audioDe, variantesDoTelefone, AUDIO_MAX_SEGUNDOS, AUDIO_MAX_BYTES };
+/**
+ * A versão do WhatsApp Web com que o conector se apresenta. Com versão velha o WhatsApp recusa o registro (405) e o QR
+ * nunca aparece. Cada fonte devolve {version, isLatest} como as funções do Baileys, que não lançam erro: na falha devolvem
+ * a versão embutida com isLatest false, e por isso só vale a que diz isLatest. Sem nenhuma, fica a última que funcionou;
+ * sem essa também, undefined (o Baileys usa a embutida).
+ * @param {Array<() => Promise<{version: number[], isLatest: boolean}>>} fontes em ordem de preferência
+ * @param {number[]|undefined} ultimaBoa
+ */
+async function escolherVersao(fontes, ultimaBoa) {
+  for (const fonte of fontes) {
+    try {
+      const r = await fonte();
+      if (r?.isLatest && Array.isArray(r.version) && r.version.length === 3) return r.version;
+    } catch { /* tenta a próxima */ }
+  }
+  return ultimaBoa;
+}
+
+module.exports = { telefoneDe, textoDe, localDe, segundosDe, audioDe, variantesDoTelefone, escolherVersao, AUDIO_MAX_SEGUNDOS, AUDIO_MAX_BYTES };
