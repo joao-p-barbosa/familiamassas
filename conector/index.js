@@ -9,9 +9,9 @@ const path = require('node:path');
 const fs = require('node:fs');
 const pino = require('pino');
 const QRCode = require('qrcode');
-const { default: makeWASocket, DisconnectReason, fetchLatestBaileysVersion, useMultiFileAuthState, Browsers, normalizeMessageContent, downloadMediaMessage } = require('@whiskeysockets/baileys');
+const { default: makeWASocket, DisconnectReason, fetchLatestWaWebVersion, fetchLatestBaileysVersion, useMultiFileAuthState, Browsers, normalizeMessageContent, downloadMediaMessage } = require('@whiskeysockets/baileys');
 const { criarServidor } = require('./servidor');
-const { telefoneDe, textoDe, localDe, segundosDe, audioDe, variantesDoTelefone, AUDIO_MAX_BYTES } = require('./util');
+const { telefoneDe, textoDe, localDe, segundosDe, audioDe, variantesDoTelefone, escolherVersao, AUDIO_MAX_BYTES } = require('./util');
 const { criarRegistroDeEnviadas, podeSerDaEquipe, criarVigia } = require('./equipe');
 const { criarMedidorDeSilencio } = require('./silencio');
 
@@ -36,6 +36,8 @@ let sock = null;
 let reconectando = false;
 let tentativas = 0;
 let auth = null;
+let pool = null;
+let versaoWa;   // a última versão do WhatsApp Web que deu para descobrir (vale se a busca falhar numa reconexão)
 const silencio = criarMedidorDeSilencio({ limiteMs: SILENCIO_MIN * 60_000 });
 
 // ---------- Site ----------
@@ -112,8 +114,8 @@ async function abrirAuth() {
   if (process.env.DATABASE_URL) {
     const { Pool } = require('pg');
     const { authNoPostgres } = require('./auth-pg');
-    // Conexão direta do Neon (sem "-pooler"), como o PHP faz.
-    const pool = new Pool({ connectionString: process.env.DATABASE_URL.replace(/-pooler(?=\.)/, ''), max: 2 });
+    // Conexão direta do Neon (sem "-pooler"), como o PHP faz. Um pool só: abrirAuth roda de novo a cada pareamento apagado.
+    pool ??= new Pool({ connectionString: process.env.DATABASE_URL.replace(/-pooler(?=\.)/, ''), max: 2 });
     return authNoPostgres(pool);
   }
   const pasta = process.env.CONECTOR_AUTH_DIR || path.join(__dirname, '.auth');
@@ -124,15 +126,20 @@ async function abrirAuth() {
 // ---------- WhatsApp ----------
 async function conectar() {
   auth ??= await abrirAuth();
-  let version;
-  try {
-    ({ version } = await fetchLatestBaileysVersion());
-  } catch { /* sem a versão mais nova, o Baileys usa a que vem nele */ }
+  // Em 12/2026 o endereço do fetchLatestBaileysVersion (GitHub) passou a dar 404 e ele devolvia, sem erro, a versão embutida
+  // no rc14, que o WhatsApp recusa (405): o conector ficava "desconectado" sem nunca gerar QR. A fonte principal é o próprio
+  // WhatsApp Web; o GitHub fica de reserva.
+  const limite = () => ({ signal: AbortSignal.timeout(10_000) });
+  const versao = await escolherVersao([() => fetchLatestWaWebVersion(limite()), () => fetchLatestBaileysVersion(limite())], versaoWa);
+  if (versao) versaoWa = versao;
+  else console.error('[conector] não deu para descobrir a versão atual do WhatsApp Web: usando a do Baileys, que pode ser recusada (405)');
   sock = makeWASocket({
-    version,
+    version: versao,
     auth: auth.state,
     logger: log,
-    browser: Browsers.macOS('Desktop'),
+    // Não use Browsers.macOS('Desktop'): desde 12/2026 o WhatsApp fecha a conexão (428) antes do QR com ele, em qualquer
+    // versão do Baileys. Ubuntu/Chrome gera o QR e aceita o pareamento por código (D137).
+    browser: Browsers.ubuntu('Chrome'),
     markOnlineOnConnect: false,   // o celular da loja continua recebendo as notificações normalmente
     syncFullHistory: false,
     // Status (stories) dos contatos do celular da loja não interessam ao bot. Sem isto o conector recebia todos, e o WhatsApp
@@ -155,6 +162,9 @@ async function conectar() {
     }
     if (u.connection === 'close') {
       const codigo = u.lastDisconnect?.error?.output?.statusCode;
+      // Sem o código, o log só dizia "desconectado" e não havia como saber por quê (405 = versão recusada, 401 = aparelho
+      // desconectado no celular, 428 = o WhatsApp fechou a conexão, 440 = outro conector, 515 = reinício depois do pareamento).
+      console.log(`[conector] conexão fechada (código ${codigo ?? '?'}: ${String(u.lastDisconnect?.error?.message ?? '-').slice(0, 80)})`);
       const descartadas = saida.limparFila();
       if (descartadas > 0) console.log(`[conector] ${descartadas} mensagem(ns) na fila de envio descartada(s) com a queda`);
       qr = null;
