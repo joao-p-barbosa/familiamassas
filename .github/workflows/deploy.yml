@@ -1,0 +1,40 @@
+name: Deploy VPS
+
+# Todo push na main (merge de PR incluído) atualiza a VPS. "Run workflow" na aba Actions refaz o deploy sem commit novo.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Merges seguidos entram na fila em vez de atropelar o deploy em andamento.
+concurrency:
+  group: deploy-vps
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Preparar o SSH
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_HOST_KEY: ${{ secrets.VPS_HOST_KEY }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          printf '%s\n' "$VPS_HOST_KEY" > ~/.ssh/known_hosts
+
+      # A chave só executa o familiamassas-deploy (comando forçado no authorized_keys do usuário "deploy"),
+      # por isso não há comando aqui: o servidor atualiza a main e sobe os contêineres.
+      - name: Publicar na VPS
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+        run: |
+          ssh -i ~/.ssh/id_deploy \
+            -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            deploy@"$VPS_HOST"

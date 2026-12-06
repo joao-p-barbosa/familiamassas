@@ -1629,3 +1629,98 @@ details.bloco[open] > summary svg {
   background: var(--cor-acento);
   color: var(--cor-acento-texto);
 }
+
+/* ---------- Comanda da mesa (D143) ---------- */
+.comandas {
+  display: grid;
+  margin: var(--e-3) 0 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--cor-borda);
+  border-radius: var(--raio-2);
+  background: var(--cor-superficie);
+}
+.comandas > .campo__rotulo {
+  padding: var(--e-3) var(--e-4) 0;
+}
+.comanda-opcao {
+  position: relative;
+  display: block;
+  padding: var(--e-4);
+  border-top: 1px solid var(--cor-borda);
+  cursor: pointer;
+}
+.comanda-opcao:first-of-type {
+  border-top: 0;
+}
+.comanda-opcao__entrada {
+  position: absolute;
+  opacity: 0;
+}
+.comanda-opcao:has(.comanda-opcao__entrada:checked) {
+  background: var(--cor-acento-suave);
+  box-shadow: inset 4px 0 0 var(--cor-acento);
+}
+.comanda-opcao:has(.comanda-opcao__entrada:focus-visible) {
+  outline: 2px solid var(--cor-foco);
+  outline-offset: -2px;
+}
+.comanda-opcao__corpo {
+  display: grid;
+  gap: var(--e-2);
+}
+.comanda-opcao__titulo {
+  font-size: var(--texto-3);
+}
+.comanda-opcao__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--e-2);
+  font-size: var(--texto-2);
+  color: var(--cor-texto-2);
+}
+.comanda-opcao__selo {
+  padding: 0 var(--e-3);
+  border-radius: 999px;
+  background: var(--cor-sucesso-suave);
+  color: var(--cor-sucesso);
+  font-weight: 700;
+}
+.comanda-opcao__nomes {
+  font-size: var(--texto-2);
+  overflow-wrap: anywhere;
+}
+/* Sugestão de bebida na revisão do pedido. */
+.sugestao-bebida__lista {
+  display: grid;
+  margin: 0 0 var(--e-3);
+  padding: 0;
+  list-style: none;
+}
+.sugestao-bebida__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--e-3);
+  padding: var(--e-3) 0;
+  border-bottom: 1px solid var(--cor-borda);
+}
+.sugestao-bebida__item:last-child {
+  border-bottom: 0;
+}
+.sugestao-bebida__nome {
+  display: grid;
+  font-weight: 600;
+}
+.sugestao-bebida__preco {
+  font-size: var(--texto-2);
+  font-weight: 400;
+  color: var(--cor-texto-2);
+  font-variant-numeric: tabular-nums;
+}
+.sugestao-bebida__acoes {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--e-3);
+}

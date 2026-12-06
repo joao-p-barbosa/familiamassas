@@ -2624,3 +2624,237 @@ button.dia:active {
 .lista-simples li + li {
   margin-top: var(--e-1);
 }
+
+/* ---------- Comanda do Salão (D143) ---------- */
+.cartao-comanda__nomes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--e-1) var(--e-3);
+  font-size: var(--texto-2);
+  color: var(--cor-texto-2);
+  overflow-wrap: anywhere;
+}
+.cartao-comanda__hora {
+  font-variant-numeric: tabular-nums;
+}
+.cartao-comanda__valores {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--e-2);
+  margin: var(--e-2) 0 0;
+}
+.cartao-comanda__valores > div {
+  padding: var(--e-2);
+  border-radius: var(--raio-1);
+  background: var(--cor-superficie-2);
+  text-align: center;
+}
+.cartao-comanda__valores dt {
+  font-size: var(--texto-1);
+  color: var(--cor-texto-2);
+}
+.cartao-comanda__valores dd {
+  margin: 0;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.cartao-comanda__pendente dd {
+  color: var(--cor-perigo);
+}
+.comanda-totais {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--e-2);
+  margin: 0;
+}
+.comanda-totais > div {
+  padding: var(--e-3);
+  border: 1px solid var(--cor-borda);
+  border-radius: var(--raio-2);
+  background: var(--cor-superficie);
+  text-align: center;
+}
+.comanda-totais dt {
+  font-size: var(--texto-1);
+  color: var(--cor-texto-2);
+}
+.comanda-totais dd {
+  margin: 0;
+  font-size: var(--texto-4);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.comanda-totais__pendente dd {
+  color: var(--cor-perigo);
+}
+.comanda-pessoas {
+  display: grid;
+  gap: var(--e-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.comanda-pessoa {
+  padding: var(--e-3) var(--e-4);
+  border: 1px solid var(--cor-borda);
+  border-radius: var(--raio-2);
+  background: var(--cor-superficie);
+}
+.comanda-pessoa--sem {
+  margin-top: var(--e-3);
+  border-color: var(--cor-alerta);
+  background: var(--cor-alerta-suave);
+}
+.comanda-pessoa__topo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--e-2);
+}
+.comanda-pessoa__valor {
+  margin-left: auto;
+  font-weight: 800;
+}
+.comanda-pessoa__itens {
+  display: grid;
+  gap: var(--e-1);
+  margin: var(--e-2) 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--texto-2);
+}
+.comanda-pessoa__linha {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--e-3);
+}
+.comanda-pessoa__linha--paga {
+  color: var(--cor-texto-2);
+}
+.comanda-barra {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--e-3);
+}
+.comanda-grupo__nome {
+  margin: var(--e-3) 0 var(--e-1);
+  font-size: var(--texto-3);
+  font-weight: 800;
+}
+.comanda-grupo--sem .comanda-grupo__nome {
+  color: var(--cor-alerta);
+}
+.cobraveis {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--cor-borda);
+  border-radius: var(--raio-2);
+  background: var(--cor-superficie);
+}
+.cobravel {
+  display: grid;
+  grid-template-columns: 1.75rem 1fr auto auto;
+  align-items: center;
+  gap: var(--e-3);
+  padding: var(--e-2) var(--e-3);
+  border-bottom: 1px solid var(--cor-borda);
+}
+.cobravel:last-child {
+  border-bottom: 0;
+}
+.cobravel--paga {
+  background: var(--cor-superficie-2);
+  color: var(--cor-texto-2);
+}
+.cobravel__caixa {
+  width: 1.375rem;
+  height: 1.375rem;
+}
+.cobravel__nome {
+  overflow-wrap: anywhere;
+}
+.comanda-receber {
+  display: grid;
+  gap: var(--e-3);
+  padding: var(--e-4);
+  border: 2px solid var(--cor-acento);
+  border-radius: var(--raio-2);
+  background: var(--cor-acento-suave);
+}
+.comanda-receber__topo {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--e-3);
+}
+.comanda-forma {
+  display: grid;
+  grid-template-columns: minmax(7rem, 9rem) 1fr auto;
+  gap: var(--e-2);
+  align-items: center;
+}
+.comanda-forma > span {
+  font-weight: 600;
+}
+label.comanda-forma {
+  grid-template-columns: 1fr minmax(6rem, 9rem);
+}
+.comanda-ok {
+  margin: 0;
+  font-size: var(--texto-2);
+  font-weight: 700;
+  color: var(--cor-sucesso);
+}
+.comanda-falta {
+  margin: 0;
+  font-size: var(--texto-2);
+  font-weight: 700;
+  color: var(--cor-perigo);
+}
+.comanda-quem {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--e-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.comanda-quem > legend {
+  width: 100%;
+  margin-bottom: var(--e-2);
+  padding: 0;
+}
+.comanda-quem__pessoa {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--e-2);
+  padding: var(--e-2) var(--e-3);
+  border: 1.5px solid var(--cor-borda);
+  border-radius: 999px;
+  background: var(--cor-superficie);
+  cursor: pointer;
+}
+.comanda-quem__pessoa:has(input:checked) {
+  border-color: var(--cor-acento);
+  background: var(--cor-acento-suave);
+}
+.comanda-historico__linha {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--e-3);
+}
+.comanda-desfeito {
+  color: var(--cor-texto-2);
+  text-decoration: line-through;
+}
+.comanda-desfeito .selo {
+  text-decoration: none;
+}
+.comanda-dica {
+  text-align: center;
+}

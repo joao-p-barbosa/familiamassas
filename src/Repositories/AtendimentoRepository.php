@@ -31,7 +31,10 @@ final class AtendimentoRepository
                 "INSERT INTO atendimentos (cliente_nome, modalidade, mesa, status, aberto_por, aberto_em, atualizado_em) VALUES (?, ?, ?, 'aberto', ?, ?, ?)",
                 [$atendimento['cliente_nome'], $atendimento['modalidade'], $atendimento['mesa'], $usuarioId, $agora, $agora],
             );
-            return ['atendimento_id' => $id] + $this->pedidos->inserir($pdo, $pedido + ['atendimento_id' => $id], $itens, $usuarioId);
+            // D143: a pessoa do atendimento é o responsável da comanda (a atendente pode pôr mais gente depois).
+            $responsavel = Banco::inserir($pdo, "INSERT INTO participantes (atendimento_id, nome, papel, status, token, entrou_em) VALUES (?, ?, 'responsavel', 'ativo', ?, ?)",
+                [$id, $atendimento['cliente_nome'], bin2hex(random_bytes(16)), $agora]);
+            return ['atendimento_id' => $id] + $this->pedidos->inserir($pdo, $pedido + ['atendimento_id' => $id, 'participante_id' => $responsavel], $itens, $usuarioId);
         });
     }
 
@@ -49,7 +52,12 @@ final class AtendimentoRepository
             if ($guarda->rowCount() === 0) {
                 return null;
             }
-            return $this->pedidos->inserir($pdo, $pedido + ['atendimento_id' => $atendimentoId], $itens, $usuarioId);
+            // D143: com uma pessoa só na comanda, o que a atendente acrescenta é dela; com várias, fica "sem pessoa" até associar.
+            $pessoas = $pdo->prepare("SELECT id FROM participantes WHERE atendimento_id = ? AND status = 'ativo'");
+            $pessoas->execute([$atendimentoId]);
+            $pessoas = $pessoas->fetchAll(\PDO::FETCH_COLUMN);
+            $dono = count($pessoas) === 1 ? (int) $pessoas[0] : null;
+            return $this->pedidos->inserir($pdo, $pedido + ['atendimento_id' => $atendimentoId, 'participante_id' => $dono], $itens, $usuarioId);
         });
     }
 

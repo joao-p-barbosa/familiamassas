@@ -880,6 +880,14 @@ $vendaConta = array_values(array_filter($fat->vendas(date('Y-m-d'), date('Y-m-d'
 conferir('Faturamento: a comanda é uma venda do que foi recebido, com o valor de cada forma (Pix, Cartão e Dinheiro)', [$vendaConta['valor_centavos'] ?? null, $vendaConta['pagamentos'] ?? null, $vendaConta['pagamento'] ?? null, $vendaConta['pagamento_rotulo'] ?? null], [3690, ['pix' => 1000, 'cartao' => 690, 'dinheiro' => 2000], 'misto', 'Pix + Cartão + Dinheiro']);
 $dia = $fat->resumoDoDia(date('Y-m-d'));
 conferir('O resumo do dia soma cada forma só com a sua parte (o dinheiro entra no caixa)', array_column(array_column($dia['por_pagamento'], null, 'chave'), 'total_centavos', 'chave')['dinheiro'] >= 2000, true);
+// Conta aberta pela atendente: a pessoa vira o responsável; com uma pessoa só o que ela acrescenta é dela, com várias fica sem pessoa.
+$bruno = $salao->abrir(['cliente' => ['nome' => 'Bruno'], 'modalidade' => 'mesa', 'itens' => $tiramisu], $atendente);
+$salao->adicionarPedido($bruno['id'], ['itens' => $tiramisu], $atendente);
+$donos1 = array_column($cobranca->cobraveis($bruno['id']), 'participante_id');
+$salao->adicionarPessoa($bruno['id'], ['nome' => 'Carla']);
+$salao->adicionarPedido($bruno['id'], ['itens' => $tiramisu], $atendente);
+$donos2 = array_column($cobranca->cobraveis($bruno['id']), 'participante_id');
+conferir('Conta aberta pela atendente tem o responsável; com 1 pessoa o que entra é dela, com 2 fica sem pessoa', [array_column($comandasRepo->participantes($bruno['id']), 'papel'), count(array_unique($donos1)), $donos1[0] !== null, $donos2[2]], [['responsavel', 'participante'], 1, true, null]);
 // Item de uma comanda fechada por quem já pagou tudo: sem diferença, sem motivo.
 $limpo = $pedidos->criar($mesa('Zeca', ['acao' => 'criar']));
 $cl = $limpo['comanda']['atendimento_id'];
@@ -2423,7 +2431,11 @@ $pdoL->prepare('INSERT INTO whatsapp_eventos (wamid, telefone, direcao, tipo, pa
 $pdoL->prepare('INSERT INTO whatsapp_sessoes (telefone, etapa, dados, atualizado_em) VALUES (?, ?, ?, ?)')->execute(['5521977776666', 'carrinho', '{}', $haDias(10)]);
 $pdoL->prepare('INSERT INTO tentativas_login (chave, tentativas, bloqueado_ate, atualizado_em) VALUES (?, 1, NULL, ?)')->execute(['ip:203.0.113.9', $haDias(10)]);
 
+$pdoL->prepare('UPDATE atendimentos SET encerrado_em = ? WHERE id = ?')->execute([$haDias(400), $c2]);   // a comanda encerrada há mais de um ano (D143)
 $guarda = $priv->aplicarRetencao();
+conferir('Guarda (D143): o nome de quem estava numa comanda encerrada há muito tempo some; o de uma comanda aberta fica', [
+    array_unique(array_column($comandasRepo->participantes($c2), 'nome')), array_column($comandasRepo->participantes($c1), 'nome')[0], $guarda['participantes'] > 0,
+], [['Cliente'], 'João Pedro', true]);
 $pedidoL = static function (int $id) use ($pdoL): array {
     $c = $pdoL->prepare('SELECT cliente_nome, cliente_telefone, endereco_rua, entrega_lat, observacoes, total_centavos, cliente_id FROM pedidos WHERE id = ?');
     $c->execute([$id]);
@@ -2553,6 +2565,12 @@ $aplicadas = App\Core\Banco::migrar($antigo, $arquivoAntigo);
 conferir('Banco da versão 1 recebe as migrações 002 a 021', $aplicadas, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]);
 // D142 (migração 020): nascem os 3 perfis e todo usuário existente ganha o perfil do seu nível.
 conferir('Banco antigo: 3 perfis criados e nenhum usuário sem perfil', [(int) $antigo->query('SELECT COUNT(*) FROM perfis')->fetchColumn(), (int) $antigo->query('SELECT COUNT(*) FROM usuarios WHERE perfil_id IS NULL')->fetchColumn(), (int) $antigo->query("SELECT COUNT(*) FROM usuarios u JOIN perfis p ON p.id = u.perfil_id WHERE p.nivel = u.perfil")->fetchColumn() === (int) $antigo->query('SELECT COUNT(*) FROM usuarios')->fetchColumn()], [3, 0, true]);
+// D143 (migração 021): conta aberta antiga ganha o responsável (o nome dela) e os pedidos ficam ligados a ele.
+conferir('Banco antigo: toda conta aberta tem um responsável e os pedidos dela ficam ligados a ele', [
+    (int) $antigo->query("SELECT COUNT(*) FROM atendimentos a WHERE a.status = 'aberto' AND NOT EXISTS (SELECT 1 FROM participantes p WHERE p.atendimento_id = a.id)")->fetchColumn(),
+    (int) $antigo->query("SELECT COUNT(*) FROM pedidos o JOIN atendimentos a ON a.id = o.atendimento_id WHERE a.status = 'aberto' AND o.participante_id IS NULL")->fetchColumn(),
+    (int) $antigo->query("SELECT COUNT(*) FROM atendimentos WHERE status = 'aberto'")->fetchColumn() === (int) $antigo->query("SELECT COUNT(*) FROM participantes WHERE papel = 'responsavel'")->fetchColumn(),
+], [0, 0, true]);
 // D139 (migração 017): os 4 pedidos antigos são do mesmo dia da loja e ganham 1 a 4 pela ordem; o contador guarda o último.
 conferir('Pedidos antigos ganharam o número do dia (1 a 4) e o contador ficou em 4', [$antigo->query('SELECT GROUP_CONCAT(numero_dia) FROM (SELECT numero_dia FROM pedidos ORDER BY id)')->fetchColumn(), (int) $antigo->query('SELECT ultimo FROM contador_pedidos_dia')->fetchColumn()], ['1,2,3,4', 4]);
 conferir('A versão do banco passa a ser a atual', (int) $antigo->query('PRAGMA user_version')->fetchColumn(), App\Core\Banco::VERSAO_DO_ESQUEMA);

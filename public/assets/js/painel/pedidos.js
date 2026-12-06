@@ -9,6 +9,7 @@
 import { $, $$, esc, delegar, menosMovimento } from '../shared/dom.js';
 import { icone } from '../shared/icones.js';
 import { reais, minutosDesde, duracao, plural, hora } from '../shared/formato.js';
+import { api } from '../shared/api.js';
 import { avisar } from '../shared/avisos.js';
 import { FLUXOS, STATUS, ACAO_PARA, TIPOS, ORIGENS, PAGAMENTOS, encerrado, proximaEtapa, resumoMontagem, rotuloDoTipo, podeEditar } from '../shared/pedido.js';
 import { segundosDeProducao, minutosDe, faixaDeTempo, emProducao } from '../shared/tempo.js';
@@ -17,7 +18,8 @@ import { fonte, ouvir, recemChegados, imprimirPendentes } from './servicos.js';
 import { ferramentasHtml, ligarFerramentas, atualizarConexao } from './ferramentas.js';
 import { abrirDetalhe, pedirMovimento, SELO_STATUS } from './detalhe.js';
 import { abrirNovoAtendimento } from './salao-novo.js';
-import { abrirConta, abrirFechamento } from './salao-conta.js';
+import { abrirConta, atualizarContaAberta } from './salao-conta.js';
+import { MODALIDADES, FASES, rotuloDaModalidade } from '../shared/atendimento.js';
 import { navegar, limparConsulta } from './roteador.js';
 
 const conteudo = recipienteDaTela();   // o contêiner desta tela (criado pelo roteador)
@@ -26,7 +28,7 @@ const TODAS_AS_COLUNAS = [
   { id: 'novo', titulo: 'Novos', status: ['novo'], vazio: 'Pedido novo aparece aqui sozinho.' },
   { id: 'em_preparo', titulo: 'Em preparo', status: ['em_preparo'], vazio: 'Nada em preparo.' },
   { id: 'pronto', titulo: 'Prontos', status: ['pronto', 'saiu_entrega', 'aguardando_retirada'], vazio: 'Nenhum pedido esperando.' },
-  { id: 'salao', titulo: 'Salão', salao: true, vazio: 'Pedido feito pela atendente (mesa ou pra viagem) aparece aqui.' },
+  { id: 'salao', titulo: 'Salão', salao: true, vazio: 'As comandas abertas (mesa ou pra viagem) aparecem aqui.' },
 ];
 // A atendente vê só o Kanban do Salão (D93); o proprietário vê as quatro colunas.
 const COLUNAS = ehAdmin ? TODAS_AS_COLUNAS : TODAS_AS_COLUNAS.filter((c) => c.salao);
@@ -36,6 +38,69 @@ const doSalao = (p) => p.origem === 'balcao' || p.atendimento_id != null;
 /** Fica na coluna Salão enquanto anda ou, se já foi servido, enquanto a conta dele estiver aberta. */
 const naColunaSalao = (p) => doSalao(p) && (!encerrado(p.status) || (p.status === 'concluido' && p.conta_aberta === true));
 const atualizarDepoisDaConta = () => fonte.sincronizar();
+
+// ---------- Salão: uma comanda por cartão (D143) ----------
+// A coluna mostra o resumo de cada comanda aberta (quem, quantas pessoas, consumido, pago e pendente); o detalhe abre ao clicar.
+// Os números vêm do servidor (GET /api/admin/atendimentos). Qualquer mudança nos pedidos (inclusive um recebimento) refaz a consulta.
+let comandas = null;           // as comandas do quadro; null = ainda não chegaram
+let buscandoComandas = false;
+let buscarDeNovo = false;
+const SELO_FASE = { cozinha: 'selo--alerta', pronto: 'selo--info', conta: 'selo--sucesso' };
+
+async function carregarComandas() {
+  if (buscandoComandas) {
+    buscarDeNovo = true;   // algo mudou no meio da consulta: busca de novo quando terminar
+    return;
+  }
+  buscandoComandas = true;
+  try {
+    const r = await api('/api/admin/atendimentos');
+    comandas = r.atendimentos.filter((a) => a.status === 'aberto');
+    desenharSalao();
+  } catch {
+    /* sem conexão agora: a faixa de conexão já avisa; a próxima mudança tenta de novo */
+  } finally {
+    buscandoComandas = false;
+    if (buscarDeNovo) {
+      buscarDeNovo = false;
+      carregarComandas();
+    }
+  }
+}
+
+function comandaHtml(a) {
+  const nomes = a.participantes.filter((p) => p.status === 'ativo').map((p) => esc(p.nome));
+  const mesa = a.modalidade === 'mesa';
+  return `
+    <article class="cartao-pedido cartao-comanda" data-salao data-comanda="${a.id}">
+      <button type="button" class="cartao-pedido__abrir" data-comanda-abrir aria-label="Abrir a comanda de ${esc(a.responsavel)}">
+        <span class="cartao-pedido__cliente">${mesa ? `Comanda de ${esc(a.responsavel)}` : esc(a.cliente_nome)}</span>
+        <span class="cartao-pedido__selos">
+          <span class="selo ${SELO_FASE[a.fase] ?? ''}">${FASES[a.fase]}</span>
+          <span class="selo cartao-pedido__modalidade">${icone(MODALIDADES[a.modalidade].icone, 14)}${esc(rotuloDaModalidade(a))}</span>
+          <span class="selo">${plural(nomes.length, 'pessoa', 'pessoas')}</span>
+          ${a.sem_pessoa_centavos > 0 ? '<span class="selo selo--alerta">Itens sem pessoa</span>' : ''}
+          ${mesa && !a.aceita_entradas ? '<span class="selo">Porta fechada</span>' : ''}
+        </span>
+        <span class="cartao-comanda__nomes">${nomes.length > 1 ? nomes.join(' · ') : ''}<span class="cartao-comanda__hora">Aberta às ${hora(a.aberto_em)}</span></span>
+        <dl class="cartao-comanda__valores">
+          <div><dt>Consumido</dt><dd class="numero">${reais(a.consumo_centavos)}</dd></div>
+          <div><dt>Pago</dt><dd class="numero">${reais(a.pago_centavos)}</dd></div>
+          <div class="${a.pendente_centavos > 0 ? 'cartao-comanda__pendente' : ''}"><dt>Pendente</dt><dd class="numero">${reais(a.pendente_centavos)}</dd></div>
+        </dl>
+      </button>
+    </article>`;
+}
+
+function desenharSalao() {
+  const coluna = COLUNAS.find((c) => c.salao);
+  if (!coluna || comandas === null) return;
+  const lista = $(`[data-lista="${coluna.id}"]`);
+  const contador = $(`[data-conta="${coluna.id}"]`);
+  if (!lista || !contador) return;   // a tela fechou no meio da consulta
+  contador.textContent = comandas.length;
+  lista.innerHTML = comandas.length === 0 ? `<p class="coluna__vazio">${coluna.vazio}</p>` : comandas.map(comandaHtml).join('');
+}
 const ROTULO_FAIXA = { atencao: 'Atenção', atrasado: 'Atrasado' };
 
 let estadoFlip = null;      // posição dos cartões antes de uma mudança (para animar)
@@ -81,6 +146,7 @@ export async function montar({ consulta } = {}) {
       if (motivo === 'conexao') return;
       if (!arrastando) desenharQuadro();
       desenharFechamento();
+      atualizarContaAberta();   // a comanda aberta no painel lateral se atualiza junto
     }),
   ];
   relogio = setInterval(atualizarTempos, 1000);
@@ -221,7 +287,11 @@ function desenharQuadro() {
   const todos = fonte.lista();
 
   for (const coluna of COLUNAS) {
-    const pedidos = coluna.salao ? todos.filter(naColunaSalao) : todos.filter((p) => !doSalao(p) && coluna.status.includes(p.status));
+    if (coluna.salao) {   // as comandas vêm de outra consulta (resumo por comanda), não da lista de pedidos
+      carregarComandas();
+      continue;
+    }
+    const pedidos = todos.filter((p) => !doSalao(p) && coluna.status.includes(p.status));
     const lista = $(`[data-lista="${coluna.id}"]`);
     $(`[data-conta="${coluna.id}"]`).textContent = pedidos.length;
     if (pedidos.length === 0) {
@@ -344,9 +414,6 @@ delegar(conteudo, 'click', '[data-novo-salao]', () => abrirNovoAtendimento());
 // D125: o cliente errou o pedido. Abre a tela de produtos com os itens dele; ao salvar, o cartão volta com "Editado".
 delegar(conteudo, 'click', '[data-editar]', (e, botao) => navegar(`/painel/atendimento?editar=${botao.closest('[data-id]').dataset.id}`));
 
-// Conta do salão (o atendimento do cliente): ver, somar produtos e fechar com o pagamento.
-const atendimentoDoCartao = (botao) => fonte.pedidos.get(Number(botao.closest('[data-id]').dataset.id))?.atendimento_id;
-delegar(conteudo, 'click', '[data-conta-ver]', (e, botao) => abrirConta(atendimentoDoCartao(botao), { aoMudar: atualizarDepoisDaConta }));
-delegar(conteudo, 'click', '[data-conta-fechar]', (e, botao) => abrirFechamento(atendimentoDoCartao(botao), { aoMudar: atualizarDepoisDaConta }));
-delegar(conteudo, 'click', '[data-conta-adicionar]', (e, botao) => navegar(`/painel/atendimento?id=${atendimentoDoCartao(botao)}`));
+// Comanda do salão (o atendimento): o cartão é o resumo; ao clicar abre o detalhe, onde se acrescenta, recebe e encerra.
+delegar(conteudo, 'click', '[data-comanda-abrir]', (e, botao) => abrirConta(Number(botao.closest('[data-comanda]').dataset.comanda), { aoMudar: atualizarDepoisDaConta }));
 

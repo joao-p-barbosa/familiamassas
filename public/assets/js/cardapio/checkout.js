@@ -6,11 +6,12 @@ import { reais, telefone as formatarTelefone, centavosDeTexto, textoDeCentavos, 
 import { api } from '../shared/api.js';
 import { avisar } from '../shared/avisos.js';
 import { PAGAMENTOS, PAGAMENTOS_DO_CLIENTE, linhasMontagem, linkComoChegar } from '../shared/pedido.js';
-import { estado, totaisDoCarrinho as totaisSemLocal, esvaziarCarrinho, recarregarCardapio } from './estado.js';
+import { estado, totaisDoCarrinho as totaisSemLocal, esvaziarCarrinho, recarregarCardapio, adicionarAoCarrinho, removerLinha } from './estado.js';
 import { taxaDeEntrega, kmTexto } from '../shared/taxa.js';
 import { escolherNoMapa } from './mapa.js';
 
 const CHAVE_CLIENTE = 'fm_cliente_v1';
+const CHAVE_COMANDA = 'fm_comanda_v1';   // D143: a comanda em que este aparelho está: { atendimento_id, token, nome, responsavel }
 const visaoCardapio = $('#visao-cardapio');
 const visaoCheckout = $('#visao-checkout');
 const barra = $('#barra-carrinho');
@@ -28,6 +29,16 @@ dados.precisa_troco = null;
 dados.lat = null;
 dados.lng = null;
 let enviando = false;
+// Comanda (D143): quem pede na mesa cria uma comanda, entra numa que já existe ou continua a que este aparelho já tem.
+let comandaSalva = guardado.ler(CHAVE_COMANDA);
+let comandas = null;           // as comandas abertas (GET /api/comandas); null = ainda não carregou
+let comandasComErro = false;
+let chaveDoEnvio = novaChave();   // o mesmo envio repetido (rede ruim, duplo toque) não cria outra pessoa na comanda
+dados.comanda_modo = comandaSalva ? 'continuar' : 'criar';
+dados.comanda_id = null;
+function novaChave() {
+  return globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`;
+}
 let corrigindoEndereco = false;   // o endereço lido do mapa fica resumido; "Corrigir" abre os campos
 
 // A taxa pode depender da distância do ponto marcado (D98).
@@ -42,6 +53,10 @@ const naMesa = () => dados.tipo === 'mesa';
 
 export function abrirCheckout() {
   if (!estado.loja.tipos_pedido.includes(dados.tipo)) dados.tipo = estado.loja.tipos_pedido[0] ?? null;
+  comandaSalva = guardado.ler(CHAVE_COMANDA);
+  if (dados.comanda_modo === 'continuar' && !comandaSalva) dados.comanda_modo = 'criar';
+  chaveDoEnvio = novaChave();
+  bebidaRecusada = false;
   if (estado.whatsapp) dados.telefone = formatarTelefone(estado.whatsapp.telefone);
   history.pushState({ visao: 'checkout' }, '');
   mostrar('checkout');
@@ -207,9 +222,70 @@ function camposDoTipo() {
       ${comoChegarHtml()}`;
   }
   if (dados.tipo === 'mesa') {
-    return `<p class="bloco__nota">${icone('talheres', 16)}<span>Você está no restaurante: é só dizer o seu nome. A atendente leva o pedido até a sua mesa e você paga na conta, no fim.</span></p>`;
+    return comandaHtml();
   }
   return '';
+}
+
+// ---------- Comanda (mesa, D143) ----------
+const horaDaComanda = (iso) => (iso ? new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '');
+
+/** As três escolhas de quem pede na mesa: continuar a comanda do aparelho, criar uma nova ou entrar numa que já existe. */
+function comandaHtml() {
+  const modos = [
+    ...(comandaSalva ? [['continuar', `Continuar na comanda de ${esc(comandaSalva.responsavel)}`, `Pedindo como ${esc(comandaSalva.nome)}.`]] : []),
+    ['criar', 'Criar nova comanda', 'Você abre a comanda e quem está com você entra nela.'],
+    ['entrar', 'Entrar em uma comanda', 'Alguém da sua mesa já abriu a comanda.'],
+  ];
+  return `
+    <p class="bloco__nota">${icone('talheres', 16)}<span>Você está no restaurante: diga o seu nome e a comanda. A atendente leva o pedido até vocês.</span></p>
+    <fieldset class="grupo-opcoes">
+      <legend class="so-leitor">Comanda</legend>
+      ${modos.map(([valor, titulo, ajuda]) => `
+        <label class="opcao">
+          <input class="opcao__entrada" type="radio" name="comanda_modo" value="${valor}" ${dados.comanda_modo === valor ? 'checked' : ''}>
+          <span class="opcao__marca">${icone('check', 14)}</span>
+          <span class="opcao__corpo"><span class="opcao__titulo">${titulo}</span><span class="opcao__detalhe">${ajuda}</span></span>
+        </label>`).join('')}
+    </fieldset>
+    <div id="lista-comandas">${dados.comanda_modo === 'entrar' ? listaDeComandasHtml() : ''}</div>
+    <span class="campo__erro" id="erro-comanda" hidden></span>`;
+}
+
+function listaDeComandasHtml() {
+  if (comandasComErro) {
+    return `<p class="bloco__nota">${icone('alerta', 16)}<span>Não deu para ver as comandas. <button type="button" class="link" data-acao="atualizar-comandas">Tentar de novo</button></span></p>`;
+  }
+  if (comandas === null) return '<p class="campo__ajuda" role="status">Buscando as comandas abertas...</p>';
+  if (comandas.length === 0) {
+    return `<p class="bloco__nota">${icone('info', 16)}<span>Nenhuma comanda aberta agora. Crie uma nova, ou <button type="button" class="link" data-acao="atualizar-comandas">atualize a lista</button>.</span></p>`;
+  }
+  return `
+    <fieldset class="comandas" aria-label="Comandas abertas">
+      <legend class="campo__rotulo">Escolha a sua mesa pelos nomes</legend>
+      ${comandas.map((c) => `
+        <label class="comanda-opcao">
+          <input class="comanda-opcao__entrada" type="radio" name="comanda_id" value="${c.id}" ${dados.comanda_id === c.id ? 'checked' : ''}>
+          <span class="comanda-opcao__corpo">
+            <strong class="comanda-opcao__titulo">Comanda de ${esc(c.responsavel)}</strong>
+            <span class="comanda-opcao__meta">${icone('relogio', 14)}Iniciada às ${horaDaComanda(c.aberto_em)}<span class="comanda-opcao__selo">${c.quantidade} ${c.quantidade === 1 ? 'pessoa' : 'pessoas'}</span></span>
+            <span class="comanda-opcao__nomes">${c.participantes.map(esc).join(' · ')}</span>
+          </span>
+        </label>`).join('')}
+    </fieldset>`;
+}
+
+async function carregarComandas() {
+  comandasComErro = false;
+  try {
+    comandas = (await api('/api/comandas')).comandas;
+    // A escolhida pode ter lotado ou fechado desde que a lista foi vista.
+    if (dados.comanda_id !== null && !comandas.some((c) => c.id === dados.comanda_id)) dados.comanda_id = null;
+  } catch {
+    comandasComErro = true;
+  }
+  const alvo = $('#lista-comandas');
+  if (alvo && dados.comanda_modo === 'entrar') alvo.innerHTML = listaDeComandasHtml();
 }
 
 /** Abre o Google Maps (ou o app de mapas do aparelho) com o restaurante como destino. */
@@ -230,7 +306,8 @@ function lerFormulario() {
       dados[el.name] = el.value.trim();
     }
   }
-  const { observacoes, lat, lng, troco, precisa_troco: precisaTroco, ...paraGuardar } = dados;
+  if (dados.comanda_id !== null) dados.comanda_id = Number(dados.comanda_id);
+  const { observacoes, lat, lng, troco, precisa_troco: precisaTroco, comanda_modo: modoDaComanda, comanda_id: idDaComanda, ...paraGuardar } = dados;
   guardado.gravar(CHAVE_CLIENTE, paraGuardar);
 }
 
@@ -239,6 +316,7 @@ function validar() {
   const digitos = dados.telefone.replace(/\D/g, '').replace(/^55(?=\d{10,11}$)/, '');
   if (!dados.tipo) erros.tipo = 'Escolha como quer receber o pedido.';
   if (dados.nome.length < 2) erros.nome = 'Diga seu nome para chamarmos você.';
+  if (naMesa() && dados.comanda_modo === 'entrar' && dados.comanda_id === null) erros.comanda = 'Escolha a comanda em que você vai entrar (ou crie uma nova).';
   if (!naMesa() && !/^[1-9]\d9?\d{8}$/.test(digitos)) erros.telefone = 'Informe o WhatsApp com DDD, por exemplo (11) 91234-5678.';
   if (dados.tipo === 'entrega') {
     const calculo = taxaDeEntrega(estado.loja, dados);
@@ -284,7 +362,7 @@ function revisaoHtml() {
   const onde = {
     entrega: `${esc(dados.rua)}, ${esc(dados.numero)}${dados.complemento ? ` · ${esc(dados.complemento)}` : ''}<br>${esc(dados.bairro)}${dados.referencia ? `<br>Ref.: ${esc(dados.referencia)}` : ''}${dados.lat !== null ? '<br><span class="resumo-dados__leve">Local marcado no mapa</span>' : ''}`,
     retirada: esc(loja.endereco || 'Na loja'),
-    mesa: 'A atendente leva até a sua mesa',
+    mesa: esc(descricaoDaComanda()),
   }[dados.tipo];
 
   return `
@@ -310,11 +388,13 @@ function revisaoHtml() {
         </ul>
       </section>
 
+      ${sugestaoDeBebidaHtml()}
+
       <section class="bloco">
         <dl class="resumo-dados">
           <div><dt>${ROTULO_TIPO[dados.tipo]}</dt><dd>${onde}<br><span class="resumo-dados__leve">Fica pronto a partir de ${loja.preparo_min} min</span></dd></div>
           <div><dt>Quem pede</dt><dd>${esc(dados.nome)}${naMesa() ? '' : `<br>${esc(formatarTelefone(dados.telefone))}`}</dd></div>
-          <div><dt>Pagamento</dt><dd>${naMesa() ? 'Na conta, no fim' : `${PAGAMENTOS[dados.pagamento]}${troco ? `, troco para ${reais(troco)}` : dados.pagamento === 'dinheiro' ? ', sem troco' : ''}`}</dd></div>
+          ${naMesa() ? '' : `<div><dt>Pagamento</dt><dd>${PAGAMENTOS[dados.pagamento]}${troco ? `, troco para ${reais(troco)}` : dados.pagamento === 'dinheiro' ? ', sem troco' : ''}</dd></div>`}
           ${dados.tipo === 'entrega' && dados.observacoes ? `<div><dt>Observações</dt><dd>${esc(dados.observacoes)}</dd></div>` : ''}
         </dl>
       </section>
@@ -330,6 +410,56 @@ function revisaoHtml() {
       <p class="campo__erro" id="erro-envio" role="alert" hidden></p>
       <button type="button" class="botao botao--g botao--bloco botao--com-valor" data-acao="confirmar"><span>Confirmar pedido</span><span class="botao__valor">${reais(t.total)}</span></button>
     </div>`;
+}
+
+/** Para onde o pedido da mesa vai, em uma frase (a revisão e o aviso de comanda cheia usam). */
+function descricaoDaComanda() {
+  if (dados.comanda_modo === 'continuar' && comandaSalva) return `Na comanda de ${comandaSalva.responsavel}. A atendente leva até vocês`;
+  if (dados.comanda_modo === 'entrar') {
+    const c = comandas?.find((x) => x.id === dados.comanda_id);
+    return c ? `Você entra na comanda de ${c.responsavel} (${c.quantidade} ${c.quantidade === 1 ? 'pessoa' : 'pessoas'}). A atendente leva até vocês` : 'A atendente leva até a sua mesa';
+  }
+  return 'Você abre uma comanda nova e fica como responsável. A atendente leva até a sua mesa';
+}
+
+// ---------- Sugestão de bebida (revisão) ----------
+/** As bebidas disponíveis (categoria "Bebidas", itens padrão). */
+function bebidasDisponiveis() {
+  const categorias = estado.cardapio?.categorias.filter((c) => /bebida/i.test(c.nome)).map((c) => c.id) ?? [];
+  return (estado.cardapio?.itens ?? []).filter((i) => categorias.includes(i.categoria_id) && i.tipo !== 'customizavel' && i.estado === 'disponivel');
+}
+const temBebidaNoCarrinho = () => estado.carrinho.some((l) => bebidasDisponiveis().some((b) => b.id === l.item_id));
+let bebidaRecusada = false;   // "Não, obrigado": a sugestão não volta nesta revisão
+
+/** Sem bebida no pedido, oferece as bebidas com "+" e o valor que será somado. A bebida entra no pedido de quem está pedindo. */
+function sugestaoDeBebidaHtml() {
+  const bebidas = bebidasDisponiveis();
+  if (bebidas.length === 0 || bebidaRecusada) return '';
+  const nas = (id) => estado.carrinho.filter((l) => l.item_id === id).reduce((s, l) => s + l.quantidade, 0);
+  const jaEscolheu = temBebidaNoCarrinho();
+  return `
+      <section class="bloco sugestao-bebida" id="sugestao-bebida" aria-labelledby="titulo-bebida">
+        <h2 class="bloco__titulo" id="titulo-bebida">${jaEscolheu ? 'Mais alguma bebida?' : 'Vai querer uma bebida?'}</h2>
+        ${jaEscolheu ? '' : '<p class="bloco__nota"><span>Você ainda não escolheu nenhuma. Toque em + para somar ao seu pedido.</span></p>'}
+        <ul class="sugestao-bebida__lista">
+          ${bebidas.map((b) => `
+            <li class="sugestao-bebida__item">
+              <span class="sugestao-bebida__nome">${esc(b.nome)}<span class="sugestao-bebida__preco">+ ${reais(b.preco_centavos)}</span></span>
+              <span class="sugestao-bebida__acoes">
+                ${nas(b.id) > 0 ? `<button type="button" class="botao botao--secundario botao--icone" data-acao="bebida-menos" data-id="${b.id}" aria-label="Tirar uma ${esc(b.nome)}">−</button><span class="numero" aria-live="polite">${nas(b.id)}</span>` : ''}
+                <button type="button" class="botao botao--secundario botao--icone" data-acao="bebida-mais" data-id="${b.id}" aria-label="Somar uma ${esc(b.nome)} ao pedido">+</button>
+              </span>
+            </li>`).join('')}
+        </ul>
+        ${jaEscolheu ? '' : '<button type="button" class="botao botao--fantasma botao--p" data-acao="sem-bebida">Não, obrigado</button>'}
+      </section>`;
+}
+
+/** Redesenha a revisão sem levar a página para o topo (a pessoa está mexendo nas bebidas, no meio da tela). */
+function redesenharRevisao() {
+  const rolagem = window.scrollY;
+  visaoCheckout.innerHTML = revisaoHtml();
+  window.scrollTo(0, rolagem);
 }
 
 async function confirmar(botao) {
@@ -350,14 +480,37 @@ async function confirmar(botao) {
         itens: estado.carrinho.map(({ uid, ...linha }) => linha),
         total_esperado_centavos: t.total,
         t: estado.whatsapp?.t ?? '',
+        ...(naMesa() ? { comanda: corpoDaComanda() } : {}),
       },
     });
+    // A comanda fica neste aparelho: o próximo pedido da mesa sai como a mesma pessoa, sem escolher de novo.
+    if (criado.comanda) {
+      const escolhida = comandas?.find((c) => c.id === criado.comanda.atendimento_id);
+      guardado.gravar(CHAVE_COMANDA, {
+        atendimento_id: criado.comanda.atendimento_id, token: criado.comanda.token, nome: criado.comanda.nome,
+        responsavel: dados.comanda_modo === 'criar' ? criado.comanda.nome : (dados.comanda_modo === 'continuar' ? comandaSalva?.responsavel : escolhida?.responsavel) ?? criado.comanda.nome,
+      });
+    }
     // O servidor guarda o pedido neste navegador (cookie): a Home mostra o acompanhamento depois.
     esvaziarCarrinho();
     location.assign(`/pedido/${criado.codigo}`);
   } catch (erro) {
     enviando = false;
     botao.removeAttribute('aria-busy');
+    if (['comanda_invalida', 'comanda_fechada', 'comanda_cheia'].includes(erro.codigo)) {
+      // A comanda mudou desde que a pessoa a escolheu: esquece a do aparelho (se era ela) e volta para escolher de novo.
+      if (dados.comanda_modo === 'continuar') {
+        try { localStorage.removeItem(CHAVE_COMANDA); } catch { /* sem armazenamento */ }
+        comandaSalva = null;
+      }
+      dados.comanda_modo = erro.codigo === 'comanda_invalida' ? 'criar' : 'entrar';
+      dados.comanda_id = null;
+      comandas = null;
+      avisar(erro.message, { tipo: 'erro', duracao: 7000 });
+      history.back();
+      setTimeout(() => { if (dados.comanda_modo === 'entrar') carregarComandas(); }, 60);
+      return;
+    }
     if (erro.codigo === 'validacao') {
       // O servidor achou um campo errado que passou aqui: volta ao formulário já mostrando onde.
       history.back();
@@ -385,7 +538,42 @@ async function confirmar(botao) {
   }
 }
 
+/** O que o servidor precisa saber da comanda: criar, entrar numa (id) ou continuar a deste aparelho (token). */
+function corpoDaComanda() {
+  if (dados.comanda_modo === 'continuar' && comandaSalva) return { acao: 'continuar', token: comandaSalva.token };
+  if (dados.comanda_modo === 'entrar') return { acao: 'entrar', atendimento_id: dados.comanda_id, chave: chaveDoEnvio };
+  return { acao: 'criar', chave: chaveDoEnvio };
+}
+
 // ---------- Eventos ----------
+delegar(visaoCheckout, 'click', '[data-acao="bebida-mais"]', (e, botao) => {
+  adicionarAoCarrinho({ tipo: 'simples', item_id: Number(botao.dataset.id), quantidade: 1, observacoes: '' });
+  redesenharRevisao();
+});
+delegar(visaoCheckout, 'click', '[data-acao="bebida-menos"]', (e, botao) => {
+  const linha = [...estado.carrinho].reverse().find((l) => l.item_id === Number(botao.dataset.id));
+  if (linha) removerLinha(linha.uid);
+  redesenharRevisao();
+});
+delegar(visaoCheckout, 'click', '[data-acao="sem-bebida"]', () => {
+  bebidaRecusada = true;
+  redesenharRevisao();
+});
+delegar(visaoCheckout, 'click', '[data-acao="atualizar-comandas"]', () => {
+  comandas = null;
+  $('#lista-comandas').innerHTML = listaDeComandasHtml();
+  carregarComandas();
+});
+delegar(visaoCheckout, 'change', 'input[name="comanda_modo"]', (e, entrada) => {
+  dados.comanda_modo = entrada.value;
+  const nome = $('[name="nome"]', visaoCheckout);
+  if (entrada.value === 'continuar' && comandaSalva && nome) nome.value = comandaSalva.nome;   // a pessoa é a mesma da comanda
+  $('#lista-comandas').innerHTML = entrada.value === 'entrar' ? listaDeComandasHtml() : '';
+  if (entrada.value === 'entrar') carregarComandas();
+});
+delegar(visaoCheckout, 'change', 'input[name="comanda_id"]', (e, entrada) => {
+  dados.comanda_id = Number(entrada.value);
+});
 delegar(visaoCheckout, 'click', '[data-acao="voltar"]', () => {
   lerFormulario();
   history.back();
