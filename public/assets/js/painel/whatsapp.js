@@ -66,7 +66,7 @@ function desenharConversa(alvo, conversa, opcoes) {
 // O código de pareamento por número e o telefone digitado ficam aqui, fora do bloco: o bloco é redesenhado a cada troca de QR.
 const CODIGO_VALE_MS = 3 * 60_000;
 let pareamento = { telefone: '', codigo: '', ate: 0, erro: '', pedindo: false };
-const ROTULO_CONECTOR = { conectado: 'conectado', aguardando_qr: 'aguardando o QR code', desconectado: 'desconectado', sem_sinal: 'sem sinal do conector' };
+const ROTULO_CONECTOR = { conectado: 'conectado', sem_entrada: 'conectado, mas sem receber', aguardando_qr: 'aguardando o QR code', desconectado: 'desconectado', sem_sinal: 'sem sinal do conector' };
 
 function conectorHtml(s) {
   const c = s.conector;
@@ -74,6 +74,7 @@ function conectorHtml(s) {
   const explicacao = {
     conectado: 'O número da loja está conectado. Com o assistente ligado (logo abaixo), ele responde toda mensagem, monta o pedido e o pedido cai no Kanban depois do “sim” do cliente. Se a IA falhar, o pedido segue passo a passo, com as opções numeradas. “Acompanhar” mostra o pedido em andamento e “atendente” chama uma pessoa. Com o assistente desligado, o bot fica em silêncio fora dessas palavras: a saudação é a do seu WhatsApp Business.',
     aguardando_qr: 'No celular da loja: WhatsApp → Aparelhos conectados → Conectar um aparelho, e aponte a câmera para o QR code abaixo. O código troca sozinho a cada poucos segundos. Se a leitura do QR falhar, use a opção de conectar pelo número de telefone, logo abaixo do QR.',
+    sem_entrada: `O número está conectado e as mensagens saem, mas o WhatsApp não está entregando as mensagens dos clientes${desde}: o bot não as recebe. O sistema reconecta sozinho para destravar (na hora, depois em 2, 5, 15 e 30 min). Se não voltar em uns 15 minutos, no celular da loja vá em Aparelhos conectados, desconecte este aparelho e conecte de novo.`,
     desconectado: `O WhatsApp está desconectado${desde}. O conector tenta voltar sozinho; se o celular tiver desconectado o aparelho, aparece um QR code novo aqui.`,
     sem_sinal: `O conector não dá sinal${desde}. Ele reinicia sozinho; se passar de alguns minutos, veja os logs do serviço na Render.`,
   }[c.estado];

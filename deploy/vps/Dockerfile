@@ -54,6 +54,6 @@ WORKDIR /app
 COPY --from=conector-deps /build/node_modules ./node_modules
 # Os arquivos do conector entram um a um: todo arquivo novo que o index.js carrega (require('./...')) precisa entrar nesta lista,
 # senão o contêiner cai ao subir com "Cannot find module". Os *.test.js ficam de fora de propósito.
-COPY conector/package.json conector/index.js conector/servidor.js conector/util.js conector/equipe.js conector/silencio.js conector/auth-pg.js ./
+COPY conector/package.json conector/index.js conector/servidor.js conector/util.js conector/equipe.js conector/silencio.js conector/entrada.js conector/auth-pg.js ./
 USER node
 CMD ["node", "index.js"]

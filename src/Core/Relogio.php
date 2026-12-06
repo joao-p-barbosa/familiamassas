@@ -33,6 +33,19 @@ final class Relogio
         }
     }
 
+    /** Fim do dia de hoje no fuso da loja (a meia-noite que vem), em UTC. */
+    public static function fimDoDiaDaLoja(): string
+    {
+        $amanha = new \DateTimeImmutable('tomorrow', self::fusoDaLoja());
+        return $amanha->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d H:i:s');
+    }
+
+    /** "21:30": um horário do banco (UTC) no relógio da loja. */
+    public static function horaDaLoja(string $doBanco): string
+    {
+        return (new \DateTimeImmutable($doBanco, new \DateTimeZone('UTC')))->setTimezone(self::fusoDaLoja())->format('H:i');
+    }
+
     /** Início do dia de hoje no fuso da loja, devolvido em UTC (para "pedidos de hoje"). */
     public static function inicioDoDiaDaLoja(): string
     {

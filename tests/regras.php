@@ -1049,6 +1049,15 @@ conferir('A Meta diz que a janela fechou: a janela é dada como fechada e o avis
 // Atendimento humano
 $webhook->processar($mensagemWa('wamid.humano.1', 'Falar com atendente', 'atendente'));
 conferir('[Falar com atendente] → modo humano, com aviso ao cliente', [$conversasWa->emAtendimentoHumano($foneWa), str_contains($ultimaWa()['text']['body'] ?? '', 'equipe vai responder')], [true, true]);
+// D144: a pausa nunca passa do fim do dia da loja, e o cliente fica sabendo até que horas.
+$ateWa = App\Core\Banco::conexao()->query("SELECT humano_ate FROM whatsapp_conversas WHERE telefone = '{$foneWa}'")->fetchColumn();
+conferir('A pausa vai até as horas configuradas, no máximo até o fim do dia; o aviso diz o horário', [$ateWa <= App\Core\Relogio::fimDoDiaDaLoja(), str_contains($ultimaWa()['text']['body'] ?? '', 'até as ' . App\Core\Relogio::horaDaLoja($ateWa))], [true, true]);
+$pausaLonga = $conversasWa->entrarNoAtendimentoHumano('5511977779001', 72);
+conferir('Equipe assume a conversa com 72 h configuradas: a pausa termina à meia-noite da loja, não amanhã', $pausaLonga, App\Core\Relogio::fimDoDiaDaLoja());
+App\Core\Banco::conexao()->prepare('UPDATE whatsapp_conversas SET humano_ate = ? WHERE telefone = ?')->execute([gmdate('Y-m-d H:i:s', time() + 30 * 3600), '5511977779001']);
+conferir('Pausa gravada antes da regra, que atravessaria a meia-noite: continua hoje, mas é encurtada para o fim do dia', [$conversasWa->emAtendimentoHumano('5511977779001'), App\Core\Banco::conexao()->query("SELECT humano_ate FROM whatsapp_conversas WHERE telefone = '5511977779001'")->fetchColumn()], [true, App\Core\Relogio::fimDoDiaDaLoja()]);
+App\Core\Banco::conexao()->prepare('UPDATE whatsapp_conversas SET humano_ate = ? WHERE telefone = ?')->execute([gmdate('Y-m-d H:i:s', time() - 1), '5511977779001']);
+conferir('Virou o dia (a pausa de ontem venceu): o bot volta a atender essa conversa', $conversasWa->emAtendimentoHumano('5511977779001'), false);
 $antes = count($falsoWhats->enviadas);
 $webhook->processar($mensagemWa('wamid.humano.2', 'olá, alguém aí?'));
 $mensagensWa = $conversasWa->mensagens($foneWa);
@@ -1124,6 +1133,12 @@ conferir('Sem nenhum sinal do conector: "sem_sinal", sem alarme e a fila não an
 $conector->registrarSinal('conectado', null);
 $situacao = $conector->situacao();
 conferir('Sinal "conectado": a fila pode andar e não há alarme', [$situacao['estado'], $situacao['alarme'], $situacao['fila_retida'], $conector->liberada()], ['conectado', false, false, true]);
+// D144: conectado, mas o WhatsApp não entrega as mensagens dos clientes. O conector só manda depois de 90 s de espera confirmada.
+$conector->registrarSinal('sem_entrada', null);
+$situacao = $conector->situacao();
+conferir('Sinal "sem_entrada": o painel não diz "conectado", o alarme vem na hora, mas a fila não é retida e os avisos saem', [$situacao['estado'], $situacao['alarme'], $situacao['fila_retida'], $conector->liberada()], ['sem_entrada', true, false, true]);
+$conector->registrarSinal('conectado', null);
+conferir('O WhatsApp liberou a entrada: volta a "conectado", sem alarme', [$conector->situacao()['estado'], $conector->situacao()['alarme']], ['conectado', false]);
 $conector->registrarSinal('aguardando_qr', $qrValido);
 conferir('Aguardando o QR: o QR chega ao painel; o alarme só vem depois de 2 min', [$conector->situacao()['qr'], $conector->situacao()['alarme']], [$qrValido, false]);
 $conector->registrarSinal('aguardando_qr', 'https://malicioso.test/qr.png');

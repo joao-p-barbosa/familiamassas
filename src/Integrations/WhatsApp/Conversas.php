@@ -95,13 +95,22 @@ final class Conversas
             $this->voltarAoBot($telefone);
             return false;
         }
+        // A pausa vale só até o fim do dia (D144): uma pausa gravada antes da regra, que atravessaria a meia-noite, é encurtada.
+        $fim = Relogio::fimDoDiaDaLoja();
+        if ($conversa['humano_ate'] === null || $conversa['humano_ate'] > $fim) {
+            Banco::conexao()->prepare('UPDATE whatsapp_conversas SET humano_ate = ? WHERE telefone = ?')->execute([$fim, $telefone]);
+        }
         return true;
     }
 
-    /** @return string até quando (UTC) */
+    /**
+     * O bot fica quieto nesta conversa pelas horas configuradas, mas nunca depois do fim do dia da loja (D144): quem a equipe
+     * atendeu hoje volta a ser atendido pelo bot amanhã. Cada nova mensagem da equipe recomeça a contagem.
+     * @return string até quando (UTC)
+     */
     public function entrarNoAtendimentoHumano(string $telefone, int $horas): string
     {
-        $ate = gmdate('Y-m-d H:i:s', time() + max(1, $horas) * 3600);
+        $ate = min(gmdate('Y-m-d H:i:s', time() + max(1, $horas) * 3600), Relogio::fimDoDiaDaLoja());
         $agora = Relogio::agora();
         Banco::conexao()->prepare(
             "INSERT INTO whatsapp_conversas (telefone, modo, humano_ate, criado_em) VALUES (?, 'humano', ?, ?)

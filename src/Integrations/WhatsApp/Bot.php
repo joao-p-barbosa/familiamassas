@@ -190,10 +190,9 @@ final class Bot
 
     private function atendente(string $telefone): string
     {
-        $horas = max(1, $this->config->inteiro('whatsapp_humano_horas', 2));
-        $this->conversas->entrarNoAtendimentoHumano($telefone, $horas);
+        $ate = $this->conversas->entrarNoAtendimentoHumano($telefone, max(1, $this->config->inteiro('whatsapp_humano_horas', 2)));
         WhatsApp::enviar($telefone, WhatsApp::texto(
-            "Certo! Uma pessoa da nossa equipe vai responder por aqui.\nSe ninguém responder em {$horas} " . ($horas === 1 ? 'hora' : 'horas') . ', o atendimento automático volta.',
+            "Certo! Uma pessoa da nossa equipe vai responder por aqui.\nSe ninguém responder até as " . \App\Core\Relogio::horaDaLoja($ate) . ', o atendimento automático volta.',
         ), 'atendente');
         return 'atendente';
     }

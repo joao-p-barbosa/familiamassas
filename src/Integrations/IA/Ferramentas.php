@@ -123,9 +123,7 @@ final class Ferramentas
     private function atendente(string $telefone, bool $simulacao): string
     {
         $horas = max(1, $this->config->inteiro('whatsapp_humano_horas', 2));
-        if (!$simulacao) {
-            $this->conversas->entrarNoAtendimentoHumano($telefone, $horas);
-        }
-        return "Atendimento humano acionado. Avise o cliente que uma pessoa da equipe vai responder por aqui, e que se ninguém responder em {$horas} h o atendimento automático volta.";
+        $ate = $simulacao ? min(gmdate('Y-m-d H:i:s', time() + $horas * 3600), \App\Core\Relogio::fimDoDiaDaLoja()) : $this->conversas->entrarNoAtendimentoHumano($telefone, $horas);
+        return 'Atendimento humano acionado. Avise o cliente que uma pessoa da equipe vai responder por aqui, e que se ninguém responder até as ' . \App\Core\Relogio::horaDaLoja($ate) . ' o atendimento automático volta.';
     }
 }

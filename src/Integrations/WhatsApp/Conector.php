@@ -18,7 +18,11 @@ use App\Integrations\IA\Transcricao;
  */
 final class Conector
 {
-    public const ESTADOS = ['conectado', 'aguardando_qr', 'desconectado'];
+    // sem_entrada (D144): a conexão está aberta e o envio funciona, mas o WhatsApp não entrega as mensagens dos clientes (o
+    // conector percebe pelo protocolo e tenta destravar sozinho). Não é "conectado": o painel avisa na hora.
+    public const ESTADOS = ['conectado', 'sem_entrada', 'aguardando_qr', 'desconectado'];
+    /** Estados em que as mensagens saem (a fila de avisos anda). */
+    public const ENVIA = ['conectado', 'sem_entrada'];
     public const SEM_SINAL_SEGUNDOS = 120;      // sem sinal de vida por tanto tempo = queda
     public const RETER_APOS_SEGUNDOS = 120;     // queda dessa duração retém a fila (um deploy leva menos que isso)
     public const AVISO_VELHO_MINUTOS = 30;      // aviso de status mais velho que isso não vale mais
@@ -114,12 +118,15 @@ final class Conector
         $retida = $linha !== null && (int) $linha['fila_retida'] === 1;
         $pendentes = $this->pendentes();
 
-        $alarme = $estado !== 'conectado' && $desde !== null && $desde <= gmdate('Y-m-d H:i:s', time() - self::RETER_APOS_SEGUNDOS);
-        if ($alarme && !$retida) {
+        // sem_entrada já chega confirmado (o conector esperou 90 s pelo WhatsApp): alarme na hora. Os outros, só depois de 2 min
+        // (um deploy reinicia o conector). A fila de avisos só fica retida quando o envio também parou.
+        $alarme = $estado === 'sem_entrada'
+            || ($estado !== 'conectado' && $desde !== null && $desde <= gmdate('Y-m-d H:i:s', time() - self::RETER_APOS_SEGUNDOS));
+        if ($alarme && !$retida && !in_array($estado, self::ENVIA, true)) {
             $pdo->exec('UPDATE whatsapp_conector SET fila_retida = 1 WHERE id = 1');
             $retida = true;
         }
-        if ($linha !== null && $estado === 'conectado' && $retida && $pendentes === 0) {
+        if ($linha !== null && in_array($estado, self::ENVIA, true) && $retida && $pendentes === 0) {
             $pdo->exec('UPDATE whatsapp_conector SET fila_retida = 0 WHERE id = 1');
             $retida = false;
         }
@@ -147,7 +154,7 @@ final class Conector
     public function liberada(): bool
     {
         $linha = Banco::conexao()->query('SELECT estado, visto_em, fila_retida FROM whatsapp_conector WHERE id = 1')->fetch();
-        return $linha && $linha['estado'] === 'conectado' && (int) $linha['fila_retida'] === 0
+        return $linha && in_array($linha['estado'], self::ENVIA, true) && (int) $linha['fila_retida'] === 0
             && $linha['visto_em'] !== null && $linha['visto_em'] >= gmdate('Y-m-d H:i:s', time() - self::SEM_SINAL_SEGUNDOS);
     }
 
