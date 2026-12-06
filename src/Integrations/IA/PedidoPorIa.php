@@ -330,7 +330,7 @@ final class PedidoPorIa
         $this->encerrar($telefone);
         $s['resultado'] = 'pedido_criado';
         $s['pedido_id'] = $criado['id'];
-        return "Pedido #{$criado['id']} criado. O sistema já manda a confirmação com o acompanhamento. Responda só com um agradecimento curto.";
+        return "Pedido #{$criado['numero_dia']} criado. O sistema já manda a confirmação com o acompanhamento. Responda só com um agradecimento curto.";
     }
 
     // ---------- Localização ----------

@@ -489,7 +489,9 @@ conferir('Comanda do iFood a cobrar: o valor é o de payments.pending, não o to
 conferir('Comanda do iFood: código de coleta e quem entrega', [str_contains($doIfood, 'Código de coleta: '), str_contains($doIfood, 'Entregador do iFood')], [true, true]);
 $comum = $pedidos->porId($pedidoComum());
 $comPreco = $texto(Comanda::linhas($comum, ['nome_loja' => 'Família Massas', 'com_preco' => true]));
-conferir('Comanda comum com preço: total e o pagamento num quadro em destaque (D97); sem o telefone (D122)', [str_contains($comPreco, 'TOTAL | R$ 24,90'), str_contains($comPreco, 'PAGAMENTO: PIX'), str_contains($comPreco, '91234-5678')], [true, true, false]);
+conferir('Comanda comum com preço: total e o pagamento num quadro em destaque (D97); com o telefone na entrega e na retirada (D139)', [str_contains($comPreco, 'TOTAL | R$ 24,90'), str_contains($comPreco, 'PAGAMENTO: PIX'), str_contains($comPreco, '(11) 91234-5678')], [true, true, true]);
+$naMesa = $texto(Comanda::linhas(array_merge($comum, ['tipo' => 'local']), ['nome_loja' => 'Família Massas', 'com_preco' => true]));
+conferir('Na mesa a comanda não leva telefone (só o nome de quem pediu, D139)', str_contains($naMesa, '91234-5678'), false);
 $semPreco = Comanda::linhas($comum, ['nome_loja' => 'X', 'com_preco' => false]);
 $quadroPagamento = array_values(array_filter($semPreco, static fn (array $l): bool => str_starts_with($l['t'], 'PAGAMENTO')));
 conferir('Comanda sem preço por item: o pagamento sai no quadro e o TOTAL sai no resumo mesmo assim (D118)', [$quadroPagamento[0]['t'] ?? null, $quadroPagamento[0]['e'] ?? null, str_contains($texto($semPreco), 'TOTAL | R$ 24,90')], ['PAGAMENTO: PIX', 'caixa', true]);
@@ -509,9 +511,12 @@ $textos = array_column($linhasTeste, 't');
 $posPagamento = array_key_first(array_filter($textos, static fn (string $t): bool => str_starts_with($t, 'PAGAMENTO')));
 $posUltimoPrato = max(array_keys(array_filter($textos, static fn (string $t): bool => str_starts_with($t, 'Molho: '))));
 $posTotal = array_search('TOTAL', $textos, true);
-conferir('Fim da comanda: taxa, TOTAL e pagamento, depois dos pratos; nada de resumo, "CLIENTE:" ou telefone (D122)', [
+// D139: o telefone do cliente voltou, mas no alto (junto do nome), só na entrega e na retirada.
+$posTelefone = array_search('(11) 91234-5678', $textos, true);
+conferir('Telefone formatado logo depois do nome, antes do primeiro prato (D139)', [$posTelefone !== false && $posTelefone < array_search('1x Monte seu prato', $textos, true), $textos[$posTelefone - 1] ?? null], [true, 'Comanda de teste']);
+conferir('Fim da comanda: taxa, TOTAL e pagamento, depois dos pratos; nada de resumo nem "CLIENTE:" (D122)', [
     $posTotal > $posUltimoPrato && $posTotal < $posPagamento, $textos[$posTotal - 1] ?? null, in_array('RESUMO DO PEDIDO', $textos, true),
-    count(array_filter($textos, static fn (string $t): bool => str_contains($t, '91234-5678') || str_starts_with($t, 'CLIENTE:'))), $textos[5] ?? null,
+    count(array_filter($textos, static fn (string $t): bool => str_starts_with($t, 'CLIENTE:'))), $textos[5] ?? null,
 ], [true, 'Taxa de entrega', false, 0, 'Comanda de teste']);
 conferir('Com 2 ou mais pratos, cada um leva o número do pedido à direita, sem valor (D131)', array_column(array_filter($linhasTeste, static fn (array $l): bool => preg_match('/^\d+x /', $l['t']) === 1), 'd'), ['#0', '#0', '#0']);
 conferir('O número vai num círculo (D131)', count(array_filter($linhasTeste, static fn (array $l): bool => ($l['o'] ?? false) === true)), 3);
@@ -557,7 +562,7 @@ conferir('Mais de uma escolha no grupo sai em lista, um por linha, sem vírgula 
 $estilos = array_column($linhasTeste, 'e');
 $posPrimeiro = array_search('1x Monte seu prato', $textos, true);
 $posSegundo = array_search('1x Lasanha da casa', $textos, true);
-conferir('Um traço separa um prato do outro (D112)', [$posSegundo > $posPrimeiro, $estilos[$posSegundo - 1]], [true, 'linha']);
+conferir('Um traço separa um prato do outro (D112) e cada prato abre com a modalidade (D139)', [$posSegundo > $posPrimeiro, $estilos[$posSegundo - 2], $textos[$posSegundo - 1], $textos[$posPrimeiro - 1]], [true, 'linha', 'ENTREGA', 'ENTREGA']);
 
 echo "\nAGENTE DE IMPRESSÃO\n";
 $agente = new AgenteImpressao();

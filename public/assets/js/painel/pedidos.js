@@ -178,7 +178,7 @@ function cartaoHtml(p) {
   return `
     <article class="cartao-pedido" data-id="${p.id}" data-flip-id="pedido-${p.id}" ${salao ? `data-salao data-modalidade="${p.tipo}"` : ''} ${tempo.faixa !== 'neutro' ? `data-faixa="${tempo.faixa}"` : ''} ${recemChegados.has(p.id) ? 'data-chegou' : ''}>
       <div class="cartao-pedido__topo">
-        <span class="cartao-pedido__numero">#${p.id}</span>
+        <span class="cartao-pedido__numero">#${p.numero_dia || p.id}</span>
         <span class="cartao-pedido__tempo" data-tempo="${p.id}" title="${tempo.dica}">${icone('relogio', 16)}<span>${tempo.texto}</span></span>
         <span class="cartao-pedido__faixa" data-faixa-texto="${p.id}" ${tempo.faixa === 'neutro' ? 'hidden' : ''}>${ROTULO_FAIXA[tempo.faixa] ?? ''}</span>
         <button type="button" class="cartao-pedido__pega" data-mover aria-label="Mover o pedido ${p.id} para outra etapa">${icone('arrastar', 20)}</button>
@@ -335,7 +335,7 @@ delegar(conteudo, 'click', '[data-avancar]', async (e, botao) => {
   botao.setAttribute('aria-busy', 'true');
   const pedido = await fonte.mudarStatus(id, botao.dataset.avancar);
   if (!pedido) botao.removeAttribute('aria-busy');
-  else if (encerrado(pedido.status)) avisar(`Pedido #${id} concluído`);
+  else if (encerrado(pedido.status)) avisar(`Pedido #${pedido.numero_dia || id} concluído`);
 });
 delegar(conteudo, 'click', '[data-abrir]', (e, botao) => abrirDetalhe(Number(botao.closest('[data-id]').dataset.id)));
 delegar(conteudo, 'click', '[data-mover]', (e, botao) => pedirMovimento(Number(botao.closest('[data-id]').dataset.id)));

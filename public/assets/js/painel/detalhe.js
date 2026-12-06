@@ -67,7 +67,7 @@ function desenhar() {
 
   lateral.innerHTML = `
     <header class="folha__topo">
-      <h2 class="folha__titulo" id="folha-lateral-titulo">Pedido #${p.id}</h2>
+      <h2 class="folha__titulo" id="folha-lateral-titulo">Pedido #${p.numero_dia || p.id}</h2>
       <button type="button" class="botao botao--fantasma botao--icone" data-fechar aria-label="Fechar">${icone('fechar')}</button>
     </header>
     <div class="folha__corpo detalhe">
@@ -150,7 +150,7 @@ export async function pedirCancelamento(id) {
   const opcoes = motivosIfood ? motivosIfood.map((m) => ({ valor: m.codigo, rotulo: m.descricao })) : MOTIVOS.map((m) => ({ valor: m, rotulo: m }));
   dialogo.innerHTML = `
     <header class="folha__topo">
-      <h2 class="folha__titulo" id="folha-dialogo-titulo">Cancelar o pedido #${id}?</h2>
+      <h2 class="folha__titulo" id="folha-dialogo-titulo">Cancelar o pedido #${fonte.pedidos.get(id)?.numero_dia || id}?</h2>
       <button type="button" class="botao botao--fantasma botao--icone" data-fechar aria-label="Fechar">${icone('fechar')}</button>
     </header>
     <form class="folha__corpo cancelar" id="form-cancelar" novalidate>
@@ -192,7 +192,7 @@ export async function pedirCancelamento(id) {
     botao.removeAttribute('aria-busy');
     if (pedido) {
       await fecharFolha(dialogo);
-      avisar(`Pedido #${id} cancelado`);
+      avisar(`Pedido #${pedido.numero_dia || id} cancelado`);
     }
   });
   abrirFolha(dialogo);
@@ -205,7 +205,7 @@ export function pedirMovimento(id) {
   const destinos = FLUXOS[p.tipo].filter((s) => s !== p.status);
   dialogo.innerHTML = `
     <header class="folha__topo">
-      <h2 class="folha__titulo" id="folha-dialogo-titulo">Mover o pedido #${p.id} para…</h2>
+      <h2 class="folha__titulo" id="folha-dialogo-titulo">Mover o pedido #${p.numero_dia || p.id} para…</h2>
       <button type="button" class="botao botao--fantasma botao--icone" data-fechar aria-label="Fechar">${icone('fechar')}</button>
     </header>
     <div class="folha__corpo mover">

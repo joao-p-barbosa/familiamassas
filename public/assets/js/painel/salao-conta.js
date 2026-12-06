@@ -53,7 +53,7 @@ function pedidoHtml(p, contaAberta, somenteLeitura) {
   return `
     <li class="conta-pedido" ${p.status === 'cancelado' ? 'data-cancelado' : ''}>
       <div class="conta-pedido__topo">
-        <strong>Pedido #${p.id}</strong>
+        <strong>Pedido #${p.numero_dia || p.id}</strong>
         <span class="selo ${SELO_STATUS[p.status]}">${STATUS[p.status].rotulo}</span>
         <span class="conta-pedido__hora numero">${hora(p.criado_em)}</span>
       </div>

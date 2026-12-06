@@ -4,7 +4,7 @@
 //   * A comanda é montada em HTML num <iframe> oculto e mandada para a impressora padrão.
 //     Com o Chrome aberto em --kiosk-printing, sai direto, sem a janela de impressão.
 import { esc, guardado } from '../shared/dom.js';
-import { reais, hora, dataHora } from '../shared/formato.js';
+import { reais, hora, dataHora, telefone as formatarTelefone } from '../shared/formato.js';
 import { api } from '../shared/api.js';
 import { ORIGENS, PAGAMENTOS, rotuloDoTipo } from '../shared/pedido.js';
 import { ajustes, mostrarErro } from './casca.js';
@@ -40,7 +40,8 @@ export function comandaHtml(pedido, { largura = ajustes.comanda_largura_mm, comP
     const nomes = (lista) => lista.map((i) => esc(((i.quantidade ?? 1) > 1 ? `${i.quantidade}x ` : '') + i.nome)).join(', ');
     return `
       <div class="comanda__item">
-        <p class="comanda__item-nome"><span>${item.quantidade}x ${esc(item.nome)}</span>${pedido.itens.length > 1 ? `<span class="comanda__item-pedido">#${pedido.id}</span>` : ''}</p>
+        ${pedido.itens.length > 1 ? `<p class="comanda__item-tipo">${esc(tipo)}</p>` : ''}
+        <p class="comanda__item-nome"><span>${item.quantidade}x ${esc(item.nome)}</span>${pedido.itens.length > 1 ? `<span class="comanda__item-pedido">#${pedido.numero_dia || pedido.id}</span>` : ''}</p>
         ${m && item.checklist ? `
         <div class="comanda__lista">${item.checklist.map((secao) => `
           ${secao.opcoes.length === 1
@@ -77,13 +78,14 @@ export function comandaHtml(pedido, { largura = ajustes.comanda_largura_mm, comP
   return `
     <div class="comanda ${largura === 58 ? 'comanda--58' : ''} ${['gg', 'xg'].includes(ajustes.comanda_fonte) ? `comanda--${ajustes.comanda_fonte}` : ''}">
       <p class="comanda__loja">${esc(ajustes.nome_loja)}</p>
-      <p class="comanda__numero">#${pedido.id}</p>
+      <p class="comanda__numero">#${pedido.numero_dia || pedido.id}</p>
       ${pedido.editado_em ? `<p class="comanda__tipo">Pedido alterado · ${hora(pedido.editado_em)}</p>` : ''}
       ${doIfood}
       <p class="comanda__tipo">${esc(tipo)}</p>
       <p class="comanda__meta"><span>${dataHora(pedido.criado_em)}</span><span>${esc(ORIGENS[pedido.origem] ?? pedido.origem)}</span></p>
       <div class="comanda__bloco">
         <p class="comanda__cliente">${esc(pedido.cliente_nome)}</p>
+        ${!ifood && ['entrega', 'retirada'].includes(pedido.tipo) && pedido.cliente_telefone ? `<p>${esc(formatarTelefone(pedido.cliente_telefone))}</p>` : ''}
         ${ifood?.telefone ? `<p>${esc(ifood.telefone)}${ifood.localizador ? ` · localizador ${esc(ifood.localizador)}` : ''}</p>` : ''}
         ${endereco}${ifoodCliente}
       </div>

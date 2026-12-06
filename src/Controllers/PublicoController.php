@@ -97,7 +97,7 @@ final class PublicoController
     {
         $criado = (new PedidoService())->criar($req->json());
         (new AcompanhamentoDoCliente())->registrar($req, $criado['codigo']);
-        Resposta::json(['numero' => $criado['id'], 'codigo' => $criado['codigo']], 201);
+        Resposta::json(['numero' => $criado['numero_dia'], 'codigo' => $criado['codigo']], 201);
     }
 
     /** POST /api/pedidos/{codigo}/dispensar: tira o pedido da Home deste navegador (botão "Dispensar" do pedido encerrado). */

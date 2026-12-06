@@ -16,7 +16,7 @@ final class PedidoRepository
      * @param array<string,mixed> $pedido colunas da tabela pedidos (sem datas e sem código)
      * @param list<array<string,mixed>> $itens
      * @param int|null $usuarioId quem registrou o pedido (só o salão; o cliente do cardápio não tem usuário)
-     * @return array{id:int, codigo:string}
+     * @return array{id:int, codigo:string, numero_dia:int}
      */
     public function criar(array $pedido, array $itens, ?int $usuarioId = null): array
     {
@@ -27,7 +27,7 @@ final class PedidoRepository
      * Grava o pedido (cliente, itens e primeira linha do histórico) dentro de uma transação que JÁ está aberta.
      * É por aqui que o atendimento do salão cria pedidos: a transação é dele, para a checagem "conta ainda aberta"
      * e a gravação do pedido valerem juntas.
-     * @return array{id:int, codigo:string}
+     * @return array{id:int, codigo:string, numero_dia:int}
      */
     public function inserir(\PDO $pdo, array $pedido, array $itens, ?int $usuarioId = null): array
     {
@@ -49,6 +49,7 @@ final class PedidoRepository
 
         $pedido += [
             'codigo' => bin2hex(random_bytes(8)),
+            'numero_dia' => self::proximoNumeroDoDia($pdo),
             'cliente_id' => $clienteId ? (int) $clienteId : null,
             'criado_por' => $usuarioId,
             'status' => 'novo',
@@ -64,7 +65,20 @@ final class PedidoRepository
             ->execute([$id, 'novo', $usuarioId, $agora]);
         TempoDePreparo::recalcularFila($pdo, null, $id);   // a previsão dele, atrás de quem já estava na fila (D100)
 
-        return ['id' => $id, 'codigo' => $pedido['codigo']];
+        return ['id' => $id, 'codigo' => $pedido['codigo'], 'numero_dia' => $pedido['numero_dia']];
+    }
+
+    /**
+     * Número do pedido no dia da loja (D139): 1, 2, 3... e recomeça no dia seguinte. O contador é incrementado dentro da
+     * transação do pedido; no Postgres o upsert trava a linha do dia, então dois pedidos juntos nunca recebem o mesmo número.
+     */
+    private static function proximoNumeroDoDia(\PDO $pdo): int
+    {
+        $dia = (new \DateTimeImmutable('now', Relogio::fusoDaLoja()))->format('Y-m-d');
+        $pdo->prepare('INSERT INTO contador_pedidos_dia (dia, ultimo) VALUES (?, 1) ON CONFLICT (dia) DO UPDATE SET ultimo = contador_pedidos_dia.ultimo + 1')->execute([$dia]);
+        $sql = $pdo->prepare('SELECT ultimo FROM contador_pedidos_dia WHERE dia = ?');
+        $sql->execute([$dia]);
+        return (int) $sql->fetchColumn();
     }
 
     private static function inserirItens(\PDO $pdo, int $pedidoId, array $itens): void

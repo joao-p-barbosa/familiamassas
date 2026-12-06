@@ -59,7 +59,7 @@ final class AtendimentoService
             $itens,
             $usuario['id'],
         );
-        return ['id' => $criado['atendimento_id'], 'pedido_id' => $criado['id'], 'numero' => $criado['id'], 'codigo' => $criado['codigo']];
+        return ['id' => $criado['atendimento_id'], 'pedido_id' => $criado['id'], 'numero' => $criado['numero_dia'], 'codigo' => $criado['codigo']];
     }
 
     /**
@@ -82,7 +82,7 @@ final class AtendimentoService
             $itens,
             $usuario['id'],
         ) ?? throw $this->contaEncerrada($atendimento);   // fechou no meio do caminho
-        return ['id' => $criado['id'], 'numero' => $criado['id'], 'codigo' => $criado['codigo']];
+        return ['id' => $criado['id'], 'numero' => $criado['numero_dia'], 'codigo' => $criado['codigo']];
     }
 
     /**

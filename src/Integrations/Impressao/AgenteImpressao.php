@@ -370,7 +370,9 @@ final class AgenteImpressao
         $sql->execute([gmdate('Y-m-d H:i:s', time() - 7200)]);
         $falhas = array_map('intval', $sql->fetchAll(\PDO::FETCH_COLUMN));
         if ($falhas !== []) {
-            return ['estado' => 'falhas', 'pedidos' => $falhas, 'texto' => (count($falhas) === 1 ? 'A comanda do pedido #' . $falhas[0] . ' não saiu.' : 'As comandas dos pedidos #' . implode(', #', $falhas) . ' não saíram.') . ' Use "Reimprimir" no pedido.'];
+            // O texto fala o número do dia (D139); 'pedidos' segue com os ids, que a tela usa para achar o pedido.
+            $numeros = array_map(static fn (int $id): int => (int) Banco::conexao()->query('SELECT numero_dia FROM pedidos WHERE id = ' . $id)->fetchColumn() ?: $id, $falhas);
+            return ['estado' => 'falhas', 'pedidos' => $falhas, 'texto' => (count($falhas) === 1 ? 'A comanda do pedido #' . $numeros[0] . ' não saiu.' : 'As comandas dos pedidos #' . implode(', #', $numeros) . ' não saíram.') . ' Use "Reimprimir" no pedido.'];
         }
         return null;
     }

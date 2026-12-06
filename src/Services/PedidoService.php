@@ -164,7 +164,7 @@ final class PedidoService
                 null,
             );
             $this->avisarCliente($criado['id']);
-            return ['id' => $criado['id'], 'codigo' => $criado['codigo']];
+            return ['id' => $criado['id'], 'codigo' => $criado['codigo'], 'numero_dia' => $criado['numero_dia']];
         }
 
         $criado = $this->pedidos->criar([
@@ -383,7 +383,7 @@ final class PedidoService
         // Minutos desde o pedido até ficar pronto, pela linha do tempo da cozinha (D100); 0 ou null = sem previsão.
         $minutos = $pedido['previsao_minutos'] ?? 0;
         return [
-            'numero' => $pedido['id'],
+            'numero' => ($pedido['numero_dia'] ?? 0) ?: $pedido['id'],   // D139: o número do dia
             'codigo' => $pedido['codigo'],
             'status' => $pedido['status'],
             'rotulo' => self::ROTULOS[$pedido['status']],

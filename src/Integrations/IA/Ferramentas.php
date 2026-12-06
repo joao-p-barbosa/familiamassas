@@ -117,7 +117,7 @@ final class Ferramentas
             return $simulacao ? 'Modo de teste: não há pedido neste número. Diga ao cliente que não encontrou pedido em andamento.' : 'O cliente não tem pedido em andamento. Pergunte se ele quer fazer um.';
         }
         $this->links[self::MARCA_PEDIDO] = WhatsApp::urlDoSite() . '/pedido/' . $pedido['codigo'];
-        return "Pedido #{$pedido['id']}: " . PedidoService::ROTULOS[$pedido['status']] . '. Para o cliente acompanhar, escreva exatamente o marcador ' . self::MARCA_PEDIDO . ' no lugar do endereço.';
+        return "Pedido #" . (($pedido['numero_dia'] ?? 0) ?: $pedido['id']) . ": " . PedidoService::ROTULOS[$pedido['status']] . '. Para o cliente acompanhar, escreva exatamente o marcador ' . self::MARCA_PEDIDO . ' no lugar do endereço.';
     }
 
     private function atendente(string $telefone, bool $simulacao): string

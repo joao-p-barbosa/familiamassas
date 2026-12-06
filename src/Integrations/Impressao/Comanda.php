@@ -42,7 +42,7 @@ final class Comanda
         $catalogo = null;
 
         $l[] = ['t' => (string) $opcoes['nome_loja'], 'e' => 'loja', 'a' => 'c'];
-        $l[] = ['t' => '#' . $pedido['id'], 'e' => 'numero', 'a' => 'c'];
+        $l[] = ['t' => '#' . self::numero($pedido), 'e' => 'numero', 'a' => 'c'];
         if (!empty($opcoes['reimpressao'])) {   // no topo: no fim, numa etiqueta, ela pode cair sozinha numa etiqueta nova
             $l[] = ['t' => 'REIMPRESSÃO · ' . self::hora(gmdate('Y-m-d\TH:i:s\Z')), 'e' => 'pequeno', 'a' => 'c'];
         }
@@ -62,6 +62,10 @@ final class Comanda
         // ---- Cliente e endereço ----
         $l[] = ['t' => '', 'e' => 'linha'];
         $l[] = ['t' => (string) $pedido['cliente_nome'], 'e' => 'negrito'];
+        // D139: telefone do cliente na entrega e na retirada (a mesa só tem o nome; o iFood já tem o telefone dele logo abaixo).
+        if ($ifood === null && in_array($pedido['tipo'], ['entrega', 'retirada'], true) && (string) $pedido['cliente_telefone'] !== '') {
+            $l[] = ['t' => self::telefone((string) $pedido['cliente_telefone']), 'e' => 'normal'];
+        }
         if ($ifood !== null && $ifood['telefone'] !== '') {   // o iFood pede o telefone e o localizador na comanda
             $l[] = ['t' => $ifood['telefone'] . ($ifood['localizador'] !== '' ? ' · localizador ' . $ifood['localizador'] : ''), 'e' => 'normal'];
         }
@@ -91,8 +95,10 @@ final class Comanda
             }
             $nome = ['t' => $item['quantidade'] . 'x ' . $item['nome'], 'e' => 'destaque'];   // o valor vai no resumo (D111)
             // D131: com 2 ou mais pratos, cada um leva o número do pedido no alto à direita, para destacar e entregar a cada cozinheira.
+            // D139: e, no topo de cada prato, a modalidade (ENTREGA, RETIRADA, MESA), porque o prato sai solto do resto da comanda.
             if (count($pedido['itens']) > 1) {
-                $nome['d'] = '#' . $pedido['id'];
+                $l[] = ['t' => mb_strtoupper($tipo), 'e' => 'negrito'];
+                $nome['d'] = '#' . self::numero($pedido);
                 $nome['o'] = true;   // dentro de um círculo (agente v6)
             }
             $l[] = $nome;
@@ -152,6 +158,19 @@ final class Comanda
             }
         }
         return $l;
+    }
+
+    /** O número que a equipe e o cliente veem: o do dia (D139). Pedido sem ele (dado antigo, teste) cai no número geral. */
+    public static function numero(array $pedido): int
+    {
+        return (int) ($pedido['numero_dia'] ?? 0) ?: (int) $pedido['id'];
+    }
+
+    /** Telefone com DDI (5511912345678) no formato (11) 91234-5678; outro formato sai como veio. */
+    public static function telefone(string $digitos): string
+    {
+        $d = preg_match('/^55(\d{10,11})$/', $digitos, $m) === 1 ? $m[1] : $digitos;
+        return preg_match('/^(\d{2})(\d{4,5})(\d{4})$/', $d, $p) === 1 ? "({$p[1]}) {$p[2]}-{$p[3]}" : $digitos;
     }
 
     /**

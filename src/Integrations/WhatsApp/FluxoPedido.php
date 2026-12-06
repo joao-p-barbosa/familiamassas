@@ -395,7 +395,10 @@ final class FluxoPedido
         $ainda->execute([$pedidoId]);
         if ((int) $ainda->fetchColumn() > 0) {
             $pdo->prepare("DELETE FROM whatsapp_envios_pendentes WHERE pedido_id = ? AND tipo = 'novo'")->execute([$pedidoId]);
-            $this->enviar($telefone, "Pedido #{$pedidoId} recebido! Vamos avisando por aqui quando estiver pronto.", 'confirmado');
+            $numero = $pdo->prepare('SELECT numero_dia FROM pedidos WHERE id = ?');
+            $numero->execute([$pedidoId]);
+            $numero = (int) $numero->fetchColumn() ?: $pedidoId;   // D139: o número do dia
+            $this->enviar($telefone, "Pedido #{$numero} recebido! Vamos avisando por aqui quando estiver pronto.", 'confirmado');
         }
     }
 

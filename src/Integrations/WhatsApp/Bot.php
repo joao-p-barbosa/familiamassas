@@ -182,7 +182,7 @@ final class Bot
             ]), 'acompanhar_sem_pedido');
             return 'acompanhar';
         }
-        $texto = "Pedido #{$pedido['id']}: " . PedidoService::ROTULOS[$pedido['status']] . ".\n"
+        $texto = 'Pedido #' . (($pedido['numero_dia'] ?? 0) ?: $pedido['id']) . ': ' . PedidoService::ROTULOS[$pedido['status']] . ".\n"
             . 'Acompanhe por aqui: ' . WhatsApp::urlDoSite() . '/pedido/' . $pedido['codigo'];
         WhatsApp::enviar($telefone, WhatsApp::texto($texto), 'acompanhar');
         return 'acompanhar';

@@ -191,7 +191,7 @@ final class Avisos
     /** O texto do aviso (dentro da janela de 24 h, ou sempre no canal QR). */
     public function texto(array $pedido, string $tipo): string
     {
-        $n = $pedido['id'];
+        $n = ($pedido['numero_dia'] ?? 0) ?: $pedido['id'];   // D139: o número do dia
         $link = WhatsApp::urlDoSite() . '/pedido/' . $pedido['codigo'];
         $previsao = ($pedido['previsao_minutos'] ?? 0) > 0 && in_array($pedido['status'], ['novo', 'em_preparo'], true)
             ? "\nFica pronto em cerca de {$pedido['previsao_minutos']} minutos" . ($pedido['tipo'] === 'entrega' ? ' e então sai para entrega' : '') . '.'

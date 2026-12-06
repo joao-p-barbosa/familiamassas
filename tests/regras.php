@@ -421,6 +421,18 @@ conferir('Entrega sem endereço é recusada', codigoDoErro(fn () => $pedidos->cr
 conferir('Dinheiro com troco menor que o total é recusado', codigoDoErro(fn () => $pedidos->criar(['pagamento' => ['forma' => 'dinheiro', 'troco_para_centavos' => 1000]] + $base)), '422 validacao');
 conferir('Carrinho vazio é recusado', codigoDoErro(fn () => $pedidos->criar(['itens' => []] + $base)), '422 carrinho_vazio');
 
+// D139: número do pedido no dia. O geral (id) só cresce; o do dia recomeça em 1 no dia seguinte (contador de ontem simulado).
+$pdoNumeros = App\Core\Banco::conexao();
+$n1 = $pedidos->criar($base);
+$n2 = $pedidos->criar($base);
+conferir('Pedidos seguidos no mesmo dia têm números do dia seguidos e números gerais seguidos', [$n2['numero_dia'] - $n1['numero_dia'], $n2['id'] - $n1['id']], [1, 1]);
+$pdoNumeros->exec("UPDATE contador_pedidos_dia SET dia = '2000-01-01'");   // vira o dia: o contador de hoje não existe mais
+$n3 = $pedidos->criar($base);
+conferir('No dia seguinte o número do dia volta a 1 e o geral continua contando', [$n3['numero_dia'], $n3['id'] > $n2['id']], [1, true]);
+conferir('O cliente vê o número do dia no acompanhamento', (new App\Repositories\PedidoRepository())->porCodigo($n3['codigo'])['numero_dia'], 1);
+conferir('Comanda: número do dia no topo e fallback no geral', [App\Integrations\Impressao\Comanda::numero(['id' => 90, 'numero_dia' => 7]), App\Integrations\Impressao\Comanda::numero(['id' => 90, 'numero_dia' => 0])], [7, 90]);
+conferir('Comanda: telefone formatado', [App\Integrations\Impressao\Comanda::telefone('5511912345678'), App\Integrations\Impressao\Comanda::telefone('1133334444')], ['(11) 91234-5678', '(11) 3333-4444']);
+
 $token = (new TokenWhatsApp())->gerar('5511955554444');
 $salvo = (new App\Repositories\PedidoRepository())->porId($pedidos->criar($base + ['t' => $token])['id']);
 conferir('Com token válido: origem whatsapp e telefone do token (não o do formulário)', [$salvo['origem'], $salvo['cliente_telefone']], ['whatsapp', '5511955554444']);
@@ -452,10 +464,11 @@ $abrir = static fn (array $mudar): array => $mudar + ['cliente' => ['nome' => 'B
 $ana = $salao->abrir(['cliente' => ['nome' => 'Ana'], 'modalidade' => 'mesa', 'mesa' => '5', 'itens' => $tiramisu], $atendente);
 $contaAna = $salao->detalhe($ana['id']);
 $primeiro = $repo->porId($ana['pedido_id']);
+$nd = static fn (int $id): int => (int) App\Core\Banco::conexao()->query('SELECT numero_dia FROM pedidos WHERE id = ' . $id)->fetchColumn();   // D139: o número do dia que o cliente lê nas mensagens
 conferir('Abrir (Mesa): cliente, modalidade, mesa, status aberto e sem pagamento ainda', [$contaAna['cliente_nome'], $contaAna['modalidade'], $contaAna['mesa'], $contaAna['status'], $contaAna['pagamento']], ['Ana', 'mesa', '5', 'aberto', null]);
 conferir('A conta registra quem abriu; ainda não tem fechamento', [$contaAna['aberto_por_nome'] !== null, $contaAna['encerrado_em'], $contaAna['total_centavos']], [true, null, 1690]);
 conferir('O primeiro pedido nasce ligado ao atendimento, no salão e "na conta" (sem forma de pagamento)', [$primeiro['atendimento_id'], $primeiro['origem'], $primeiro['tipo'], $primeiro['mesa'], $primeiro['pagamento'], $primeiro['status'], $primeiro['criado_por']], [$ana['id'], 'balcao', 'local', '5', 'caixa', 'novo', 2]);
-conferir('O atendimento tem o seu próprio id, diferente do número do pedido', [$ana['id'], $ana['numero']], [1, $ana['pedido_id']]);
+conferir('O atendimento tem o seu próprio id; o número que volta é o do dia do pedido (D139)', [$ana['id'], $ana['numero']], [1, $nd($ana['pedido_id'])]);
 
 $carlos = $salao->abrir(['cliente' => ['nome' => 'Carlos'], 'modalidade' => 'viagem', 'mesa' => '9', 'itens' => $tiramisu], $atendente);
 $contaCarlos = $salao->detalhe($carlos['id']);
@@ -788,12 +801,12 @@ $doBancoWa = $repo->porId($pedidoWa['id']);
 conferir('Pedido pelo link do bot: origem "whatsapp" e o telefone vem do token', [$doBancoWa['origem'], $doBancoWa['cliente_telefone']], ['whatsapp', $foneWa]);
 $antes = count($falsoWhats->enviadas);
 conferir('O aviso "Recebemos seu pedido" é enviado pela fila (dentro da janela, texto livre)', [
-    $avisosWa->processar(), count($falsoWhats->enviadas) - $antes, $ultimaWa()['type'] ?? null, str_contains($ultimaWa()['text']['body'] ?? '', "Recebemos seu pedido #{$pedidoWa['id']}"),
+    $avisosWa->processar(), count($falsoWhats->enviadas) - $antes, $ultimaWa()['type'] ?? null, str_contains($ultimaWa()['text']['body'] ?? '', "Recebemos seu pedido #{$nd($pedidoWa['id'])}"),
 ], [1, 1, 'text', true]);
 conferir('A fila ficou vazia e a conversa guarda o último pedido', [count($avisosWa->pendentes()), $conversasWa->conversa($foneWa)['ultimo_pedido_id']], [0, $pedidoWa['id']]);
 $webhook->processar($mensagemWa('wamid.acomp.2', 'Acompanhar pedido', 'acompanhar'));
 conferir('[Acompanhar pedido] com pedido: número, status e link de acompanhamento', [
-    str_contains($ultimaWa()['text']['body'] ?? '', "Pedido #{$pedidoWa['id']}: Recebido"), str_contains($ultimaWa()['text']['body'] ?? '', "https://exemplo.test/pedido/{$doBancoWa['codigo']}"),
+    str_contains($ultimaWa()['text']['body'] ?? '', "Pedido #{$nd($pedidoWa['id'])}: Recebido"), str_contains($ultimaWa()['text']['body'] ?? '', "https://exemplo.test/pedido/{$doBancoWa['codigo']}"),
 ], [true, true]);
 
 $pedidos->mudarStatus($pedidoWa['id'], 'em_preparo', null, $atendente);
@@ -827,7 +840,7 @@ $filaWa = $avisosWa->pendentes();
 conferir('Falha passageira: o aviso fica na fila, com 1 tentativa, o erro e a próxima tentativa marcada', [count($filaWa), $filaWa[0]['tentativas'] ?? null, $filaWa[0]['ultimo_erro'] ?? null, $filaWa[0]['desistiu'] ?? null, ($filaWa[0]['proxima_tentativa_em'] ?? '') > gmdate('Y-m-d\TH:i:s\Z')], [1, 1, 'Meta 503/0: fora do ar', false, true]);
 App\Core\Banco::conexao()->exec("UPDATE whatsapp_envios_pendentes SET proxima_tentativa_em = '2000-01-01 00:00:00'");
 $antes = count($falsoWhats->enviadas);
-conferir('Na hora marcada a fila tenta de novo e entrega', [$avisosWa->processar(), count($avisosWa->pendentes()), str_contains($ultimaWa()['text']['body'] ?? '', "Recebemos seu pedido #{$pedidoFalha['id']}")], [1, 0, true]);
+conferir('Na hora marcada a fila tenta de novo e entrega', [$avisosWa->processar(), count($avisosWa->pendentes()), str_contains($ultimaWa()['text']['body'] ?? '', "Recebemos seu pedido #{$nd($pedidoFalha['id'])}")], [1, 0, true]);
 $pedidos->mudarStatus($pedidoFalha['id'], 'em_preparo', null, $atendente);
 $falsoWhats->respostas[] = ['ok' => false, 'wamid' => null, 'erro' => 'Meta 400/100: número inválido', 'transitorio' => false, 'janela_fechada' => false];
 $avisosWa->processar();
@@ -1029,7 +1042,7 @@ $salvoCd = $repo->porId($pedidoCd['id']);
 $avisosWa->processar(10);
 $msgCd = $textoWa();
 conferir('No aceite, o resumo vai para o WhatsApp que o cliente digitou, dizendo que foi aceito', [
-    count($falsoWhats->enviadas) - $antes, $ultimaWa()['para'] ?? null, str_contains($msgCd, "Seu pedido #{$pedidoCd['id']} foi aceito pela loja!"), str_contains($msgCd, 'Recebemos'),
+    count($falsoWhats->enviadas) - $antes, $ultimaWa()['para'] ?? null, str_contains($msgCd, "Seu pedido #{$nd($pedidoCd['id'])} foi aceito pela loja!"), str_contains($msgCd, 'Recebemos'),
 ], [1, '5511955550001', true, false]);
 conferir('O resumo tem cada item com a montagem, a observação, o total, o pagamento, como recebe e o link', [
     str_contains($msgCd, '1x Monte sua massa (Meio · Penne · Sugo)'), str_contains($msgCd, 'com Bacon'), str_contains($msgCd, 'Obs.: sem cebola'),
@@ -1058,7 +1071,7 @@ $antes = count($falsoWhats->enviadas);
 $avisosWa->processar(10);
 $msgEd = $textoWa();
 conferir('O cliente recebe pelo WhatsApp o resumo como ficou', [
-    count($falsoWhats->enviadas) - $antes, str_contains($msgEd, "Seu pedido #{$pedidoCd['id']} foi alterado"), str_contains($msgEd, '2x Monte sua massa'),
+    count($falsoWhats->enviadas) - $antes, str_contains($msgEd, "Seu pedido #{$nd($pedidoCd['id'])} foi alterado"), str_contains($msgEd, '2x Monte sua massa'),
     str_contains($msgEd, 'Tiramisù'), str_contains($msgEd, 'Pagamento: Dinheiro (troco para R$ 200,00), na retirada'),
 ], [1, true, true, false, true]);
 $pedidos->editar($pedidoCd['id'], ['itens' => [$penne]]);
@@ -1082,11 +1095,11 @@ conferir('Editado antes do aceite: nada sai ainda (D133)', [count($falsoWhats->e
 $pedidos->mudarStatus($pedidoNovoCd['id'], 'em_preparo', null, $atendente);
 $avisosWa->processar(10);
 conferir('No aceite vai um aviso só, já com o pedido editado', [
-    count($falsoWhats->enviadas) - $antes, str_contains($textoWa(), "Seu pedido #{$pedidoNovoCd['id']} foi aceito"), str_contains($textoWa(), '3x Tiramisù'), count($avisosWa->pendentes()),
+    count($falsoWhats->enviadas) - $antes, str_contains($textoWa(), "Seu pedido #{$nd($pedidoNovoCd['id'])} foi aceito"), str_contains($textoWa(), '3x Tiramisù'), count($avisosWa->pendentes()),
 ], [1, true, true, 0]);
 $pedidos->mudarStatus($pedidoNovoCd['id'], 'pronto', null, $atendente);
 $avisosWa->processar(10);
-conferir('Depois do aceite, cada etapa do Kanban também chega a ele', [count($falsoWhats->enviadas) - $antes, str_contains($textoWa(), "Seu pedido #{$pedidoNovoCd['id']} está pronto")], [2, true]);
+conferir('Depois do aceite, cada etapa do Kanban também chega a ele', [count($falsoWhats->enviadas) - $antes, str_contains($textoWa(), "Seu pedido #{$nd($pedidoNovoCd['id'])} está pronto")], [2, true]);
 $antes = count($falsoWhats->enviadas);
 $pedidoFalso = $pedidos->criar(['tipo' => 'retirada', 'cliente' => ['nome' => 'Falso', 'telefone' => '(11) 95555-0003'], 'pagamento' => ['forma' => 'pix'], 'itens' => [$tiramisuCd]]);
 $pedidos->mudarStatus($pedidoFalso['id'], 'cancelado', 'Pedido falso', $atendente);
@@ -1536,7 +1549,7 @@ conferir('O pedido entra no Kanban com origem WhatsApp, o telefone da conversa, 
 ], ['whatsapp', $foneFx, 'Ana', 'entrega', 'novo', -22.95, 'Rua das Flores', '120', 'Vila Nova', 'portão azul', 'dinheiro', 20000, $totalFx]);
 conferir('Os itens do pedido: 2 carbonaras inteiras e a massa montada, com o preço do servidor', [count($itensFx), $itensFx[0]['quantidade'], (int) $itensFx[0]['preco_unit_centavos'], (int) $itensFx[1]['preco_unit_centavos']], [2, 2, 3990, 4690]);
 conferir('O cliente recebe na hora o "Recebemos seu pedido" (o mesmo aviso de status do cardápio digital) e o pedido em andamento some', [
-    str_contains($tela(), "Recebemos seu pedido #{$pedidoFx['id']}"), $pdoFx->query("SELECT COUNT(*) FROM whatsapp_sessoes WHERE telefone = '{$foneFx}'")->fetchColumn(), count(array_filter((new App\Repositories\PedidoRepository())->paraPainel(null), static fn (array $p): bool => (int) $p['id'] === (int) $pedidoFx['id'])),
+    str_contains($tela(), "Recebemos seu pedido #{$nd($pedidoFx['id'])}"), $pdoFx->query("SELECT COUNT(*) FROM whatsapp_sessoes WHERE telefone = '{$foneFx}'")->fetchColumn(), count(array_filter((new App\Repositories\PedidoRepository())->paraPainel(null), static fn (array $p): bool => (int) $p['id'] === (int) $pedidoFx['id'])),
 ], [true, 0, 1]);
 
 // D110: no passo a passo, o molho é de marcar (mais de um); nenhum molho não vale.
@@ -1817,7 +1830,7 @@ conferir('"Sim" depois do resumo: o pedido entra no Kanban (origem whatsapp, pre
     $resPi, $criadoPi['origem'] ?? null, (int) ($criadoPi['total_centavos'] ?? 0), $criadoPi['tipo'] ?? null, $criadoPi['pagamento'] ?? null, $criadoPi['cliente_nome'] ?? null,
     (int) $pdoPi->query("SELECT COUNT(*) FROM whatsapp_sessoes WHERE telefone = '{$fonePi}'")->fetchColumn(),
 ], ['pedido_criado', 'whatsapp', $esperadoPi, 'retirada', 'pix', 'Ana', 0]);
-conferir('O cliente recebe a frase da IA e a confirmação com o número do pedido', [in_array('Obrigada, Ana! 😊', $enviadasPi($antesPi), true), (bool) array_filter($enviadasPi($antesPi), static fn (string $t): bool => str_contains($t, "#{$criadoPi['id']}"))], [true, true]);
+conferir('O cliente recebe a frase da IA e a confirmação com o número do pedido', [in_array('Obrigada, Ana! 😊', $enviadasPi($antesPi), true), (bool) array_filter($enviadasPi($antesPi), static fn (string $t): bool => str_contains($t, "#{$nd($criadoPi['id'])}"))], [true, true]);
 
 // 2. Confirmar sem ter mostrado o resumo: recusado.
 $fonePi2 = '5511977771002';
@@ -2351,7 +2364,9 @@ foreach ([['A1', 'Mesa 5', 'local', '5', 'pix', 'concluido', 'balcao'], ['A2', '
 }
 
 $aplicadas = App\Core\Banco::migrar($antigo, $arquivoAntigo);
-conferir('Banco da versão 1 recebe as migrações 002 a 016', $aplicadas, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
+conferir('Banco da versão 1 recebe as migrações 002 a 017', $aplicadas, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]);
+// D139 (migração 017): os 4 pedidos antigos são do mesmo dia da loja e ganham 1 a 4 pela ordem; o contador guarda o último.
+conferir('Pedidos antigos ganharam o número do dia (1 a 4) e o contador ficou em 4', [$antigo->query('SELECT GROUP_CONCAT(numero_dia) FROM (SELECT numero_dia FROM pedidos ORDER BY id)')->fetchColumn(), (int) $antigo->query('SELECT ultimo FROM contador_pedidos_dia')->fetchColumn()], ['1,2,3,4', 4]);
 conferir('A versão do banco passa a ser a atual', (int) $antigo->query('PRAGMA user_version')->fetchColumn(), App\Core\Banco::VERSAO_DO_ESQUEMA);
 conferir('Uma cópia do banco antigo foi guardada antes de mexer', count(glob($pastaMigracao . '/backups/antigo-antes-da-v2-*.sqlite') ?: []), 1);
 conferir('Rodar de novo não faz nada', App\Core\Banco::migrar($antigo, $arquivoAntigo), []);
