@@ -4,7 +4,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Core\ErroHttp;
-use App\Core\Sessao;
+use App\Repositories\PerfilRepository;
 use App\Repositories\UsuarioRepository;
 
 /**
@@ -16,7 +16,10 @@ final class UsuarioService
 {
     public const ROTULOS = ['admin' => 'Proprietário', 'atendente' => 'Atendente'];
 
-    public function __construct(private readonly UsuarioRepository $usuarios = new UsuarioRepository()) {}
+    public function __construct(
+        private readonly UsuarioRepository $usuarios = new UsuarioRepository(),
+        private readonly PerfilRepository $perfis = new PerfilRepository(),
+    ) {}
 
     /** @return array{id:int} */
     public function criar(array $dados): array
@@ -24,7 +27,7 @@ final class UsuarioService
         $erros = [];
         $nome = self::nome($dados['nome'] ?? '', $erros);
         $login = $this->login($dados['login'] ?? '', null, $erros);
-        $perfil = self::perfil($dados['perfil'] ?? '', $erros);
+        $perfilDeAcesso = $this->perfil($dados, null, $erros);
         $senha = (string) ($dados['senha'] ?? '');
         if (mb_strlen($senha) < 8) {
             $erros['senha'] = 'A senha precisa de pelo menos 8 caracteres.';
@@ -32,7 +35,7 @@ final class UsuarioService
         if ($erros !== []) {
             throw ErroHttp::validacao($erros);
         }
-        return ['id' => $this->usuarios->criar($nome, $login, $perfil, password_hash($senha, PASSWORD_DEFAULT))];
+        return ['id' => $this->usuarios->criar($nome, $login, $perfilDeAcesso['nivel'], password_hash($senha, PASSWORD_DEFAULT), $perfilDeAcesso['id'])];
     }
 
     /** @param array{id:int} $quem quem está mexendo (não pode desativar nem rebaixar a si mesmo) */
@@ -42,11 +45,12 @@ final class UsuarioService
         $erros = [];
         $nome = self::nome($dados['nome'] ?? $atual['nome'], $erros);
         $login = $this->login($dados['login'] ?? $atual['login'], $id, $erros);
-        $perfil = self::perfil($dados['perfil'] ?? $atual['perfil'], $erros);
+        $perfilDeAcesso = $this->perfil($dados, $atual, $erros);
         $ativo = array_key_exists('ativo', $dados) ? (bool) $dados['ativo'] : $atual['ativo'];
         if ($erros !== []) {
             throw ErroHttp::validacao($erros);
         }
+        $perfil = $perfilDeAcesso['nivel'];   // o nível (admin | atendente) é o que a API confere
         if ($id === $quem['id'] && (!$ativo || $perfil !== 'admin')) {
             throw new ErroHttp(409, 'proprio_usuario', 'Você não pode desativar nem tirar o perfil de proprietário do seu próprio usuário.');
         }
@@ -54,7 +58,7 @@ final class UsuarioService
         if ($deixaDeSerAdminAtivo && $this->usuarios->adminsAtivos() <= 1) {
             throw new ErroHttp(409, 'ultimo_proprietario', 'Este é o único proprietário ativo: crie ou ative outro antes.');
         }
-        $this->usuarios->atualizar($id, $nome, $login, $perfil, $ativo);
+        $this->usuarios->atualizar($id, $nome, $login, $perfil, $ativo, $perfilDeAcesso['id']);
         return $this->usuarios->porId($id);
     }
 
@@ -101,12 +105,27 @@ final class UsuarioService
         return $nome;
     }
 
-    private static function perfil(mixed $valor, array &$erros): string
+    /**
+     * O perfil de acesso (D142): vem em "perfil_id"; sem ele, "perfil" = admin | atendente escolhe o perfil do sistema daquele nível
+     * (como a API sempre aceitou). Na edição, sem nenhum dos dois, fica o que a pessoa já tem.
+     * @param array<string,mixed>|null $atual
+     * @return array{id:?int, nivel:string}
+     */
+    private function perfil(array $dados, ?array $atual, array &$erros): array
     {
-        $perfil = is_string($valor) ? $valor : '';
-        if (!in_array($perfil, Sessao::PERFIS, true)) {
-            $erros['perfil'] = 'Escolha Proprietário ou Atendente.';
+        if (isset($dados['perfil_id']) && $dados['perfil_id'] !== '') {
+            $p = is_numeric($dados['perfil_id']) ? $this->perfis->porId((int) $dados['perfil_id']) : null;
+        } elseif (isset($dados['perfil'])) {
+            $p = is_string($dados['perfil']) ? $this->perfis->doSistema($dados['perfil']) : null;
+        } elseif ($atual !== null) {
+            return ['id' => $atual['perfil_id'], 'nivel' => $atual['perfil']];
+        } else {
+            $p = null;
         }
-        return $perfil;
+        if ($p === null) {
+            $erros['perfil'] = 'Escolha o perfil da pessoa.';
+            return ['id' => null, 'nivel' => 'atendente'];
+        }
+        return ['id' => $p['id'], 'nivel' => $p['nivel']];
     }
 }

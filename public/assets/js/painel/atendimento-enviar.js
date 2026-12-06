@@ -49,7 +49,7 @@ function abrirEdicao() {
   const trocoAtual = p.pagamento === 'dinheiro' && p.troco_para_centavos ? textoDeCentavos(p.troco_para_centavos) : '';
   dialogo.innerHTML = `
     <header class="folha__topo">
-      <h2 class="folha__titulo" id="enviar-titulo">Salvar alterações do pedido #${p.id}</h2>
+      <h2 class="folha__titulo" id="enviar-titulo">Salvar alterações do pedido #${p.numero_dia || p.id}</h2>
       <button type="button" class="botao botao--fantasma botao--icone" data-fechar aria-label="Fechar">${icone('fechar')}</button>
     </header>
     <form class="folha__corpo enviar" id="form-edicao" novalidate>
@@ -114,7 +114,7 @@ async function salvarEdicao() {
     esvaziarCarrinho();
     contexto = null;
     await fecharFolha(dialogo);
-    avisar(`Pedido #${p.id} atualizado`);
+    avisar(`Pedido #${p.numero_dia || p.id} atualizado`);
     navegar('/painel/pedidos');
   } catch (erro) {
     enviando = false;

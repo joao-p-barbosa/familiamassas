@@ -45,6 +45,7 @@ $canal = $zap !== ''
   <h2>O que usamos e para quê</h2>
   <ul>
     <li><strong>Nome e WhatsApp</strong>: para registrar o pedido, mandar o resumo e avisar cada etapa (preparo, saiu para entrega, pronto).</li>
+    <li><strong>Nome na comanda do salão</strong>: quem pede pela mesa informa só o nome. Enquanto a comanda está aberta, o nome aparece para quem quer entrar na mesma comanda, para a turma se achar.</li>
     <li><strong>Endereço, ponto no mapa e observações da entrega</strong>: só em pedidos de entrega, para calcular a taxa e levar o pedido.</li>
     <li><strong>Mensagens e áudios do WhatsApp</strong>: para responder e montar o pedido na conversa. O áudio é transformado em texto e não fica guardado.</li>
     <li><strong>Pedidos do iFood</strong>: o iFood nos manda o nome, o endereço e, se você pedir nota com CPF, o CPF, para preparar e entregar.</li>

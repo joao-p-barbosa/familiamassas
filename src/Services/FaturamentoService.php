@@ -71,11 +71,23 @@ final class FaturamentoService
         $sql = $pdo->prepare("SELECT id, cliente_nome, modalidade, mesa, pagamento, total_centavos, encerrado_em FROM atendimentos
                               WHERE status = 'encerrado' AND COALESCE(total_centavos, 0) > 0 AND encerrado_em >= ? AND encerrado_em < ?");
         $sql->execute([$inicio, $fim]);
-        foreach ($sql->fetchAll() as $a) {
+        $contas = $sql->fetchAll();
+        // D143: a comanda paga em partes e com mais de uma forma; o que entrou em cada forma vem dos recebimentos (os não desfeitos).
+        $formasDaConta = [];
+        if ($contas !== []) {
+            $f = $pdo->prepare('SELECT r.atendimento_id, f.forma, SUM(f.valor_centavos) AS valor FROM recebimento_formas f JOIN recebimentos r ON r.id = f.recebimento_id
+                                JOIN atendimentos a ON a.id = r.atendimento_id WHERE r.desfeito_em IS NULL AND a.status = \'encerrado\' AND a.encerrado_em >= ? AND a.encerrado_em < ?
+                                GROUP BY r.atendimento_id, f.forma');
+            $f->execute([$inicio, $fim]);
+            foreach ($f->fetchAll() as $l) {
+                $formasDaConta[(int) $l['atendimento_id']][$l['forma']] = (int) $l['valor'];
+            }
+        }
+        foreach ($contas as $a) {
             $chave = 'conta:' . $a['id'];
             $onde = $a['modalidade'] === 'mesa' ? ('Mesa' . ($a['mesa'] ? ' ' . $a['mesa'] : '')) : 'Pra viagem';
             $vendas[$chave] = $this->venda($chave, 'Conta ' . $onde, (string) $a['cliente_nome'], $a['encerrado_em'], 'salao', (string) $a['pagamento'],
-                (int) $a['total_centavos'], $cancelado[$chave] ?? 0);
+                (int) $a['total_centavos'], $cancelado[$chave] ?? 0, $formasDaConta[(int) $a['id']] ?? null);
         }
 
         // Itens: os pedidos avulsos e os pedidos (não cancelados) de cada conta.
@@ -105,16 +117,30 @@ final class FaturamentoService
     }
 
     /** @return array<string,mixed> */
-    private function venda(string $chave, string $numero, string $cliente, string $emUtc, string $canal, string $pagamento, int $total, int $cancelado): array
+    /** @param array<string,int>|null $formas o que entrou em cada forma (comanda paga em partes, D143); sem isso, a venda é de uma forma só */
+    private function venda(string $chave, string $numero, string $cliente, string $emUtc, string $canal, string $pagamento, int $total, int $cancelado, ?array $formas = null): array
     {
         $local = self::local($emUtc);
         $valor = max(0, $total - $cancelado);
+        $formas = $formas !== null && $formas !== [] ? $formas : [$pagamento => $total];
+        if ($valor !== $total && $total > 0) {   // cancelamento (D101): cada forma perde a sua parte, e a sobra de centavo fica na maior
+            $formas = array_map(static fn (int $v): int => intdiv($v * $valor, $total), $formas);
+            arsort($formas);
+            $formas[array_key_first($formas)] += $valor - array_sum($formas);
+        }
+        $formas = array_replace(array_intersect_key(array_fill_keys(array_keys(self::PAGAMENTOS), 0), $formas), $formas);   // Pix, Cartão, Dinheiro: sempre nessa ordem
+        $rotuloDoPagamento = count($formas) > 1 ? implode(' + ', array_map(static fn (string $f): string => self::PAGAMENTOS[$f] ?? $f, array_keys($formas))) : (self::PAGAMENTOS[$pagamento] ?? $pagamento);
+        if (count($formas) > 1) {
+            $pagamento = 'misto';
+        } elseif (count($formas) === 1) {
+            $pagamento = (string) array_key_first($formas);
+        }
         return [
             'chave' => $chave, 'numero' => $numero, 'cliente' => $cliente,
             'em' => Relogio::iso($emUtc), 'em_utc' => $emUtc, 'data' => $local->format('Y-m-d'),
             'dia_semana' => (int) $local->format('w'), 'hora' => (int) $local->format('G'),
             'canal' => $canal, 'canal_rotulo' => self::CANAIS[$canal] ?? $canal,
-            'pagamento' => $pagamento, 'pagamento_rotulo' => self::PAGAMENTOS[$pagamento] ?? $pagamento,
+            'pagamento' => $pagamento, 'pagamento_rotulo' => $rotuloDoPagamento, 'pagamentos' => $formas,
             'total_centavos' => $total, 'cancelado_centavos' => min($total, $cancelado), 'valor_centavos' => $valor,
             'situacao' => $valor === 0 ? 'cancelada' : ($cancelado > 0 ? 'parcial' : 'ativa'),
             'itens' => [],
@@ -160,7 +186,7 @@ final class FaturamentoService
 
         $lista = array_values(array_filter($vendas, static fn (array $v): bool =>
             (($filtros['canal'] ?? '') === '' || $v['canal'] === $filtros['canal'])
-            && (($filtros['pagamento'] ?? '') === '' || $v['pagamento'] === $filtros['pagamento'])
+            && (($filtros['pagamento'] ?? '') === '' || isset($v['pagamentos'][$filtros['pagamento']]))
             && match ($filtros['situacao'] ?? '') {
                 'ativas' => $v['situacao'] !== 'cancelada',
                 'canceladas' => $v['cancelado_centavos'] > 0,
@@ -364,6 +390,10 @@ final class FaturamentoService
         foreach (['id', 'caixa_inicial_centavos', 'vendas_dinheiro_centavos', 'retiradas_centavos', 'esperado_centavos', 'contado_centavos', 'diferenca_centavos', 'faturamento_centavos'] as $c) {
             $f[$c] = (int) $f[$c];
         }
+        // D140: o caixa final é lançado no fim do expediente; sem ele o dia está com o caixa aberto (só o inicial).
+        $f['caixa_final_centavos'] = ($f['caixa_final_centavos'] ?? null) === null ? null : (int) $f['caixa_final_centavos'];
+        $f['fechado'] = $f['caixa_final_centavos'] !== null;
+        $f['aberto_em'] = Relogio::iso($f['aberto_em'] ?? $f['fechado_em']);
         $f['fechado_em'] = Relogio::iso($f['fechado_em']);
         $f['cancelado_em'] = Relogio::iso($f['cancelado_em'] ?? null);
         return $f;
@@ -375,8 +405,9 @@ final class FaturamentoService
         $valendo = array_values(array_filter($this->vendas($data, $data), static fn (array $v): bool => $v['valor_centavos'] > 0));
         $porPagamento = [];
         foreach (self::PAGAMENTOS as $chave => $rotulo) {
-            $deste = array_filter($valendo, static fn (array $v): bool => $v['pagamento'] === $chave);
-            $porPagamento[] = ['chave' => $chave, 'rotulo' => $rotulo, 'vendas' => count($deste), 'total_centavos' => array_sum(array_column($deste, 'valor_centavos'))];
+            // D143: uma venda paga em duas formas conta nas duas (a quantidade) e cada forma soma só a sua parte.
+            $deste = array_filter($valendo, static fn (array $v): bool => ($v['pagamentos'][$chave] ?? 0) > 0);
+            $porPagamento[] = ['chave' => $chave, 'rotulo' => $rotulo, 'vendas' => count($deste), 'total_centavos' => array_sum(array_map(static fn (array $v): int => $v['pagamentos'][$chave], $deste))];
         }
         $dinheiro = array_values(array_filter($porPagamento, static fn (array $p): bool => $p['chave'] === 'dinheiro'))[0]['total_centavos'];
         return [
@@ -385,10 +416,72 @@ final class FaturamentoService
             'por_pagamento' => $porPagamento,
             'por_canal' => $this->agrupar($valendo, 'canal', 'canal_rotulo'),
             'dinheiro_centavos' => $dinheiro,
+            'taxas_entrega_centavos' => $this->taxasDeEntrega($data),
         ];
     }
 
-    public function dia(string $data): array
+    /** Soma das taxas de entrega cobradas no dia (pedidos de entrega concluídos, pelo dia em que foram feitos). */
+    public function taxasDeEntrega(string $data): int
+    {
+        [$inicio, $fim] = self::intervalo($data, $data);
+        $sql = Banco::conexao()->prepare("SELECT COALESCE(SUM(taxa_entrega_centavos), 0) FROM pedidos WHERE tipo = 'entrega' AND origem <> 'ifood' AND status = 'concluido' AND criado_em >= ? AND criado_em < ?");
+        $sql->execute([$inicio, $fim]);
+        return (int) $sql->fetchColumn();
+    }
+
+    /**
+     * Extrato das taxas de entrega (D141): uma linha por entrega concluída da loja (o iFood cobra a dele), da mais nova para a mais
+     * antiga, com a distância estimada e o entregador. O valor do pedido é o dos itens, sem a taxa.
+     * @return array{periodo:array{de:string,ate:string}, hoje:string, resumo:array<string,mixed>, por_entregador:list<array<string,mixed>>, lancamentos:list<array<string,mixed>>}
+     */
+    public function extratoDeTaxas(string $de, string $ate): array
+    {
+        [$inicio, $fim] = self::intervalo($de, $ate);
+        $sql = Banco::conexao()->prepare("SELECT p.id, p.numero_dia, p.criado_em, p.cliente_nome, p.entrega_km, p.subtotal_centavos, p.taxa_entrega_centavos, p.entregador_id, u.nome AS entregador_nome
+                                          FROM pedidos p LEFT JOIN usuarios u ON u.id = p.entregador_id
+                                          WHERE p.tipo = 'entrega' AND p.origem <> 'ifood' AND p.status = 'concluido' AND p.criado_em >= ? AND p.criado_em < ?
+                                          ORDER BY p.criado_em DESC, p.id DESC LIMIT 2000");
+        $sql->execute([$inicio, $fim]);
+        $linhas = [];
+        $porEntregador = [];
+        $somaKm = 0.0;
+        $comKm = 0;
+        foreach ($sql->fetchAll() as $p) {
+            $km = $p['entrega_km'] === null ? null : (float) $p['entrega_km'];
+            if ($km !== null) {
+                $somaKm += $km;
+                $comKm++;
+            }
+            $chave = $p['entregador_id'] === null ? 'sem' : (string) $p['entregador_id'];
+            $porEntregador[$chave] ??= ['entregador_id' => $p['entregador_id'] === null ? null : (int) $p['entregador_id'], 'nome' => $p['entregador_nome'] ?? 'Sem entregador', 'entregas' => 0, 'taxas_centavos' => 0];
+            $porEntregador[$chave]['entregas']++;
+            $porEntregador[$chave]['taxas_centavos'] += (int) $p['taxa_entrega_centavos'];
+            $linhas[] = [
+                'pedido_id' => (int) $p['id'], 'numero' => (int) $p['numero_dia'] ?: (int) $p['id'],
+                'em' => Relogio::iso($p['criado_em']), 'cliente' => (string) $p['cliente_nome'], 'km' => $km,
+                'valor_pedido_centavos' => (int) $p['subtotal_centavos'], 'taxa_centavos' => (int) $p['taxa_entrega_centavos'],
+                'entregador_id' => $p['entregador_id'] === null ? null : (int) $p['entregador_id'], 'entregador' => $p['entregador_nome'],
+            ];
+        }
+        return [
+            'periodo' => ['de' => $de, 'ate' => $ate],
+            'hoje' => self::hoje(),
+            'resumo' => [
+                'entregas' => count($linhas),
+                'taxas_centavos' => array_sum(array_column($linhas, 'taxa_centavos')),
+                'pedidos_centavos' => array_sum(array_column($linhas, 'valor_pedido_centavos')),
+                'km_medio' => $comKm > 0 ? round($somaKm / $comKm, 1) : null,
+            ],
+            'por_entregador' => array_values($porEntregador),
+            'lancamentos' => $linhas,
+        ];
+    }
+
+    /**
+     * O dia na tela Lançamento de caixa. $completo = false é a visão da atendente: o lançamento e a taxa de entrega do dia,
+     * sem o faturamento e as formas de pagamento (o resumo vai null).
+     */
+    public function dia(string $data, bool $completo = true): array
     {
         $hoje = self::hoje();
         $fechamento = $this->fechamentoAtivo($data);
@@ -396,11 +489,18 @@ final class FaturamentoService
         $anterior->execute([$data]);
         $historico = Banco::conexao()->prepare('SELECT f.*, u.nome AS fechado_por_nome FROM fechamentos_caixa f LEFT JOIN usuarios u ON u.id = f.fechado_por WHERE f.data = ? AND f.cancelado_em IS NOT NULL ORDER BY f.id DESC');
         $historico->execute([$data]);
+        $estado = match (true) {
+            $fechamento !== null && $fechamento['fechado'] => 'fechado',
+            $data > $hoje => 'futuro',
+            $fechamento !== null => $data === $hoje ? 'aberto' : 'pendente',
+            default => $data === $hoje ? 'hoje' : 'pendente',
+        };
         return [
             'data' => $data,
             'hoje' => $hoje,
-            'estado' => $fechamento !== null ? 'fechado' : ($data > $hoje ? 'futuro' : ($data === $hoje ? 'hoje' : 'pendente')),
-            'resumo' => $data > $hoje ? null : $this->resumoDoDia($data),
+            'estado' => $estado,
+            'resumo' => $data > $hoje || !$completo ? null : $this->resumoDoDia($data),
+            'taxas_entrega_centavos' => $data > $hoje ? 0 : $this->taxasDeEntrega($data),
             'fechamento' => $fechamento,
             'anterior' => ($a = $anterior->fetch()) ? ['data' => $a['data'], 'caixa_inicial_centavos' => (int) $a['caixa_inicial_centavos'], 'contado_centavos' => (int) $a['contado_centavos']] : null,
             'historico' => array_map([self::class, 'tiparFechamento'], $historico->fetchAll()),
@@ -408,60 +508,77 @@ final class FaturamentoService
     }
 
     /**
-     * @param array{caixa_inicial_centavos:mixed, retiradas_centavos:mixed, contado_centavos:mixed, observacao?:mixed} $d
-     * @param array{id:int} $usuario
+     * Lançamento de caixa (D140), em dois tempos: no começo do expediente o caixa inicial; no fim, o caixa final, que fecha o dia.
+     * Os dois podem vir juntos. Com o dia aberto, o inicial ainda pode ser corrigido; fechado, só reabrindo.
+     * @param array{caixa_inicial_centavos?:mixed, caixa_final_centavos?:mixed, retiradas_centavos?:mixed, observacao?:mixed} $d
+     *   (contado_centavos continua aceito como outro nome do caixa final: a API e os fechamentos antigos usavam esse.)
+     * @param array{id:int, perfil?:string} $usuario
      */
-    public function fechar(string $data, array $d, array $usuario): array
+    public function fechar(string $data, array $d, array $usuario, bool $completo = true): array
     {
         if (!self::dataValida($data) || $data > self::hoje()) {
-            throw ErroHttp::validacao(['data' => 'Só dá para fechar o caixa de hoje ou de um dia que já passou.']);
+            throw ErroHttp::validacao(['data' => 'Só dá para lançar o caixa de hoje ou de um dia que já passou.']);
         }
         $erros = [];
-        $valor = static function (string $campo, string $mensagem) use ($d, &$erros): int {
+        $dado = static function (string $campo, string $mensagem) use ($d, &$erros): ?int {
             $v = $d[$campo] ?? null;
+            if ($v === null || $v === '') {
+                return null;
+            }
             if (!is_numeric($v) || (int) $v < 0 || (int) $v > 100_000_000) {
                 $erros[$campo] = $mensagem;
-                return 0;
+                return null;
             }
             return (int) $v;
         };
-        // D104: a tela pede só o caixa inicial. Retiradas e contado continuam aceitos (API e fechamentos antigos); sem eles,
-        // retiradas = 0 e contado = esperado (sem sobra nem falta).
-        $opcional = static fn (string $campo): bool => !isset($d[$campo]) || $d[$campo] === '';
-        $inicial = $valor('caixa_inicial_centavos', 'Informe quanto havia na gaveta ao abrir (0 se nada).');
-        $retiradas = $opcional('retiradas_centavos') ? 0 : $valor('retiradas_centavos', 'Informe as retiradas (0 se nenhuma).');
-        $contado = $opcional('contado_centavos') ? null : $valor('contado_centavos', 'Conte o dinheiro da gaveta e informe o total.');
+        $inicial = $dado('caixa_inicial_centavos', 'Informe quanto havia na gaveta ao abrir (0 se nada).');
+        $final = $dado('caixa_final_centavos', 'Informe quanto há na gaveta ao fechar (0 se nada).') ?? $dado('contado_centavos', 'Conte o dinheiro da gaveta e informe o total.');
+        $retiradas = $dado('retiradas_centavos', 'Informe as retiradas (0 se nenhuma).') ?? 0;
+        if ($inicial === null && $final === null && $erros === []) {
+            $erros['caixa_inicial_centavos'] = 'Informe o caixa inicial ou o caixa final.';
+        }
         if ($erros !== []) {
             throw ErroHttp::validacao($erros);
         }
         $resumo = $this->resumoDoDia($data);
-        $esperado = $inicial + $resumo['dinheiro_centavos'] - $retiradas;
-        $contado ??= $esperado;
         try {
-            $this->gravarFechamento($data, $inicial, $retiradas, $contado, $esperado, $resumo, $d, $usuario);
+            Banco::transacao(function (\PDO $pdo) use ($data, $inicial, $final, $retiradas, $resumo, $d, $usuario): void {
+                $sql = $pdo->prepare('SELECT * FROM fechamentos_caixa WHERE data = ? AND cancelado_em IS NULL');
+                $sql->execute([$data]);
+                $ativo = $sql->fetch();
+                $agora = Relogio::agora();
+                if ($ativo !== false && $ativo['caixa_final_centavos'] !== null) {
+                    throw new ErroHttp(409, 'ja_fechado', 'O caixa deste dia já foi fechado. Para mudar, reabra o dia.');
+                }
+                $inicialValendo = $inicial ?? ($ativo !== false ? (int) $ativo['caixa_inicial_centavos'] : null);
+                if ($inicialValendo === null) {
+                    throw ErroHttp::validacao(['caixa_inicial_centavos' => 'Lance o caixa inicial antes de lançar o caixa final.']);
+                }
+                $esperado = $inicialValendo + $resumo['dinheiro_centavos'] - $retiradas;
+                $fechando = $final !== null;
+                $valores = [
+                    $inicialValendo,
+                    $fechando ? $resumo['dinheiro_centavos'] : 0, $fechando ? $retiradas : 0, $fechando ? $esperado : 0,
+                    $fechando ? $final : 0, $fechando ? $final - $esperado : 0, $fechando ? $resumo['faturamento_centavos'] : 0,
+                    mb_substr(trim((string) ($d['observacao'] ?? '')), 0, 500), $usuario['id'], $agora, $fechando ? $final : null,
+                ];
+                if ($ativo === false) {
+                    Banco::inserir($pdo, 'INSERT INTO fechamentos_caixa (data, caixa_inicial_centavos, vendas_dinheiro_centavos, retiradas_centavos, esperado_centavos,
+                        contado_centavos, diferenca_centavos, faturamento_centavos, observacao, fechado_por, fechado_em, caixa_final_centavos, aberto_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                        [$data, ...$valores, $agora]);
+                    return;
+                }
+                $pdo->prepare('UPDATE fechamentos_caixa SET caixa_inicial_centavos = ?, vendas_dinheiro_centavos = ?, retiradas_centavos = ?, esperado_centavos = ?,
+                    contado_centavos = ?, diferenca_centavos = ?, faturamento_centavos = ?, observacao = ?, fechado_por = ?, fechado_em = ?, caixa_final_centavos = ? WHERE id = ?')
+                    ->execute([...$valores, (int) $ativo['id']]);
+            });
         } catch (\PDOException $e) {
-            if (in_array($e->getCode(), ['23505', '23000'], true)) {   // idx_fechamentos_um_por_dia: outro fechamento chegou antes
-                throw new ErroHttp(409, 'ja_fechado', 'O caixa deste dia já foi fechado.');
+            if (in_array($e->getCode(), ['23505', '23000'], true)) {   // idx_fechamentos_um_por_dia: outro lançamento chegou antes
+                throw new ErroHttp(409, 'ja_fechado', 'O caixa deste dia acabou de ser lançado por outra pessoa. Confira e tente de novo.');
             }
             throw $e;
         }
-        return $this->dia($data);
-    }
-
-    private function gravarFechamento(string $data, int $inicial, int $retiradas, int $contado, int $esperado, array $resumo, array $d, array $usuario): void
-    {
-        Banco::transacao(function (\PDO $pdo) use ($data, $inicial, $retiradas, $contado, $esperado, $resumo, $d, $usuario): void {
-            $existe = $pdo->prepare('SELECT 1 FROM fechamentos_caixa WHERE data = ? AND cancelado_em IS NULL');
-            $existe->execute([$data]);
-            if ($existe->fetchColumn()) {
-                throw new ErroHttp(409, 'ja_fechado', 'O caixa deste dia já foi fechado.');
-            }
-            Banco::inserir($pdo, 'INSERT INTO fechamentos_caixa (data, caixa_inicial_centavos, vendas_dinheiro_centavos, retiradas_centavos, esperado_centavos,
-                contado_centavos, diferenca_centavos, faturamento_centavos, observacao, fechado_por, fechado_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [
-                $data, $inicial, $resumo['dinheiro_centavos'], $retiradas, $esperado, $contado, $contado - $esperado, $resumo['faturamento_centavos'],
-                mb_substr(trim((string) ($d['observacao'] ?? '')), 0, 500), $usuario['id'], Relogio::agora(),
-            ]);
-        });
+        return $this->dia($data, $completo);
     }
 
     public function reabrir(int $id, string $motivo, array $usuario): array
@@ -493,7 +610,12 @@ final class FaturamentoService
         }
         $pdo = Banco::conexao();
         $fechados = [];
-        foreach ($pdo->query('SELECT data, faturamento_centavos FROM fechamentos_caixa WHERE cancelado_em IS NULL') as $l) {
+        $abertos = [];
+        foreach ($pdo->query('SELECT data, faturamento_centavos, caixa_final_centavos FROM fechamentos_caixa WHERE cancelado_em IS NULL') as $l) {
+            if ($l['caixa_final_centavos'] === null) {
+                $abertos[$l['data']] = true;   // só o caixa inicial foi lançado (D140)
+                continue;
+            }
             $fechados[$l['data']] = (int) $l['faturamento_centavos'];
         }
         $inicioVendas = $this->primeiraVenda($pdo);
@@ -504,7 +626,7 @@ final class FaturamentoService
             $estado = match (true) {
                 isset($fechados[$data]) => 'fechado',
                 $data > $hoje => 'futuro',
-                $data === $hoje => 'hoje',
+                $data === $hoje => isset($abertos[$data]) ? 'aberto' : 'hoje',
                 $inicioVendas !== null && $data >= $inicioVendas => 'pendente',
                 default => 'neutro',
             };

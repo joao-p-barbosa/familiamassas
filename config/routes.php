@@ -7,6 +7,7 @@ use App\Controllers\AdminAssistenteController;
 use App\Controllers\AdminAtendimentoController;
 use App\Controllers\AdminConfigController;
 use App\Controllers\AdminPedidoController;
+use App\Controllers\AdminPerfilController;
 use App\Controllers\AdminPrivacidadeController;
 use App\Controllers\AdminUsuarioController;
 use App\Controllers\FaturamentoController;
@@ -38,6 +39,7 @@ return static function (Roteador $r): void {
     $r->get('/api/cardapio', $publico->apiCardapio(...));
     $r->get('/api/endereco/sugestoes', $publico->apiSugestoesEndereco(...));
     $r->get('/api/endereco/detalhe', $publico->apiDetalheEndereco(...));
+    $r->get('/api/comandas', $publico->apiComandas(...));   // D143: as comandas abertas para entrar
     $r->post('/api/pedidos', $publico->apiCriarPedido(...));
     $r->get('/api/pedidos/{codigo}', $publico->apiPedido(...));
     $r->post('/api/pedidos/{codigo}/dispensar', $publico->apiDispensar(...));
@@ -55,6 +57,7 @@ return static function (Roteador $r): void {
     $r->get('/api/admin/pedidos/{id}', $pedidos->detalhe(...));
     $r->put('/api/admin/pedidos/{id}', $pedidos->editar(...));                // D125: o cliente errou o pedido
     $r->patch('/api/admin/pedidos/{id}/status', $pedidos->mudarStatus(...));
+    $r->put('/api/admin/pedidos/{id}/entregador', $pedidos->entregador(...));   // D142: quem fez a entrega
     $r->post('/api/admin/pedidos/{id}/impressao', $pedidos->impressao(...));
 
     // Salão: atendimentos (a conta de cada cliente), os pedidos de cada um e o fechamento da conta
@@ -64,6 +67,14 @@ return static function (Roteador $r): void {
     $r->post('/api/admin/atendimentos/{id}/pedidos', $atendimentos->adicionarPedido(...));
     $r->post('/api/admin/atendimentos/{id}/fechar', $atendimentos->fechar(...));
     $r->post('/api/admin/atendimentos/{id}/servir', $atendimentos->servir(...));
+    $r->get('/api/admin/atendimentos/{id}/comanda', $atendimentos->comanda(...));   // D143: comanda compartilhada
+    $r->post('/api/admin/atendimentos/{id}/recebimentos', $atendimentos->receber(...));
+    $r->post('/api/admin/atendimentos/{id}/recebimentos/{recebimento}/desfazer', $atendimentos->desfazerRecebimento(...));
+    $r->post('/api/admin/atendimentos/{id}/itens/{item}/dono', $atendimentos->associar(...));
+    $r->post('/api/admin/atendimentos/{id}/itens', $atendimentos->acrescentarItem(...));
+    $r->post('/api/admin/atendimentos/{id}/encerrar', $atendimentos->encerrar(...));
+    $r->post('/api/admin/atendimentos/{id}/participantes', $atendimentos->adicionarPessoa(...));
+    $r->put('/api/admin/atendimentos/{id}/entradas', $atendimentos->entradas(...));
     $r->get('/api/admin/historico', $atendimentos->historico(...));
 
     $r->get('/api/admin/cardapio', static fn ($req) => $cardapio()->listar($req));
@@ -76,6 +87,7 @@ return static function (Roteador $r): void {
 
     // Faturamento (D101): Vendas, cancelamento de venda e Fechamento do dia
     $r->get('/api/admin/vendas', static fn ($req) => $faturamento()->vendas($req));
+    $r->get('/api/admin/vendas/taxas', static fn ($req) => $faturamento()->taxas($req));   // D141: extrato das taxas de entrega
     $r->post('/api/admin/vendas/cancelar', static fn ($req) => $faturamento()->cancelar($req));
     $r->get('/api/admin/fechamento', static fn ($req) => $faturamento()->calendario($req));
     $r->get('/api/admin/fechamento/{data}', static fn ($req) => $faturamento()->dia($req));
@@ -94,6 +106,11 @@ return static function (Roteador $r): void {
     $r->delete('/api/admin/assistente/recargas/{id}', $assistente->apagarRecarga(...));
 
     // Usuários do painel (só o proprietário)
+    $perfis = new AdminPerfilController();   // D142
+    $r->get('/api/admin/perfis', $perfis->listar(...));
+    $r->post('/api/admin/perfis', $perfis->criar(...));
+    $r->put('/api/admin/perfis/{id}', $perfis->atualizar(...));
+    $r->delete('/api/admin/perfis/{id}', $perfis->apagar(...));
     $usuarios = new AdminUsuarioController();
     $r->get('/api/admin/usuarios', $usuarios->listar(...));
     $r->post('/api/admin/usuarios', $usuarios->criar(...));

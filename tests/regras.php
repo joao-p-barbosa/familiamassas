@@ -407,12 +407,38 @@ conferir('Dia fechado não aceita cancelamento: precisa reabrir', codigoDoErro(f
 conferir('No calendário, hoje aparece fechado, com o valor do fechamento', array_values(array_filter($fat->calendario(substr($hojeFat, 0, 7))['dias'], static fn (array $d): bool => $d['data'] === $hojeFat))[0]['estado'], 'fechado');
 $reaberto = $fat->reabrir($fechado['fechamento']['id'], 'Conferir de novo', $donoFat);
 conferir('Reabrir: o dia volta a ficar aberto e o fechamento vai para o histórico', [$reaberto['estado'], $reaberto['fechamento'], count($reaberto['historico']), $reaberto['historico'][0]['motivo_cancelamento']], ['hoje', null, 1, 'Conferir de novo']);
+// D140: Lançamento de caixa em dois tempos. O caixa inicial abre o dia; o final fecha.
 $soInicial = $fat->fechar($hojeFat, ['caixa_inicial_centavos' => 15000], $donoFat);
-conferir('Fechar só com o caixa inicial (D104): sem retiradas, contado = esperado, sem diferença; o dia seguinte sugere esse caixa inicial', [
-    $soInicial['fechamento']['caixa_inicial_centavos'], $soInicial['fechamento']['retiradas_centavos'], $soInicial['fechamento']['diferenca_centavos'],
-    $fat->dia(date('Y-m-d', strtotime($hojeFat . ' +1 day')))['anterior']['caixa_inicial_centavos'],
-], [15000, 0, 0, 15000]);
-$fat->reabrir($soInicial['fechamento']['id'], 'Teste', $donoFat);
+conferir('Só o caixa inicial (D140): o dia fica com o caixa aberto, sem caixa final', [$soInicial['estado'], $soInicial['fechamento']['fechado'], $soInicial['fechamento']['caixa_final_centavos'], $soInicial['fechamento']['caixa_inicial_centavos']], ['aberto', false, null, 15000]);
+conferir('No calendário, hoje com só o caixa inicial aparece como "aberto"', array_values(array_filter($fat->calendario(substr($hojeFat, 0, 7))['dias'], static fn (array $d): bool => $d['data'] === $hojeFat))[0]['estado'], 'aberto');
+$corrigido = $fat->fechar($hojeFat, ['caixa_inicial_centavos' => 16000], $donoFat);
+conferir('Com o dia aberto o caixa inicial ainda pode ser corrigido (continua um lançamento só)', [$corrigido['fechamento']['caixa_inicial_centavos'], $corrigido['estado'], (int) $pdoFila->query("SELECT COUNT(*) FROM fechamentos_caixa WHERE data = '{$hojeFat}' AND cancelado_em IS NULL")->fetchColumn()], [16000, 'aberto', 1]);
+$resumoAtendente = $fat->dia($hojeFat, false);
+conferir('A visão da atendente não leva faturamento nem formas de pagamento, mas leva a taxa de entrega', [$resumoAtendente['resumo'], is_int($resumoAtendente['taxas_entrega_centavos'])], [null, true]);
+$final = $fat->fechar($hojeFat, ['caixa_final_centavos' => 16000 + $depois['dinheiro_centavos']], $donoFat);
+conferir('O caixa final fecha o dia: esperado = inicial + dinheiro, sem diferença', [$final['estado'], $final['fechamento']['fechado'], $final['fechamento']['esperado_centavos'], $final['fechamento']['diferenca_centavos'], $final['fechamento']['caixa_final_centavos']], ['fechado', true, 16000 + $depois['dinheiro_centavos'], 0, 16000 + $depois['dinheiro_centavos']]);
+conferir('Dia fechado não aceita outro lançamento: precisa reabrir', codigoDoErro(fn () => $fat->fechar($hojeFat, ['caixa_inicial_centavos' => 1], $donoFat)), '409 ja_fechado');
+conferir('O dia seguinte sugere o caixa inicial do último lançamento', $fat->dia(date('Y-m-d', strtotime($hojeFat . ' +1 day')))['anterior']['caixa_inicial_centavos'], 16000);
+$fat->reabrir($final['fechamento']['id'], 'Teste', $donoFat);
+conferir('Caixa final sem caixa inicial é recusado', codigoDoErro(fn () => $fat->fechar($hojeFat, ['caixa_final_centavos' => 5000], $donoFat)), '422 validacao');
+conferir('Sem nenhum valor o lançamento é recusado', codigoDoErro(fn () => $fat->fechar($hojeFat, [], $donoFat)), '422 validacao');
+// Taxas de entrega do dia: só entrega concluída, no dia em que foi feita.
+$pedidoTaxa = $pedidos->criar($base)['id'];
+$pdoFila->exec("UPDATE pedidos SET criado_em = '2001-02-03 15:00:00', tipo = 'entrega', taxa_entrega_centavos = 700, status = 'concluido' WHERE id = {$pedidoTaxa}");
+conferir('Taxas de entrega do dia: soma só a entrega concluída daquele dia', [$fat->taxasDeEntrega('2001-02-03'), $fat->taxasDeEntrega('2001-02-04'), $fat->dia('2001-02-03')['taxas_entrega_centavos']], [700, 0, 700]);
+// D141: extrato das taxas de entrega e distância estimada gravada no pedido.
+$extrato = $fat->extratoDeTaxas('2001-02-03', '2001-02-03');
+conferir('Extrato das taxas: uma linha por entrega concluída, com valor do pedido sem a taxa, taxa e sem entregador ainda', [
+    $extrato['resumo']['entregas'], $extrato['resumo']['taxas_centavos'], $extrato['lancamentos'][0]['taxa_centavos'], $extrato['lancamentos'][0]['valor_pedido_centavos'] > 0, $extrato['lancamentos'][0]['entregador'], $extrato['por_entregador'][0]['nome'],
+], [1, 700, 700, true, null, 'Sem entregador']);
+conferir('Extrato de outro dia vem vazio', [$fat->extratoDeTaxas('2001-02-04', '2001-02-04')['resumo']['entregas'], $fat->extratoDeTaxas('2001-02-04', '2001-02-04')['resumo']['km_medio']], [0, null]);
+(new App\Repositories\ConfigRepository())->salvar(['loja_lat' => '-23.5505', 'loja_lng' => '-46.6333']);
+$entregaKm = $pedidos->criar(['tipo' => 'entrega', 'endereco' => ['rua' => 'Rua A', 'numero' => '1', 'bairro' => 'Centro', 'lat' => -23.5614, 'lng' => -46.6558]] + $base);
+conferir('A distância estimada (linha reta da loja ao ponto) é gravada no pedido de entrega, mesmo sem faixas de taxa', [
+    (new App\Repositories\PedidoRepository())->porId($entregaKm['id'])['entrega_km'], $pedidos->criar($base) !== null,
+], [round(App\Services\TaxaDeEntrega::km(-23.5505, -46.6333, -23.5614, -46.6558), 2), true]);
+conferir('Retirada não leva distância', (new App\Repositories\PedidoRepository())->porId($pedidos->criar($base)['id'])['entrega_km'], null);
+(new App\Repositories\ConfigRepository())->salvar(['loja_lat' => '', 'loja_lng' => '']);
 conferir('Data futura não fecha', codigoDoErro(fn () => $fat->fechar('2999-01-01', ['caixa_inicial_centavos' => 0, 'retiradas_centavos' => 0, 'contado_centavos' => 0], $donoFat)), '422 validacao');
 
 conferir('Preço mandado pelo navegador é ignorado; total divergente é recusado', codigoDoErro(fn () => $pedidos->criar($base + ['total_esperado_centavos' => 100])), '409 total_mudou');
@@ -420,6 +446,18 @@ conferir('Item esgotado (Chá gelado) é recusado', codigoDoErro(fn () => $pedid
 conferir('Entrega sem endereço é recusada', codigoDoErro(fn () => $pedidos->criar(['tipo' => 'entrega'] + $base)), '422 validacao');
 conferir('Dinheiro com troco menor que o total é recusado', codigoDoErro(fn () => $pedidos->criar(['pagamento' => ['forma' => 'dinheiro', 'troco_para_centavos' => 1000]] + $base)), '422 validacao');
 conferir('Carrinho vazio é recusado', codigoDoErro(fn () => $pedidos->criar(['itens' => []] + $base)), '422 carrinho_vazio');
+
+// D139: número do pedido no dia. O geral (id) só cresce; o do dia recomeça em 1 no dia seguinte (contador de ontem simulado).
+$pdoNumeros = App\Core\Banco::conexao();
+$n1 = $pedidos->criar($base);
+$n2 = $pedidos->criar($base);
+conferir('Pedidos seguidos no mesmo dia têm números do dia seguidos e números gerais seguidos', [$n2['numero_dia'] - $n1['numero_dia'], $n2['id'] - $n1['id']], [1, 1]);
+$pdoNumeros->exec("UPDATE contador_pedidos_dia SET dia = '2000-01-01'");   // vira o dia: o contador de hoje não existe mais
+$n3 = $pedidos->criar($base);
+conferir('No dia seguinte o número do dia volta a 1 e o geral continua contando', [$n3['numero_dia'], $n3['id'] > $n2['id']], [1, true]);
+conferir('O cliente vê o número do dia no acompanhamento', (new App\Repositories\PedidoRepository())->porCodigo($n3['codigo'])['numero_dia'], 1);
+conferir('Comanda: número do dia no topo e fallback no geral', [App\Integrations\Impressao\Comanda::numero(['id' => 90, 'numero_dia' => 7]), App\Integrations\Impressao\Comanda::numero(['id' => 90, 'numero_dia' => 0])], [7, 90]);
+conferir('Comanda: telefone formatado', [App\Integrations\Impressao\Comanda::telefone('5511912345678'), App\Integrations\Impressao\Comanda::telefone('1133334444')], ['(11) 91234-5678', '(11) 3333-4444']);
 
 $token = (new TokenWhatsApp())->gerar('5511955554444');
 $salvo = (new App\Repositories\PedidoRepository())->porId($pedidos->criar($base + ['t' => $token])['id']);
@@ -452,10 +490,11 @@ $abrir = static fn (array $mudar): array => $mudar + ['cliente' => ['nome' => 'B
 $ana = $salao->abrir(['cliente' => ['nome' => 'Ana'], 'modalidade' => 'mesa', 'mesa' => '5', 'itens' => $tiramisu], $atendente);
 $contaAna = $salao->detalhe($ana['id']);
 $primeiro = $repo->porId($ana['pedido_id']);
+$nd = static fn (int $id): int => (int) App\Core\Banco::conexao()->query('SELECT numero_dia FROM pedidos WHERE id = ' . $id)->fetchColumn();   // D139: o número do dia que o cliente lê nas mensagens
 conferir('Abrir (Mesa): cliente, modalidade, mesa, status aberto e sem pagamento ainda', [$contaAna['cliente_nome'], $contaAna['modalidade'], $contaAna['mesa'], $contaAna['status'], $contaAna['pagamento']], ['Ana', 'mesa', '5', 'aberto', null]);
 conferir('A conta registra quem abriu; ainda não tem fechamento', [$contaAna['aberto_por_nome'] !== null, $contaAna['encerrado_em'], $contaAna['total_centavos']], [true, null, 1690]);
 conferir('O primeiro pedido nasce ligado ao atendimento, no salão e "na conta" (sem forma de pagamento)', [$primeiro['atendimento_id'], $primeiro['origem'], $primeiro['tipo'], $primeiro['mesa'], $primeiro['pagamento'], $primeiro['status'], $primeiro['criado_por']], [$ana['id'], 'balcao', 'local', '5', 'caixa', 'novo', 2]);
-conferir('O atendimento tem o seu próprio id, diferente do número do pedido', [$ana['id'], $ana['numero']], [1, $ana['pedido_id']]);
+conferir('O atendimento tem o seu próprio id; o número que volta é o do dia do pedido (D139)', [$ana['id'], $ana['numero']], [1, $nd($ana['pedido_id'])]);
 
 $carlos = $salao->abrir(['cliente' => ['nome' => 'Carlos'], 'modalidade' => 'viagem', 'mesa' => '9', 'itens' => $tiramisu], $atendente);
 $contaCarlos = $salao->detalhe($carlos['id']);
@@ -627,8 +666,8 @@ Banco::conexao()->prepare('DELETE FROM atendimentos WHERE id = ?')->execute([$na
 echo "\nPERFIS E TELAS\n";
 conferir('Só existem os perfis proprietário (admin) e atendente', Sessao::PERFIS, ['admin', 'atendente']);
 conferir('Os dois perfis entram no quadro de pedidos (o salão é uma coluna dele)', [PainelController::telaInicial('atendente'), PainelController::telaInicial('admin')], ['/painel/pedidos', '/painel/pedidos']);
-conferir('Menu da atendente: só pedidos (D92); o cardápio é do proprietário', [array_keys(PainelController::menuDo('atendente')), PainelController::TELAS['cardapio']['perfis']], [['pedidos'], ['admin']]);
-conferir('Menu do proprietário: pedidos, vendas, fechamento do dia, cardápio, usuários, configurações, WhatsApp (com o assistente dentro, D119), privacidade (D136), iFood e impressora', array_keys(PainelController::menuDo('admin')), ['pedidos', 'vendas', 'fechamento', 'cardapio', 'usuarios', 'configuracoes', 'whatsapp', 'privacidade', 'ifood', 'impressora']);
+conferir('Menu da atendente: pedidos e o lançamento de caixa de hoje (D92, D140); o cardápio é do proprietário', [array_keys(PainelController::menuDo('atendente')), PainelController::TELAS['cardapio']['perfis']], [['pedidos', 'fechamento'], ['admin']]);
+conferir('Menu do proprietário: pedidos, vendas, lançamento de caixa, cardápio, usuários, configurações, WhatsApp (com o assistente dentro, D119), privacidade (D136), iFood e impressora', array_keys(PainelController::menuDo('admin')), ['pedidos', 'vendas', 'fechamento', 'cardapio', 'usuarios', 'perfis', 'configuracoes', 'whatsapp', 'privacidade', 'ifood', 'impressora']);
 conferir('"Produtos do atendimento" é uma tela de apoio: fora do menu, mas a atendente a abre', [isset(PainelController::menuDo('atendente')['atendimento']), PainelController::TELAS['atendimento']['perfis']], [false, ['admin', 'atendente']]);
 conferir('Cozinha, Salão e Histórico do salão não são mais telas', [isset(PainelController::TELAS['cozinha']), isset(PainelController::TELAS['salao']), isset(PainelController::TELAS['historico'])], [false, false, false]);
 conferir('Usuários, Configurações e WhatsApp são só do proprietário', [PainelController::TELAS['usuarios']['perfis'], PainelController::TELAS['configuracoes']['perfis'], PainelController::TELAS['whatsapp']['perfis']], [['admin'], ['admin'], ['admin']]);
@@ -688,6 +727,174 @@ $gestao->apagar($maria['id'], $proprietario);
 conferir('Excluir: a pessoa some e o pedido que ela registrou fica, sem o "registrado por"', [
     $usuariosRepo->porId($maria['id']), Banco::conexao()->query("SELECT criado_por FROM pedidos WHERE id = {$pedidoDaMaria}")->fetchColumn(),
 ], [null, null]);
+
+echo "\nPERFIS DE ACESSO (D142)\n";
+$perfisSrv = new App\Services\PerfilService();
+$perfisRepo = new App\Repositories\PerfilRepository();
+$lista = $perfisSrv->listar();
+$porNome = static fn (string $nome): array => array_values(array_filter($lista['perfis'], static fn (array $p): bool => $p['nome'] === $nome))[0];
+conferir('Nascem Proprietário e Atendente (do sistema) e Entregador (comum, faz entregas)', [array_column($lista['perfis'], 'nome'), $porNome('Proprietário')['sistema'], $porNome('Atendente')['sistema'], $porNome('Entregador')['sistema'], $porNome('Entregador')['faz_entregas']], [['Proprietário', 'Atendente', 'Entregador'], true, true, false, true]);
+conferir('Os usuários do seed já têm o perfil do nível deles', [$usuariosRepo->porId(1)['perfil_nome'], $usuariosRepo->porId(2)['perfil_nome']], ['Proprietário', 'Atendente']);
+conferir('Um nível de Atendente só oferece as telas da operação; o de Proprietário, todas menos Perfis', [array_keys($lista['telas']['atendente']), in_array('perfis', array_keys($lista['telas']['admin']), true), in_array('vendas', array_keys($lista['telas']['admin']), true)], [['pedidos', 'fechamento'], false, true]);
+$caixa = $perfisSrv->criar(['nome' => ' Caixa ', 'nivel' => 'atendente', 'telas' => ['fechamento', 'vendas', 'fechamento', 'xyz'], 'faz_entregas' => false]);
+$caixaPerfil = $perfisRepo->porId($caixa['id']);
+conferir('Criar perfil: nome sem espaços; só entram telas que o nível permite, sem repetir (vendas e xyz ficam de fora)', [$caixaPerfil['nome'], $caixaPerfil['telas'], $caixaPerfil['nivel'], $caixaPerfil['sistema']], ['Caixa', ['fechamento'], 'atendente', false]);
+conferir('Nome repetido (sem olhar maiúsculas) é recusado', array_keys(camposDoErro(fn () => $perfisSrv->criar(['nome' => 'caixa', 'nivel' => 'atendente', 'telas' => ['pedidos']]))), ['nome']);
+conferir('Sem tela marcada e nível inválido são recusados', [array_keys(camposDoErro(fn () => $perfisSrv->criar(['nome' => 'Vazio', 'nivel' => 'atendente', 'telas' => []]))), array_keys(camposDoErro(fn () => $perfisSrv->criar(['nome' => 'Vazio', 'nivel' => 'dono', 'telas' => ['pedidos']])))], [['telas'], ['nivel']]);
+$joana = $gestao->criar(['nome' => 'Joana Caixa', 'login' => 'joana.caixa', 'perfil_id' => $caixa['id'], 'senha' => 'senha-forte-2']);
+$joanaReg = $usuariosRepo->porId($joana['id']);
+conferir('Usuário com perfil de acesso: o nível vira o "perfil" que a API confere e as telas vêm do perfil', [$joanaReg['perfil'], $joanaReg['perfil_nome'], $joanaReg['telas']], ['atendente', 'Caixa', ['fechamento']]);
+conferir('O menu dessa pessoa tem só o Lançamento de caixa; "pedidos" e "produtos do atendimento" ficam fechados', [array_keys(PainelController::menuDo($joanaReg)), isset(PainelController::telasDe($joanaReg)['pedidos']), isset(PainelController::telasDe($joanaReg)['atendimento']), isset(PainelController::telasDe($joanaReg)['vendas'])], [['fechamento'], false, false, false]);
+conferir('A tela inicial dela é a primeira do menu (não pedidos); a de quem abre pedidos continua sendo o quadro', [PainelController::telaInicial($joanaReg), PainelController::telaInicial(['perfil' => 'atendente', 'perfil_id' => 2, 'telas' => ['pedidos', 'fechamento']]), PainelController::telaInicial($usuariosRepo->porId(1))], ['/painel/fechamento', '/painel/pedidos', '/painel/pedidos']);
+conferir('"Produtos do atendimento" abre junto com Pedidos', isset(PainelController::telasDe(['perfil' => 'atendente', 'perfil_id' => 2, 'telas' => ['pedidos']])['atendimento']), true);
+conferir('Perfil em uso não é excluído; a mensagem diz quantos usuários', codigoDoErro(fn () => $perfisSrv->apagar($caixa['id'])), '409 perfil_em_uso');
+conferir('Perfis do sistema não mudam nem saem', [codigoDoErro(fn () => $perfisSrv->apagar(1)), codigoDoErro(fn () => $perfisSrv->atualizar(2, ['nome' => 'X', 'nivel' => 'atendente', 'telas' => ['pedidos']]))], ['409 perfil_do_sistema', '409 perfil_do_sistema']);
+$perfisSrv->atualizar($caixa['id'], ['nome' => 'Caixa e pedidos', 'nivel' => 'atendente', 'telas' => ['pedidos', 'fechamento'], 'faz_entregas' => true]);
+conferir('Editar perfil: nome, telas e "faz entregas" valem para quem já o usa', [$usuariosRepo->porId($joana['id'])['perfil_nome'], $usuariosRepo->porId($joana['id'])['telas'], array_column($perfisRepo->entregadores(), 'nome')], ['Caixa e pedidos', ['pedidos', 'fechamento'], ['Joana Caixa']]);
+conferir('Passar a pessoa para o perfil do sistema pela API antiga ("perfil": "atendente") ainda funciona', [$gestao->atualizar($joana['id'], ['perfil' => 'atendente'], $proprietario)['perfil_nome']], ['Atendente']);
+conferir('Perfil sem usuários e que não é do sistema sai', [$perfisSrv->apagar($caixa['id']), $perfisRepo->porId($caixa['id'])], [null, null]);
+$entregadorPerfil = $porNome('Entregador');
+$carlos = $gestao->criar(['nome' => 'Carlos Moto', 'login' => 'carlos.moto', 'perfil_id' => $entregadorPerfil['id'], 'senha' => 'senha-forte-3']);
+// Entregador de uma entrega: só entrega da loja, e só pessoa ativa de perfil que faz entregas.
+$entregaE = $pedidos->criar(['tipo' => 'entrega', 'endereco' => ['rua' => 'Rua A', 'numero' => '1', 'bairro' => 'Centro']] + $base);
+conferir('A lista de entregadores traz as pessoas ativas de perfis que fazem entregas', array_column($perfisRepo->entregadores(), 'nome'), ['Carlos Moto']);
+$comEntregador = $pedidos->definirEntregador($entregaE['id'], $carlos['id']);
+conferir('Escolher o entregador grava no pedido', [$comEntregador['entregador_id'] === $carlos['id'], $pedidos->definirEntregador($entregaE['id'], null)['entregador_id']], [true, null]);
+conferir('Quem não é de perfil de entrega (ou não existe) é recusado como entregador', [array_keys(camposDoErro(fn () => $pedidos->definirEntregador($entregaE['id'], 1))), array_keys(camposDoErro(fn () => $pedidos->definirEntregador($entregaE['id'], 9999)))], [['entregador_id'], ['entregador_id']]);
+conferir('Retirada não tem entregador', codigoDoErro(fn () => $pedidos->definirEntregador($pedidos->criar($base)['id'], $carlos['id'])), '409 sem_entregador');
+$gestao->atualizar($carlos['id'], ['ativo' => false], $proprietario);
+conferir('Entregador desativado sai da lista', array_column($perfisRepo->entregadores(), 'nome'), []);
+$gestao->apagar($carlos['id'], $proprietario);
+$gestao->apagar($joana['id'], $proprietario);
+
+echo "\nCOMANDAS COMPARTILHADAS (D143)\n";
+$comandasRepo = new App\Repositories\ComandaRepository();
+$cobranca = new App\Services\CobrancaService();
+$mesa = static fn (string $nome, array $comanda, int $qtd = 1): array => ['tipo' => 'mesa', 'cliente' => ['nome' => $nome], 'comanda' => $comanda, 'itens' => [['tipo' => 'simples', 'item_id' => $id('itens', 'Tiramisù'), 'quantidade' => $qtd]]];
+$joao1 = $pedidos->criar($mesa('João Pedro', ['acao' => 'criar', 'chave' => 'k-joao1']));
+$joao2 = $pedidos->criar($mesa('João Pedro', ['acao' => 'criar']));   // outro grupo, o mesmo nome do responsável
+$c1 = $joao1['comanda']['atendimento_id'];
+$c2 = $joao2['comanda']['atendimento_id'];
+conferir('Criar comanda: o primeiro participante é o responsável e o pedido fica ligado a ele e à comanda', [
+    array_column($comandasRepo->participantes($c1), 'papel'), (int) Banco::conexao()->query("SELECT participante_id FROM pedidos WHERE id = {$joao1['id']}")->fetchColumn() === $joao1['comanda']['participante_id'],
+    (int) Banco::conexao()->query("SELECT atendimento_id FROM pedidos WHERE id = {$joao1['id']}")->fetchColumn() === $c1, strlen($joao1['comanda']['token']),
+], [['responsavel'], true, true, 32]);
+conferir('Duas comandas com responsáveis de mesmo nome são comandas diferentes e as duas aparecem na lista', [$c1 !== $c2, array_column($comandasRepo->abertas(), 'responsavel'), count($comandasRepo->abertas())], [true, ['João Pedro', 'João Pedro'], 2]);
+$isabela = $pedidos->criar($mesa('Isabela', ['acao' => 'entrar', 'atendimento_id' => $c1, 'chave' => 'k-isa']));
+$raquel = $pedidos->criar($mesa('Raquel', ['acao' => 'entrar', 'atendimento_id' => $c1]));
+$lista = $comandasRepo->abertas();
+conferir('Entrar numa comanda: os nomes saem na ordem de entrada, com a quantidade e a hora de abertura', [$lista[0]['participantes'], $lista[0]['quantidade'], $lista[0]['aberto_em'] !== null, $lista[1]['quantidade']], [['João Pedro', 'Isabela', 'Raquel'], 3, true, 1]);
+conferir('O pedido de quem entra fica ligado a ele (não ao responsável)', array_column(Banco::conexao()->query("SELECT p.nome FROM pedidos o JOIN participantes p ON p.id = o.participante_id WHERE o.atendimento_id = {$c1} ORDER BY o.id")->fetchAll(), 'nome'), ['João Pedro', 'Isabela', 'Raquel']);
+$repetido = $pedidos->criar($mesa('Isabela', ['acao' => 'entrar', 'atendimento_id' => $c1, 'chave' => 'k-isa']));
+conferir('Repetir o mesmo envio (mesma chave) não cria outra pessoa, só outro pedido', [count($comandasRepo->participantes($c1)), $repetido['comanda']['participante_id'] === $isabela['comanda']['participante_id']], [3, true]);
+$maisUm = $pedidos->criar($mesa('Isabela', ['acao' => 'continuar', 'token' => $isabela['comanda']['token']]));
+conferir('Continuar com o token: mais um pedido da mesma pessoa, sem repetir o nome na comanda', [$maisUm['comanda']['participante_id'] === $isabela['comanda']['participante_id'], count($comandasRepo->participantes($c1))], [true, 3]);
+conferir('Token que não existe é recusado (ninguém se passa por outra pessoa)', codigoDoErro(fn () => $pedidos->criar($mesa('Xu', ['acao' => 'continuar', 'token' => str_repeat('a', 32)]))), '409 comanda_invalida');
+conferir('Ação inválida ou comanda sem número são recusadas', [array_keys(camposDoErro(fn () => $pedidos->criar($mesa('Xu', ['acao' => 'sortear'])))), array_keys(camposDoErro(fn () => $pedidos->criar($mesa('Xu', ['acao' => 'entrar']))))], [['comanda'], ['comanda']]);
+conferir('Entrega e retirada seguem sem comanda nem participante', [(new App\Repositories\PedidoRepository())->porId($pedidos->criar($base)['id'])['participante_id'], (new App\Repositories\PedidoRepository())->porId($pedidos->criar($base)['id'])['atendimento_id']], [null, null]);
+// Limite de 10: a comanda c1 já tem 3; entram mais 7 e o 11º é recusado. Cheia, some da lista.
+for ($n = 4; $n <= 10; $n++) {
+    $pedidos->criar($mesa("Pessoa {$n}", ['acao' => 'entrar', 'atendimento_id' => $c1]));
+}
+conferir('Com 10 pessoas a comanda sai da lista e o 11º é recusado', [count($comandasRepo->participantes($c1)), array_column($comandasRepo->abertas(), 'id'), codigoDoErro(fn () => $pedidos->criar($mesa('Onze', ['acao' => 'entrar', 'atendimento_id' => $c1])))], [10, [$c2], '409 comanda_cheia']);
+conferir('A recusa do 11º não deixa pedido solto nem participante a mais', [count($comandasRepo->participantes($c1)), (int) Banco::conexao()->query("SELECT COUNT(*) FROM pedidos WHERE atendimento_id = {$c1}")->fetchColumn()], [10, 12]);
+conferir('A atendente também respeita o limite de 10', codigoDoErro(fn () => $comandasRepo->adicionarPelaAtendente($c1, 'Doze')), '409 comanda_cheia');
+// A última vaga: 9 pessoas na comanda e 5 processos PHP tentando entrar AO MESMO TEMPO. Só um pode ficar com a vaga.
+$cheia = $pedidos->criar($mesa('Dono da mesa', ['acao' => 'criar']))['comanda']['atendimento_id'];
+for ($n = 2; $n <= 9; $n++) {
+    $pedidos->criar($mesa("Gente {$n}", ['acao' => 'entrar', 'atendimento_id' => $cheia]));
+}
+$configFilhos = $emPg ? $configBancoDeTeste : ['DB_DRIVER' => 'sqlite', 'DB_SQLITE_PATH' => $banco];
+$ajustesFilhos = '';
+foreach ($configFilhos + ['APP_ENV' => 'dev'] as $chave => $valor) {
+    $ajustesFilhos .= ' App\Core\Env::definir(' . var_export($chave, true) . ', ' . var_export($valor, true) . ');';
+}
+$filhos = [];
+foreach (range(1, 5) as $n) {
+    $codigoFilho = 'require ' . var_export(dirname(__DIR__) . '/src/bootstrap.php', true) . ';' . $ajustesFilhos
+        . ' try { (new App\Services\PedidoService())->criar(' . var_export($mesa("Corrida {$n}", ['acao' => 'entrar', 'atendimento_id' => $cheia]), true) . '); echo "ok"; }'
+        . ' catch (App\Core\ErroHttp $e) { echo $e->codigo; } catch (Throwable $e) { echo "ERRO: " . $e->getMessage(); }';
+    $filhos[] = [proc_open([PHP_BINARY, '-d', 'extension=pdo_sqlite', '-r', $codigoFilho], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $canaisFilho), $canaisFilho];
+}
+$respostasFilhos = [];
+foreach ($filhos as [$processoFilho, $canaisFilho]) {
+    $respostasFilhos[] = trim((string) stream_get_contents($canaisFilho[1]));
+    fclose($canaisFilho[1]);
+    stream_get_contents($canaisFilho[2]);
+    fclose($canaisFilho[2]);
+    proc_close($processoFilho);
+}
+$contagemFilhos = array_count_values($respostasFilhos);
+conferir('Última vaga disputada por 5 processos ao mesmo tempo: um entra, os outros 4 recebem "comanda cheia"', [$contagemFilhos['ok'] ?? 0, $contagemFilhos['comanda_cheia'] ?? 0, count($comandasRepo->participantes($cheia)), array_diff(array_keys($contagemFilhos), ['ok', 'comanda_cheia'])], [1, 4, 10, []]);
+$salao->definirEntradas($c2, false);
+conferir('Porta fechada pela atendente: some da lista e ninguém entra', [array_column($comandasRepo->abertas(), 'id'), codigoDoErro(fn () => $pedidos->criar($mesa('Lucas', ['acao' => 'entrar', 'atendimento_id' => $c2])))], [[], '409 comanda_fechada']);
+$salao->definirEntradas($c2, true);
+$extra = $salao->adicionarPessoa($c2, ['nome' => 'Maria da atendente']);
+conferir('A atendente põe uma pessoa na comanda manualmente', array_column($extra['atendimento']['participantes'], 'nome'), ['João Pedro', 'Maria da atendente']);
+
+// Cobrança: unidades, dono, pagamento em partes, divisão, desfazer e encerramento.
+$cob1 = $cobranca->cobraveis($c2);
+$joaoId = $joao2['comanda']['participante_id'];
+conferir('Cobráveis: um por unidade, com o dono (a pessoa do pedido) e o valor', [count($cob1), $cob1[0]['participante_id'] === $joaoId, $cob1[0]['valor_centavos'], $cob1[0]['recebimento_id']], [1, true, 1690, null]);
+$dois = $pedidos->criar($mesa('Maria', ['acao' => 'entrar', 'atendimento_id' => $c2], 2));   // 2 tiramisùs
+$mariaId = $dois['comanda']['participante_id'];
+$cob2 = $cobranca->cobraveis($c2);
+conferir('Pedido de 2 unidades vira 2 cobráveis do mesmo dono', [count($cob2), count(array_filter($cob2, static fn (array $c): bool => $c['participante_id'] === $mariaId)), $cobranca->totais($cob2)['consumo_centavos']], [3, 2, 5070]);
+$uma = array_values(array_filter($cob2, static fn (array $c): bool => $c['participante_id'] === $mariaId))[0];
+conferir('Receber: a soma das formas tem de ser igual ao valor marcado', codigoDoErro(fn () => $cobranca->receber($c2, [['item_pedido_id' => $uma['item_pedido_id'], 'unidade' => $uma['unidade']]], [['forma' => 'pix', 'valor_centavos' => 1000]], $atendente)), '422 validacao');
+$cobranca->receber($c2, [['item_pedido_id' => $uma['item_pedido_id'], 'unidade' => $uma['unidade']]], [['forma' => 'pix', 'valor_centavos' => 1000], ['forma' => 'cartao', 'valor_centavos' => 690]], $atendente);
+$tot = $cobranca->totais($cobranca->cobraveis($c2));
+conferir('Pagar uma unidade (em Pix + Cartão) atualiza o pago e o pendente; a comanda segue aberta', [$tot['pago_centavos'], $tot['pendente_centavos'], $tot['por_pessoa'][$mariaId]['pago_centavos'], $salao->detalhe($c2)['status']], [1690, 3380, 1690, 'aberto']);
+conferir('A mesma unidade não é paga duas vezes', codigoDoErro(fn () => $cobranca->receber($c2, [['item_pedido_id' => $uma['item_pedido_id'], 'unidade' => $uma['unidade']]], [['forma' => 'pix', 'valor_centavos' => 1690]], $atendente)), '409 ja_pago');
+$rec = $cobranca->recebimentos($c2)[0];
+conferir('O recebimento guarda as duas formas', [array_column($rec['formas'], 'forma'), $rec['valor_centavos'], $rec['qtd_itens']], [['pix', 'cartao'], 1690, 1]);
+$cobranca->desfazer($c2, $rec['id'], $atendente);
+conferir('Desfazer: a unidade volta a dever e o recebimento fica no histórico como desfeito', [$cobranca->totais($cobranca->cobraveis($c2))['pago_centavos'], $cobranca->recebimentos($c2)[0]['desfeito_em'] !== null, codigoDoErro(fn () => $cobranca->desfazer($c2, $rec['id'], $atendente))], [0, true, '409 ja_desfeito']);
+// Item sem pessoa (acrescentado pela atendente) e a divisão entre pessoas (2 tiramisùs: R$ 33,80 em 3 = 11,27 + 11,27 + 11,26).
+$semPessoa = $salao->adicionarPedido($c2, ['itens' => $doisTiramisus], $atendente);
+$itemSem = (int) Banco::conexao()->query("SELECT id FROM itens_pedido WHERE pedido_id = {$semPessoa['id']}")->fetchColumn();
+$cobSem = array_values(array_filter($cobranca->cobraveis($c2), static fn (array $c): bool => $c['item_pedido_id'] === $itemSem));
+conferir('Item acrescentado pela atendente fica sem pessoa e não se recebe antes de associar', [count($cobSem), $cobSem[0]['participante_id'], $cobranca->totais($cobranca->cobraveis($c2))['sem_pessoa_centavos'], array_keys(camposDoErro(fn () => $cobranca->receber($c2, [['item_pedido_id' => $itemSem, 'unidade' => 1]], [['forma' => 'pix', 'valor_centavos' => 1690]], $atendente)))], [2, null, 3380, ['itens']]);
+$cobranca->associar($c2, $itemSem, [$joaoId, $mariaId, $extra['atendimento']['participantes'][1]['id']], 'igual', []);
+$cotas = array_values(array_filter($cobranca->cobraveis($c2), static fn (array $c): bool => $c['item_pedido_id'] === $itemSem));
+conferir('Dividir igualmente: 3 cotas de R$ 11,27, 11,27 e 11,26 (a sobra de centavo vai para as primeiras)', [array_column($cotas, 'valor_centavos'), array_sum(array_column($cotas, 'valor_centavos')), $cotas[0]['cota']], [[1127, 1127, 1126], 3380, true]);
+conferir('Dividir por valor: a soma tem de bater com o item', array_keys(camposDoErro(fn () => $cobranca->associar($c2, $itemSem, [$joaoId, $mariaId], 'valor', [$joaoId => 1000, $mariaId => 1000]))), ['valores']);
+$cobranca->associar($c2, $itemSem, [$joaoId, $mariaId], 'valor', [$joaoId => 2000, $mariaId => 1380]);
+conferir('Dividir por valor: cada pessoa fica com o seu', array_column(array_values(array_filter($cobranca->cobraveis($c2), static fn (array $c): bool => $c['item_pedido_id'] === $itemSem)), 'valor_centavos'), [2000, 1380]);
+conferir('Pessoa de outra comanda não entra na divisão', array_keys(camposDoErro(fn () => $cobranca->associar($c2, $itemSem, [$joaoId, $isabela['comanda']['participante_id']], 'igual', []))), ['pessoas']);
+$cotaJoao = array_values(array_filter($cobranca->cobraveis($c2), static fn (array $c): bool => $c['item_pedido_id'] === $itemSem))[0];
+$cobranca->receber($c2, [['item_pedido_id' => $itemSem, 'divisao_id' => $cotaJoao['divisao_id']]], [['forma' => 'dinheiro', 'valor_centavos' => 2000]], $atendente);
+conferir('Pagar a cota de uma pessoa; item com parte paga não muda de dono', [$cobranca->totais($cobranca->cobraveis($c2))['pago_centavos'], codigoDoErro(fn () => $cobranca->associar($c2, $itemSem, [$mariaId], 'igual', []))], [2000, '409 item_pago']);
+conferir('Editar o pedido some com os itens: não pode se o item já tem parte paga na comanda (a conta fica certa)', (int) Banco::conexao()->query("SELECT COUNT(*) FROM recebimento_itens WHERE item_pedido_id = {$itemSem}")->fetchColumn(), 1);
+// "Editar": acrescentar um item e já dizer de quem é.
+$acrescido = $salao->acrescentarItem($c2, ['itens' => $tiramisu, 'pessoas' => [$mariaId], 'modo' => 'igual'], $atendente);
+conferir('Acrescentar item já associado a uma pessoa (sem ficar sem dono)', [$acrescido['totais']['sem_pessoa_centavos'], $acrescido['totais']['consumo_centavos']], [0, 5070 + 3380 + 1690]);
+// Encerrar com saldo: precisa de motivo; a diferença fica registrada; a venda soma o que entrou, por forma.
+conferir('Encerrar com saldo sem motivo é recusado e a comanda continua aberta', [array_keys(camposDoErro(fn () => $cobranca->encerrar($c2, [], $atendente))), $salao->detalhe($c2)['status']], [['motivo'], 'aberto']);
+$cobranca->receber($c2, [['item_pedido_id' => $uma['item_pedido_id'], 'unidade' => $uma['unidade']]], [['forma' => 'pix', 'valor_centavos' => 1000], ['forma' => 'cartao', 'valor_centavos' => 690]], $atendente);
+$encerrada = $salao->encerrarComanda($c2, ['motivo' => 'Bonificação da casa', 'obs' => 'Aniversário'], $atendente);
+$a = $encerrada['atendimento'];
+conferir('Encerrar com saldo: consumo, recebido e diferença ficam gravados com o motivo', [$a['status'], $a['consumo_centavos'], $a['pago_centavos'], $a['diferenca_centavos'], $a['diferenca_motivo'], $a['diferenca_obs']], ['encerrado', 10140, 3690, 6450, 'Bonificação da casa', 'Aniversário']);
+conferir('Comanda encerrada não recebe gente, pedido nem recebimento', [codigoDoErro(fn () => $pedidos->criar($mesa('Tarde', ['acao' => 'entrar', 'atendimento_id' => $c2]))), codigoDoErro(fn () => $pedidos->criar($mesa('Isabela', ['acao' => 'continuar', 'token' => $dois['comanda']['token']]))), codigoDoErro(fn () => $cobranca->receber($c2, [['item_pedido_id' => $uma['item_pedido_id'], 'unidade' => 1]], [['forma' => 'pix', 'valor_centavos' => 1690]], $atendente))], ['409 comanda_fechada', '409 comanda_fechada', '409 atendimento_encerrado']);
+$vendaConta = array_values(array_filter($fat->vendas(date('Y-m-d'), date('Y-m-d')), static fn (array $v): bool => $v['chave'] === "conta:{$c2}"))[0] ?? null;
+conferir('Faturamento: a comanda é uma venda do que foi recebido, com o valor de cada forma (Pix, Cartão e Dinheiro)', [$vendaConta['valor_centavos'] ?? null, $vendaConta['pagamentos'] ?? null, $vendaConta['pagamento'] ?? null, $vendaConta['pagamento_rotulo'] ?? null], [3690, ['pix' => 1000, 'cartao' => 690, 'dinheiro' => 2000], 'misto', 'Pix + Cartão + Dinheiro']);
+$dia = $fat->resumoDoDia(date('Y-m-d'));
+conferir('O resumo do dia soma cada forma só com a sua parte (o dinheiro entra no caixa)', array_column(array_column($dia['por_pagamento'], null, 'chave'), 'total_centavos', 'chave')['dinheiro'] >= 2000, true);
+// Conta aberta pela atendente: a pessoa vira o responsável; com uma pessoa só o que ela acrescenta é dela, com várias fica sem pessoa.
+$bruno = $salao->abrir(['cliente' => ['nome' => 'Bruno'], 'modalidade' => 'mesa', 'itens' => $tiramisu], $atendente);
+$salao->adicionarPedido($bruno['id'], ['itens' => $tiramisu], $atendente);
+$donos1 = array_column($cobranca->cobraveis($bruno['id']), 'participante_id');
+$salao->adicionarPessoa($bruno['id'], ['nome' => 'Carla']);
+$salao->adicionarPedido($bruno['id'], ['itens' => $tiramisu], $atendente);
+$donos2 = array_column($cobranca->cobraveis($bruno['id']), 'participante_id');
+conferir('Conta aberta pela atendente tem o responsável; com 1 pessoa o que entra é dela, com 2 fica sem pessoa', [array_column($comandasRepo->participantes($bruno['id']), 'papel'), count(array_unique($donos1)), $donos1[0] !== null, $donos2[2]], [['responsavel', 'participante'], 1, true, null]);
+// Item de uma comanda fechada por quem já pagou tudo: sem diferença, sem motivo.
+$limpo = $pedidos->criar($mesa('Zeca', ['acao' => 'criar']));
+$cl = $limpo['comanda']['atendimento_id'];
+$cb = $cobranca->cobraveis($cl)[0];
+$cobranca->receber($cl, [['item_pedido_id' => $cb['item_pedido_id'], 'unidade' => 1]], [['forma' => 'pix', 'valor_centavos' => 1690]], $atendente);
+$fechadaLimpa = $salao->encerrarComanda($cl, [], $atendente)['atendimento'];
+conferir('Tudo pago: encerra sem motivo, sem diferença, com a forma única guardada', [$fechadaLimpa['diferenca_centavos'], $fechadaLimpa['diferenca_motivo'], $fechadaLimpa['pagamento'], $fechadaLimpa['pago_centavos']], [0, null, 'pix', 1690]);
 
 echo "\nACOMPANHAMENTO NA HOME (cookie)\n";
 $acompanhamento = new AcompanhamentoDoCliente();
@@ -788,12 +995,12 @@ $doBancoWa = $repo->porId($pedidoWa['id']);
 conferir('Pedido pelo link do bot: origem "whatsapp" e o telefone vem do token', [$doBancoWa['origem'], $doBancoWa['cliente_telefone']], ['whatsapp', $foneWa]);
 $antes = count($falsoWhats->enviadas);
 conferir('O aviso "Recebemos seu pedido" é enviado pela fila (dentro da janela, texto livre)', [
-    $avisosWa->processar(), count($falsoWhats->enviadas) - $antes, $ultimaWa()['type'] ?? null, str_contains($ultimaWa()['text']['body'] ?? '', "Recebemos seu pedido #{$pedidoWa['id']}"),
+    $avisosWa->processar(), count($falsoWhats->enviadas) - $antes, $ultimaWa()['type'] ?? null, str_contains($ultimaWa()['text']['body'] ?? '', "Recebemos seu pedido #{$nd($pedidoWa['id'])}"),
 ], [1, 1, 'text', true]);
 conferir('A fila ficou vazia e a conversa guarda o último pedido', [count($avisosWa->pendentes()), $conversasWa->conversa($foneWa)['ultimo_pedido_id']], [0, $pedidoWa['id']]);
 $webhook->processar($mensagemWa('wamid.acomp.2', 'Acompanhar pedido', 'acompanhar'));
 conferir('[Acompanhar pedido] com pedido: número, status e link de acompanhamento', [
-    str_contains($ultimaWa()['text']['body'] ?? '', "Pedido #{$pedidoWa['id']}: Recebido"), str_contains($ultimaWa()['text']['body'] ?? '', "https://exemplo.test/pedido/{$doBancoWa['codigo']}"),
+    str_contains($ultimaWa()['text']['body'] ?? '', "Pedido #{$nd($pedidoWa['id'])}: Recebido"), str_contains($ultimaWa()['text']['body'] ?? '', "https://exemplo.test/pedido/{$doBancoWa['codigo']}"),
 ], [true, true]);
 
 $pedidos->mudarStatus($pedidoWa['id'], 'em_preparo', null, $atendente);
@@ -810,7 +1017,7 @@ $pedidos->mudarStatus($pedidoWa['id'], 'concluido', null, $atendente);
 $avisosWa->processar();
 conferir('Fora da janela de 24 h: o aviso vai pelo template aprovado (número e status como parâmetros)', [
     $ultimaWa()['type'] ?? null, $ultimaWa()['template']['name'] ?? null, array_column($ultimaWa()['template']['components'][0]['parameters'] ?? [], 'text'),
-], ['template', 'atualizacao_pedido', [(string) $pedidoWa['id'], 'Concluído']]);
+], ['template', 'atualizacao_pedido', [(string) $nd($pedidoWa['id']), 'Concluído']]);
 
 $pedidoSemBot = $pedidos->criar($base);
 conferir('Pedido feito direto no cardápio (telefone não verificado): nada na fila enquanto a loja não aceita (D133)', array_column($avisosWa->pendentes(), 'tipo'), []);
@@ -827,7 +1034,7 @@ $filaWa = $avisosWa->pendentes();
 conferir('Falha passageira: o aviso fica na fila, com 1 tentativa, o erro e a próxima tentativa marcada', [count($filaWa), $filaWa[0]['tentativas'] ?? null, $filaWa[0]['ultimo_erro'] ?? null, $filaWa[0]['desistiu'] ?? null, ($filaWa[0]['proxima_tentativa_em'] ?? '') > gmdate('Y-m-d\TH:i:s\Z')], [1, 1, 'Meta 503/0: fora do ar', false, true]);
 App\Core\Banco::conexao()->exec("UPDATE whatsapp_envios_pendentes SET proxima_tentativa_em = '2000-01-01 00:00:00'");
 $antes = count($falsoWhats->enviadas);
-conferir('Na hora marcada a fila tenta de novo e entrega', [$avisosWa->processar(), count($avisosWa->pendentes()), str_contains($ultimaWa()['text']['body'] ?? '', "Recebemos seu pedido #{$pedidoFalha['id']}")], [1, 0, true]);
+conferir('Na hora marcada a fila tenta de novo e entrega', [$avisosWa->processar(), count($avisosWa->pendentes()), str_contains($ultimaWa()['text']['body'] ?? '', "Recebemos seu pedido #{$nd($pedidoFalha['id'])}")], [1, 0, true]);
 $pedidos->mudarStatus($pedidoFalha['id'], 'em_preparo', null, $atendente);
 $falsoWhats->respostas[] = ['ok' => false, 'wamid' => null, 'erro' => 'Meta 400/100: número inválido', 'transitorio' => false, 'janela_fechada' => false];
 $avisosWa->processar();
@@ -1029,7 +1236,7 @@ $salvoCd = $repo->porId($pedidoCd['id']);
 $avisosWa->processar(10);
 $msgCd = $textoWa();
 conferir('No aceite, o resumo vai para o WhatsApp que o cliente digitou, dizendo que foi aceito', [
-    count($falsoWhats->enviadas) - $antes, $ultimaWa()['para'] ?? null, str_contains($msgCd, "Seu pedido #{$pedidoCd['id']} foi aceito pela loja!"), str_contains($msgCd, 'Recebemos'),
+    count($falsoWhats->enviadas) - $antes, $ultimaWa()['para'] ?? null, str_contains($msgCd, "Seu pedido #{$nd($pedidoCd['id'])} foi aceito pela loja!"), str_contains($msgCd, 'Recebemos'),
 ], [1, '5511955550001', true, false]);
 conferir('O resumo tem cada item com a montagem, a observação, o total, o pagamento, como recebe e o link', [
     str_contains($msgCd, '1x Monte sua massa (Meio · Penne · Sugo)'), str_contains($msgCd, 'com Bacon'), str_contains($msgCd, 'Obs.: sem cebola'),
@@ -1058,7 +1265,7 @@ $antes = count($falsoWhats->enviadas);
 $avisosWa->processar(10);
 $msgEd = $textoWa();
 conferir('O cliente recebe pelo WhatsApp o resumo como ficou', [
-    count($falsoWhats->enviadas) - $antes, str_contains($msgEd, "Seu pedido #{$pedidoCd['id']} foi alterado"), str_contains($msgEd, '2x Monte sua massa'),
+    count($falsoWhats->enviadas) - $antes, str_contains($msgEd, "Seu pedido #{$nd($pedidoCd['id'])} foi alterado"), str_contains($msgEd, '2x Monte sua massa'),
     str_contains($msgEd, 'Tiramisù'), str_contains($msgEd, 'Pagamento: Dinheiro (troco para R$ 200,00), na retirada'),
 ], [1, true, true, false, true]);
 $pedidos->editar($pedidoCd['id'], ['itens' => [$penne]]);
@@ -1082,11 +1289,11 @@ conferir('Editado antes do aceite: nada sai ainda (D133)', [count($falsoWhats->e
 $pedidos->mudarStatus($pedidoNovoCd['id'], 'em_preparo', null, $atendente);
 $avisosWa->processar(10);
 conferir('No aceite vai um aviso só, já com o pedido editado', [
-    count($falsoWhats->enviadas) - $antes, str_contains($textoWa(), "Seu pedido #{$pedidoNovoCd['id']} foi aceito"), str_contains($textoWa(), '3x Tiramisù'), count($avisosWa->pendentes()),
+    count($falsoWhats->enviadas) - $antes, str_contains($textoWa(), "Seu pedido #{$nd($pedidoNovoCd['id'])} foi aceito"), str_contains($textoWa(), '3x Tiramisù'), count($avisosWa->pendentes()),
 ], [1, true, true, 0]);
 $pedidos->mudarStatus($pedidoNovoCd['id'], 'pronto', null, $atendente);
 $avisosWa->processar(10);
-conferir('Depois do aceite, cada etapa do Kanban também chega a ele', [count($falsoWhats->enviadas) - $antes, str_contains($textoWa(), "Seu pedido #{$pedidoNovoCd['id']} está pronto")], [2, true]);
+conferir('Depois do aceite, cada etapa do Kanban também chega a ele', [count($falsoWhats->enviadas) - $antes, str_contains($textoWa(), "Seu pedido #{$nd($pedidoNovoCd['id'])} está pronto")], [2, true]);
 $antes = count($falsoWhats->enviadas);
 $pedidoFalso = $pedidos->criar(['tipo' => 'retirada', 'cliente' => ['nome' => 'Falso', 'telefone' => '(11) 95555-0003'], 'pagamento' => ['forma' => 'pix'], 'itens' => [$tiramisuCd]]);
 $pedidos->mudarStatus($pedidoFalso['id'], 'cancelado', 'Pedido falso', $atendente);
@@ -1536,7 +1743,7 @@ conferir('O pedido entra no Kanban com origem WhatsApp, o telefone da conversa, 
 ], ['whatsapp', $foneFx, 'Ana', 'entrega', 'novo', -22.95, 'Rua das Flores', '120', 'Vila Nova', 'portão azul', 'dinheiro', 20000, $totalFx]);
 conferir('Os itens do pedido: 2 carbonaras inteiras e a massa montada, com o preço do servidor', [count($itensFx), $itensFx[0]['quantidade'], (int) $itensFx[0]['preco_unit_centavos'], (int) $itensFx[1]['preco_unit_centavos']], [2, 2, 3990, 4690]);
 conferir('O cliente recebe na hora o "Recebemos seu pedido" (o mesmo aviso de status do cardápio digital) e o pedido em andamento some', [
-    str_contains($tela(), "Recebemos seu pedido #{$pedidoFx['id']}"), $pdoFx->query("SELECT COUNT(*) FROM whatsapp_sessoes WHERE telefone = '{$foneFx}'")->fetchColumn(), count(array_filter((new App\Repositories\PedidoRepository())->paraPainel(null), static fn (array $p): bool => (int) $p['id'] === (int) $pedidoFx['id'])),
+    str_contains($tela(), "Recebemos seu pedido #{$nd($pedidoFx['id'])}"), $pdoFx->query("SELECT COUNT(*) FROM whatsapp_sessoes WHERE telefone = '{$foneFx}'")->fetchColumn(), count(array_filter((new App\Repositories\PedidoRepository())->paraPainel(null), static fn (array $p): bool => (int) $p['id'] === (int) $pedidoFx['id'])),
 ], [true, 0, 1]);
 
 // D110: no passo a passo, o molho é de marcar (mais de um); nenhum molho não vale.
@@ -1817,7 +2024,7 @@ conferir('"Sim" depois do resumo: o pedido entra no Kanban (origem whatsapp, pre
     $resPi, $criadoPi['origem'] ?? null, (int) ($criadoPi['total_centavos'] ?? 0), $criadoPi['tipo'] ?? null, $criadoPi['pagamento'] ?? null, $criadoPi['cliente_nome'] ?? null,
     (int) $pdoPi->query("SELECT COUNT(*) FROM whatsapp_sessoes WHERE telefone = '{$fonePi}'")->fetchColumn(),
 ], ['pedido_criado', 'whatsapp', $esperadoPi, 'retirada', 'pix', 'Ana', 0]);
-conferir('O cliente recebe a frase da IA e a confirmação com o número do pedido', [in_array('Obrigada, Ana! 😊', $enviadasPi($antesPi), true), (bool) array_filter($enviadasPi($antesPi), static fn (string $t): bool => str_contains($t, "#{$criadoPi['id']}"))], [true, true]);
+conferir('O cliente recebe a frase da IA e a confirmação com o número do pedido', [in_array('Obrigada, Ana! 😊', $enviadasPi($antesPi), true), (bool) array_filter($enviadasPi($antesPi), static fn (string $t): bool => str_contains($t, "#{$nd($criadoPi['id'])}"))], [true, true]);
 
 // 2. Confirmar sem ter mostrado o resumo: recusado.
 $fonePi2 = '5511977771002';
@@ -2224,7 +2431,11 @@ $pdoL->prepare('INSERT INTO whatsapp_eventos (wamid, telefone, direcao, tipo, pa
 $pdoL->prepare('INSERT INTO whatsapp_sessoes (telefone, etapa, dados, atualizado_em) VALUES (?, ?, ?, ?)')->execute(['5521977776666', 'carrinho', '{}', $haDias(10)]);
 $pdoL->prepare('INSERT INTO tentativas_login (chave, tentativas, bloqueado_ate, atualizado_em) VALUES (?, 1, NULL, ?)')->execute(['ip:203.0.113.9', $haDias(10)]);
 
+$pdoL->prepare('UPDATE atendimentos SET encerrado_em = ? WHERE id = ?')->execute([$haDias(400), $c2]);   // a comanda encerrada há mais de um ano (D143)
 $guarda = $priv->aplicarRetencao();
+conferir('Guarda (D143): o nome de quem estava numa comanda encerrada há muito tempo some; o de uma comanda aberta fica', [
+    array_unique(array_column($comandasRepo->participantes($c2), 'nome')), array_column($comandasRepo->participantes($c1), 'nome')[0], $guarda['participantes'] > 0,
+], [['Cliente'], 'João Pedro', true]);
 $pedidoL = static function (int $id) use ($pdoL): array {
     $c = $pdoL->prepare('SELECT cliente_nome, cliente_telefone, endereco_rua, entrega_lat, observacoes, total_centavos, cliente_id FROM pedidos WHERE id = ?');
     $c->execute([$id]);
@@ -2351,7 +2562,17 @@ foreach ([['A1', 'Mesa 5', 'local', '5', 'pix', 'concluido', 'balcao'], ['A2', '
 }
 
 $aplicadas = App\Core\Banco::migrar($antigo, $arquivoAntigo);
-conferir('Banco da versão 1 recebe as migrações 002 a 016', $aplicadas, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
+conferir('Banco da versão 1 recebe as migrações 002 a 021', $aplicadas, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]);
+// D142 (migração 020): nascem os 3 perfis e todo usuário existente ganha o perfil do seu nível.
+conferir('Banco antigo: 3 perfis criados e nenhum usuário sem perfil', [(int) $antigo->query('SELECT COUNT(*) FROM perfis')->fetchColumn(), (int) $antigo->query('SELECT COUNT(*) FROM usuarios WHERE perfil_id IS NULL')->fetchColumn(), (int) $antigo->query("SELECT COUNT(*) FROM usuarios u JOIN perfis p ON p.id = u.perfil_id WHERE p.nivel = u.perfil")->fetchColumn() === (int) $antigo->query('SELECT COUNT(*) FROM usuarios')->fetchColumn()], [3, 0, true]);
+// D143 (migração 021): conta aberta antiga ganha o responsável (o nome dela) e os pedidos ficam ligados a ele.
+conferir('Banco antigo: toda conta aberta tem um responsável e os pedidos dela ficam ligados a ele', [
+    (int) $antigo->query("SELECT COUNT(*) FROM atendimentos a WHERE a.status = 'aberto' AND NOT EXISTS (SELECT 1 FROM participantes p WHERE p.atendimento_id = a.id)")->fetchColumn(),
+    (int) $antigo->query("SELECT COUNT(*) FROM pedidos o JOIN atendimentos a ON a.id = o.atendimento_id WHERE a.status = 'aberto' AND o.participante_id IS NULL")->fetchColumn(),
+    (int) $antigo->query("SELECT COUNT(*) FROM atendimentos WHERE status = 'aberto'")->fetchColumn() === (int) $antigo->query("SELECT COUNT(*) FROM participantes WHERE papel = 'responsavel'")->fetchColumn(),
+], [0, 0, true]);
+// D139 (migração 017): os 4 pedidos antigos são do mesmo dia da loja e ganham 1 a 4 pela ordem; o contador guarda o último.
+conferir('Pedidos antigos ganharam o número do dia (1 a 4) e o contador ficou em 4', [$antigo->query('SELECT GROUP_CONCAT(numero_dia) FROM (SELECT numero_dia FROM pedidos ORDER BY id)')->fetchColumn(), (int) $antigo->query('SELECT ultimo FROM contador_pedidos_dia')->fetchColumn()], ['1,2,3,4', 4]);
 conferir('A versão do banco passa a ser a atual', (int) $antigo->query('PRAGMA user_version')->fetchColumn(), App\Core\Banco::VERSAO_DO_ESQUEMA);
 conferir('Uma cópia do banco antigo foi guardada antes de mexer', count(glob($pastaMigracao . '/backups/antigo-antes-da-v2-*.sqlite') ?: []), 1);
 conferir('Rodar de novo não faz nada', App\Core\Banco::migrar($antigo, $arquivoAntigo), []);

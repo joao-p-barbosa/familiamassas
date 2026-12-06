@@ -51,7 +51,7 @@ function topoEdicao(p) {
     <a class="botao botao--fantasma atendimento__voltar" href="/painel/pedidos">${icone('seta-esq', 18)}Voltar aos pedidos</a>
     <div class="cabecalho-tela">
       <div>
-        <h1 class="cabecalho-tela__titulo">Editar pedido #${p.id} · ${esc(p.cliente_nome)}</h1>
+        <h1 class="cabecalho-tela__titulo">Editar pedido #${p.numero_dia || p.id} · ${esc(p.cliente_nome)}</h1>
         <p class="cabecalho-tela__apoio">
           <span class="selo">${icone(TIPOS[p.tipo].icone, 14)}${esc(rotuloDoTipo(p))}</span>
           <span class="selo">${STATUS[p.status].rotulo}</span>
@@ -99,7 +99,7 @@ export async function montar({ consulta }) {
       return;
     }
     if (!podeEditar(pedido)) {
-      avisar(`O pedido #${pedido.id} não pode mais ser editado.`, { tipo: 'erro' });
+      avisar(`O pedido #${pedido.numero_dia || pedido.id} não pode mais ser editado.`, { tipo: 'erro' });
       navegar('/painel/pedidos', { substituir: true });
       return;
     }
@@ -154,7 +154,7 @@ export async function montar({ consulta }) {
   if (contextoAnterior !== null && contextoAnterior !== contexto.chave) limparRascunho();   // o prato pela metade era de outra conta
   contextoAnterior = contexto.chave;
   usarCarrinho('salao', contexto.chave);
-  definirRotulos(contexto.tipo === 'edicao' ? { titulo: `Itens do pedido #${contexto.pedido.id}`, botao: 'Revisar alterações' } : null);
+  definirRotulos(contexto.tipo === 'edicao' ? { titulo: `Itens do pedido #${contexto.pedido.numero_dia || contexto.pedido.id}`, botao: 'Revisar alterações' } : null);
   if (contexto.tipo === 'edicao') preencherCarrinho(contexto.pedido.itens.map(linhaDoPedido));   // sempre o pedido como está agora
   if (!vitrineLigada) {
     definirAoFecharPedido(abrirEnvio);

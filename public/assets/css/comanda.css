@@ -83,6 +83,12 @@
   font-size: 1.15em;
   font-weight: 900;
 }
+/* D139: a modalidade no topo de cada prato, quando há mais de um. */
+.comanda__item-tipo {
+  font-size: 0.95em;
+  font-weight: 900;
+  text-transform: uppercase;
+}
 /* D131: número do pedido no alto à direita de cada prato, quando há mais de um. */
 .comanda__item-pedido {
   flex: none;

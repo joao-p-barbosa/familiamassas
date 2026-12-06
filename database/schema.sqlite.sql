@@ -9,6 +9,17 @@ CREATE TABLE configuracoes (
   valor TEXT NOT NULL
 );
 
+-- Perfis de acesso (D142): o nível (admin | atendente) é o que a API confere; as telas são o que o menu mostra e o endereço abre.
+CREATE TABLE perfis (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  nome         TEXT NOT NULL UNIQUE,
+  nivel        TEXT NOT NULL CHECK (nivel IN ('admin', 'atendente')),
+  telas        TEXT NOT NULL DEFAULT '[]',          -- JSON: lista das telas que o perfil abre ("*" = todas do nível)
+  faz_entregas INTEGER NOT NULL DEFAULT 0,          -- as pessoas do perfil aparecem na lista de entregadores
+  sistema      INTEGER NOT NULL DEFAULT 0,          -- Proprietário e Atendente: não mudam nem saem
+  criado_em    TEXT NOT NULL
+);
+
 CREATE TABLE usuarios (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,
   nome       TEXT NOT NULL,
@@ -16,7 +27,8 @@ CREATE TABLE usuarios (
   senha_hash TEXT NOT NULL,
   perfil     TEXT NOT NULL CHECK (perfil IN ('admin', 'atendente')),   -- admin = proprietário
   ativo      INTEGER NOT NULL DEFAULT 1,
-  criado_em  TEXT NOT NULL
+  criado_em  TEXT NOT NULL,
+  perfil_id  INTEGER REFERENCES perfis (id)          -- D142: o perfil da pessoa; perfil guarda o nível dele
 );
 
 CREATE TABLE tentativas_login (
@@ -142,10 +154,29 @@ CREATE TABLE atendimentos (
   encerrado_por  INTEGER REFERENCES usuarios (id) ON DELETE SET NULL,
   aberto_em      TEXT NOT NULL,
   encerrado_em   TEXT,
-  atualizado_em  TEXT NOT NULL
+  atualizado_em  TEXT NOT NULL,
+  aceita_entradas INTEGER NOT NULL DEFAULT 1,            -- D143: 0 = a atendente fechou a porta (ninguém mais entra na comanda)
+  consumo_centavos INTEGER,                              -- D143: tudo que foi consumido; total_centavos é o que foi recebido
+  diferenca_centavos INTEGER NOT NULL DEFAULT 0,         -- D143: consumo menos recebido, ao encerrar com saldo (bonificação, erro...)
+  diferenca_motivo TEXT,
+  diferenca_obs    TEXT
 );
 CREATE INDEX idx_atendimentos_status ON atendimentos (status);
 CREATE INDEX idx_atendimentos_encerrado ON atendimentos (encerrado_em);
+
+-- Participantes da comanda (D143): o primeiro é o responsável. O token fica no aparelho da pessoa (prova que ela é ela no próximo pedido).
+CREATE TABLE participantes (
+  id             INTEGER PRIMARY KEY AUTOINCREMENT,
+  atendimento_id INTEGER NOT NULL REFERENCES atendimentos (id) ON DELETE CASCADE,
+  nome           TEXT NOT NULL,
+  papel          TEXT NOT NULL CHECK (papel IN ('responsavel', 'participante')),
+  status         TEXT NOT NULL DEFAULT 'ativo' CHECK (status IN ('ativo', 'removido')),
+  token          TEXT NOT NULL UNIQUE,
+  chave          TEXT,                                   -- idempotência: o mesmo envio repetido não cria outra pessoa
+  entrou_em      TEXT NOT NULL
+);
+CREATE INDEX idx_participantes_atendimento ON participantes (atendimento_id);
+CREATE UNIQUE INDEX idx_participantes_chave ON participantes (atendimento_id, chave) WHERE chave IS NOT NULL;
 
 CREATE TABLE pedidos (
   id                   INTEGER PRIMARY KEY AUTOINCREMENT,   -- é o número do pedido (#123)
@@ -179,13 +210,25 @@ CREATE TABLE pedidos (
   atualizado_em        TEXT NOT NULL,                       -- muda em qualquer alteração (base do polling do painel)
   criado_em            TEXT NOT NULL,
   previsao_minutos     INTEGER,                             -- previsão gravada na hora do pedido (tempo fixo + fila da cozinha, D99)
-  editado_em           TEXT                                 -- a equipe alterou itens ou pagamento com o pedido em andamento (D125)
+  editado_em           TEXT,                                 -- a equipe alterou itens ou pagamento com o pedido em andamento (D125)
+  numero_dia           INTEGER NOT NULL DEFAULT 0,             -- número do pedido no dia (zera à meia-noite da loja, D139); o id é o número geral
+  entrega_km           REAL,                                   -- distância estimada da entrega (linha reta, D141)
+  entregador_id        INTEGER REFERENCES usuarios (id) ON DELETE SET NULL,  -- quem entregou (D142)
+  participante_id      INTEGER REFERENCES participantes (id)                 -- D143: a pessoa da comanda que fez o pedido (salão pelo cardápio)
 );
 CREATE INDEX idx_pedidos_atualizado ON pedidos (atualizado_em);
 CREATE INDEX idx_pedidos_status ON pedidos (status);
 CREATE INDEX idx_pedidos_criado ON pedidos (criado_em);
 CREATE INDEX idx_pedidos_telefone ON pedidos (cliente_telefone);
 CREATE INDEX idx_pedidos_atendimento ON pedidos (atendimento_id);
+CREATE INDEX idx_pedidos_entregador ON pedidos (entregador_id);
+CREATE INDEX idx_pedidos_participante ON pedidos (participante_id);
+
+-- Contador do número do pedido no dia (D139): uma linha por dia da loja (AAAA-MM-DD); o número do dia é o `ultimo` depois do incremento.
+CREATE TABLE contador_pedidos_dia (
+  dia    TEXT PRIMARY KEY,
+  ultimo INTEGER NOT NULL
+);
 
 CREATE TABLE itens_pedido (
   id                  INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -197,9 +240,50 @@ CREATE TABLE itens_pedido (
   preco_unit_centavos INTEGER NOT NULL,
   montagem            TEXT,                    -- JSON com a montagem completa (cópia na hora do pedido)
   observacoes         TEXT NOT NULL DEFAULT '',
-  quantidade_cancelada INTEGER NOT NULL DEFAULT 0          -- unidades já canceladas na tela Vendas (D101)
+  quantidade_cancelada INTEGER NOT NULL DEFAULT 0,         -- unidades já canceladas na tela Vendas (D101)
+  participante_id     INTEGER REFERENCES participantes (id)   -- D143: de quem é este item, quando não é o da pessoa do pedido (acrescentado pela atendente)
 );
 CREATE INDEX idx_itens_pedido_pedido ON itens_pedido (pedido_id);
+
+-- Um item repartido entre pessoas da comanda (D143): cada linha é a cota de uma pessoa; a soma é o valor do item.
+CREATE TABLE divisoes_item (
+  id              INTEGER PRIMARY KEY AUTOINCREMENT,
+  item_pedido_id  INTEGER NOT NULL REFERENCES itens_pedido (id) ON DELETE CASCADE,
+  participante_id INTEGER NOT NULL REFERENCES participantes (id),
+  valor_centavos  INTEGER NOT NULL CHECK (valor_centavos >= 0),
+  ordem           INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX idx_divisoes_item ON divisoes_item (item_pedido_id);
+
+-- Pagamento da comanda em partes (D143). Um recebimento cobre alguns itens e pode ter mais de uma forma (Pix + Cartão).
+-- Desfazer marca desfeito_em e apaga as linhas de recebimento_itens (o histórico fica no recebimento).
+CREATE TABLE recebimentos (
+  id             INTEGER PRIMARY KEY AUTOINCREMENT,
+  atendimento_id INTEGER NOT NULL REFERENCES atendimentos (id) ON DELETE CASCADE,
+  valor_centavos INTEGER NOT NULL CHECK (valor_centavos > 0),
+  qtd_itens      INTEGER NOT NULL DEFAULT 0,
+  criado_em      TEXT NOT NULL,
+  criado_por     INTEGER REFERENCES usuarios (id) ON DELETE SET NULL,
+  desfeito_em    TEXT,
+  desfeito_por   INTEGER REFERENCES usuarios (id) ON DELETE SET NULL
+);
+CREATE INDEX idx_recebimentos_atendimento ON recebimentos (atendimento_id);
+CREATE TABLE recebimento_formas (
+  id             INTEGER PRIMARY KEY AUTOINCREMENT,
+  recebimento_id INTEGER NOT NULL REFERENCES recebimentos (id) ON DELETE CASCADE,
+  forma          TEXT NOT NULL CHECK (forma IN ('pix', 'cartao', 'dinheiro')),
+  valor_centavos INTEGER NOT NULL CHECK (valor_centavos > 0)
+);
+CREATE INDEX idx_recebimento_formas ON recebimento_formas (recebimento_id);
+CREATE TABLE recebimento_itens (
+  id             INTEGER PRIMARY KEY AUTOINCREMENT,
+  recebimento_id INTEGER NOT NULL REFERENCES recebimentos (id) ON DELETE CASCADE,
+  item_pedido_id INTEGER NOT NULL REFERENCES itens_pedido (id) ON DELETE CASCADE,
+  unidade        INTEGER NOT NULL DEFAULT 0,                 -- 1 a N: a unidade do item; 0 quando é a cota de uma divisão
+  divisao_id     INTEGER REFERENCES divisoes_item (id) ON DELETE CASCADE,
+  valor_centavos INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX idx_recebimento_itens_unico ON recebimento_itens (item_pedido_id, unidade, COALESCE(divisao_id, 0));
 
 CREATE TABLE pedido_status_historico (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -412,7 +496,9 @@ CREATE TABLE fechamentos_caixa (
   fechado_em               TEXT NOT NULL,
   cancelado_em             TEXT,
   cancelado_por            INTEGER REFERENCES usuarios (id) ON DELETE SET NULL,
-  motivo_cancelamento      TEXT
+  motivo_cancelamento      TEXT,
+  caixa_final_centavos     INTEGER,                           -- D140: lançado no fim do expediente; NULL = caixa ainda aberto (só o inicial)
+  aberto_em                TEXT                               -- D140: quando o caixa inicial foi lançado
 );
 CREATE INDEX idx_fechamentos_data ON fechamentos_caixa (data);
 CREATE UNIQUE INDEX idx_fechamentos_um_por_dia ON fechamentos_caixa (data) WHERE cancelado_em IS NULL;

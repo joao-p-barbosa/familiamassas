@@ -48,7 +48,9 @@ final class AdminPedidoController
         $ia = $usuario['perfil'] === 'admin' ? (new Assistente())->alertaParaOPainel() : null;
         // Agente de impressão fora do ar, impressora com problema ou comanda que não saiu (só no modo agente).
         $impressora = (new AgenteImpressao())->alertaParaOPainel();
-        Resposta::json(['agora' => $agora, 'pedidos' => $lista, 'fechamento' => $fechamento, 'whatsapp' => $whatsapp, 'ia' => $ia, 'impressora' => $impressora]);
+        // As pessoas de perfis que fazem entregas (D142): o quadro escolhe o entregador de cada entrega entre elas.
+        $entregadores = (new \App\Repositories\PerfilRepository())->entregadores();
+        Resposta::json(['agora' => $agora, 'pedidos' => $lista, 'fechamento' => $fechamento, 'whatsapp' => $whatsapp, 'ia' => $ia, 'impressora' => $impressora, 'entregadores' => $entregadores]);
     }
 
     public function detalhe(Requisicao $req): void
@@ -74,6 +76,13 @@ final class AdminPedidoController
             isset($dados['ifood_codigo']) ? mb_substr((string) $dados['ifood_codigo'], 0, 20) : null,
         );
         Resposta::json($pedido);
+    }
+
+    /** PUT /api/admin/pedidos/{id}/entregador   corpo: {"entregador_id": 7 | null}   (D142) */
+    public function entregador(Requisicao $req): void
+    {
+        Sessao::exigir($req, [], true);
+        Resposta::json((new PedidoService())->definirEntregador((int) $req->parametro('id'), $req->json()['entregador_id'] ?? null));
     }
 
     /**

@@ -67,7 +67,7 @@ function desenhar() {
 
   lateral.innerHTML = `
     <header class="folha__topo">
-      <h2 class="folha__titulo" id="folha-lateral-titulo">Pedido #${p.id}</h2>
+      <h2 class="folha__titulo" id="folha-lateral-titulo">Pedido #${p.numero_dia || p.id}</h2>
       <button type="button" class="botao botao--fantasma botao--icone" data-fechar aria-label="Fechar">${icone('fechar')}</button>
     </header>
     <div class="folha__corpo detalhe">
@@ -116,6 +116,8 @@ function desenhar() {
         </dl>
       </section>
 
+      ${p.tipo === 'entrega' && !p.ifood && p.status !== 'cancelado' ? entregadorHtml(p) : ''}
+
       <section class="detalhe__bloco">
         <h3 class="detalhe__titulo">Histórico</h3>
         ${historico.length ? `
@@ -137,6 +139,34 @@ function desenhar() {
   $('.folha__corpo', lateral).scrollTop = rolagem;
 }
 
+/** Quem faz a entrega (D142): uma pessoa de um perfil que faz entregas. Vale também depois de concluído, para o extrato de taxas. */
+function entregadorHtml(p) {
+  const lista = fonte.entregadores ?? [];
+  const atual = p.entregador_id ?? null;
+  const foraDaLista = atual !== null && !lista.some((e) => e.id === atual);   // saiu da equipe ou perdeu o perfil: continua aparecendo
+  return `
+      <section class="detalhe__bloco">
+        <h3 class="detalhe__titulo">Entregador</h3>
+        ${lista.length === 0 && atual === null
+          ? '<p class="campo__ajuda">Nenhum entregador cadastrado. Crie um usuário com um perfil que faz entregas (Perfis e Usuários).</p>'
+          : `<label class="campo"><span class="so-leitor">Entregador</span>
+              <select class="entrada" data-entregador>
+                <option value="">Sem entregador</option>
+                ${foraDaLista ? `<option value="${atual}" selected>(pessoa que saiu da lista)</option>` : ''}
+                ${lista.map((e) => `<option value="${e.id}" ${e.id === atual ? 'selected' : ''}>${esc(e.nome)}</option>`).join('')}
+              </select></label>`}
+      </section>`;
+}
+
+delegar(lateral, 'change', '[data-entregador]', async (e, campo) => {
+  const p = fonte.pedidos.get(aberto);
+  if (!p) return;
+  campo.disabled = true;
+  const pedido = await fonte.definirEntregador(p.id, campo.value === '' ? null : Number(campo.value));
+  if (pedido) avisar(pedido.entregador_id ? 'Entregador escolhido' : 'Entregador tirado');
+  desenhar();
+});
+
 // ---------- Cancelar com motivo ----------
 export async function pedirCancelamento(id) {
   // Pedido do iFood: o iFood diz quais motivos aceita para ESTE pedido (GET cancellationReasons) e a pessoa escolhe um da lista.
@@ -150,7 +180,7 @@ export async function pedirCancelamento(id) {
   const opcoes = motivosIfood ? motivosIfood.map((m) => ({ valor: m.codigo, rotulo: m.descricao })) : MOTIVOS.map((m) => ({ valor: m, rotulo: m }));
   dialogo.innerHTML = `
     <header class="folha__topo">
-      <h2 class="folha__titulo" id="folha-dialogo-titulo">Cancelar o pedido #${id}?</h2>
+      <h2 class="folha__titulo" id="folha-dialogo-titulo">Cancelar o pedido #${fonte.pedidos.get(id)?.numero_dia || id}?</h2>
       <button type="button" class="botao botao--fantasma botao--icone" data-fechar aria-label="Fechar">${icone('fechar')}</button>
     </header>
     <form class="folha__corpo cancelar" id="form-cancelar" novalidate>
@@ -192,7 +222,7 @@ export async function pedirCancelamento(id) {
     botao.removeAttribute('aria-busy');
     if (pedido) {
       await fecharFolha(dialogo);
-      avisar(`Pedido #${id} cancelado`);
+      avisar(`Pedido #${pedido.numero_dia || id} cancelado`);
     }
   });
   abrirFolha(dialogo);
@@ -205,7 +235,7 @@ export function pedirMovimento(id) {
   const destinos = FLUXOS[p.tipo].filter((s) => s !== p.status);
   dialogo.innerHTML = `
     <header class="folha__topo">
-      <h2 class="folha__titulo" id="folha-dialogo-titulo">Mover o pedido #${p.id} para…</h2>
+      <h2 class="folha__titulo" id="folha-dialogo-titulo">Mover o pedido #${p.numero_dia || p.id} para…</h2>
       <button type="button" class="botao botao--fantasma botao--icone" data-fechar aria-label="Fechar">${icone('fechar')}</button>
     </header>
     <div class="folha__corpo mover">

@@ -68,6 +68,64 @@ final class AdminAtendimentoController
         Resposta::json((new AtendimentoService())->servirProntos((int) $req->parametro('id'), $usuario));
     }
 
+    // ---- Comanda compartilhada (D143): pessoas, recebimento em partes, divisão de itens e encerramento ----
+
+    /** GET /api/admin/atendimentos/{id}/comanda → a comanda inteira: pessoas, o que se paga (por unidade/cota), recebimentos e totais. */
+    public function comanda(Requisicao $req): void
+    {
+        Sessao::exigir($req, ['admin', 'atendente']);
+        Resposta::json((new AtendimentoService())->comanda((int) $req->parametro('id')));
+    }
+
+    /** POST /api/admin/atendimentos/{id}/recebimentos   corpo: {"itens": [{"item_pedido_id", "unidade" | "divisao_id"}], "formas": [{"forma", "valor_centavos"}]} */
+    public function receber(Requisicao $req): void
+    {
+        $usuario = Sessao::exigir($req, ['admin', 'atendente'], true);
+        Resposta::json((new AtendimentoService())->receber((int) $req->parametro('id'), $req->json(), $usuario), 201);
+    }
+
+    /** POST /api/admin/atendimentos/{id}/recebimentos/{recebimento}/desfazer */
+    public function desfazerRecebimento(Requisicao $req): void
+    {
+        $usuario = Sessao::exigir($req, ['admin', 'atendente'], true);
+        Resposta::json((new AtendimentoService())->desfazerRecebimento((int) $req->parametro('id'), (int) $req->parametro('recebimento'), $usuario));
+    }
+
+    /** POST /api/admin/atendimentos/{id}/itens/{item}/dono   corpo: {"pessoas": [ids], "modo": "igual" | "valor", "valores": {"id": centavos}} */
+    public function associar(Requisicao $req): void
+    {
+        Sessao::exigir($req, ['admin', 'atendente'], true);
+        Resposta::json((new AtendimentoService())->associar((int) $req->parametro('id'), (int) $req->parametro('item'), $req->json()));
+    }
+
+    /** POST /api/admin/atendimentos/{id}/itens   corpo: {"itens": [...], "pessoas": [ids], "modo", "valores"}: acrescenta um item e diz de quem é. */
+    public function acrescentarItem(Requisicao $req): void
+    {
+        $usuario = Sessao::exigir($req, ['admin', 'atendente'], true);
+        Resposta::json((new AtendimentoService())->acrescentarItem((int) $req->parametro('id'), $req->json(), $usuario), 201);
+    }
+
+    /** POST /api/admin/atendimentos/{id}/encerrar   corpo: {"motivo", "obs"}: encerra mesmo com saldo (a diferença fica registrada). */
+    public function encerrar(Requisicao $req): void
+    {
+        $usuario = Sessao::exigir($req, ['admin', 'atendente'], true);
+        Resposta::json((new AtendimentoService())->encerrarComanda((int) $req->parametro('id'), $req->json(), $usuario));
+    }
+
+    /** POST /api/admin/atendimentos/{id}/participantes   corpo: {"nome"} */
+    public function adicionarPessoa(Requisicao $req): void
+    {
+        Sessao::exigir($req, ['admin', 'atendente'], true);
+        Resposta::json((new AtendimentoService())->adicionarPessoa((int) $req->parametro('id'), $req->json()), 201);
+    }
+
+    /** PUT /api/admin/atendimentos/{id}/entradas   corpo: {"aceita": true | false} */
+    public function entradas(Requisicao $req): void
+    {
+        Sessao::exigir($req, ['admin', 'atendente'], true);
+        Resposta::json((new AtendimentoService())->definirEntradas((int) $req->parametro('id'), !empty($req->json()['aceita'])));
+    }
+
     /** GET /api/admin/historico?periodo=hoje|7d|30d&status=aberto|encerrado → histórico de atendimentos e pagamentos (só o proprietário). */
     public function historico(Requisicao $req): void
     {

@@ -68,7 +68,8 @@ final class Sessao
             return null;
         }
         $_SESSION['marca_senha'] = $marca;
-        $usuario = ['id' => $atual['id'], 'nome' => $atual['nome'], 'login' => $atual['login'], 'perfil' => $atual['perfil']];
+        $usuario = ['id' => $atual['id'], 'nome' => $atual['nome'], 'login' => $atual['login'], 'perfil' => $atual['perfil'],
+                    'perfil_id' => $atual['perfil_id'], 'perfil_nome' => $atual['perfil_nome'], 'telas' => $atual['telas']];   // D142
         $_SESSION['usuario'] = $usuario;
         return $usuario;
     }

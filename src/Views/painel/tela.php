@@ -32,6 +32,7 @@ $icones = [
     'vendas'        => '<path d="M4 19.5h16"/><path d="M7 16V11M12 16V6.5M17 16v-7"/>',
     'fechamento'    => '<rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 9.5h17M8 3.5v3M16 3.5v3"/><path d="m9 14.5 2 2 4-4"/>',
     'impressora'    => '<path d="M7 9V4h10v5"/><rect x="3.5" y="9" width="17" height="8" rx="1.5"/><path d="M7 14h10v6H7z"/>',
+    'perfis'        => '<path d="M12 3.5 19 6v5.5c0 4.2-2.9 7.6-7 9-4.1-1.4-7-4.8-7-9V6l7-2.5Z"/><circle cx="12" cy="10" r="2.2"/><path d="M8.5 15.5a3.8 3.8 0 0 1 7 0"/>',
     'privacidade'   => '<path d="M12 3.5 19 6v5.5c0 4.2-2.9 7.6-7 9-4.1-1.4-7-4.8-7-9V6l7-2.5Z"/><path d="m9 12 2 2 4-4"/>',
     'recolher'      =>'<path d="M11 6 5 12l6 6M19 6l-6 6 6 6"/>',
     'menu'          => '<path d="M4 7h16M4 12h16M4 17h16"/>',
@@ -41,14 +42,14 @@ $icones = [
 $svg = static fn (string $nome, int $tamanho = 20): string =>
     '<svg width="' . $tamanho . '" height="' . $tamanho . '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' . $icones[$nome] . '</svg>';
 $perfis = ['admin' => 'Proprietário', 'atendente' => 'Atendente'];
-$perfilRotulo = $perfis[$usuario['perfil']] ?? $usuario['perfil'];
+$perfilRotulo = $usuario['perfil_nome'] ?? ($perfis[$usuario['perfil']] ?? $usuario['perfil']);   // D142: o nome do perfil de acesso
 $iniciais = mb_strtoupper(mb_substr(implode('', array_map(static fn (string $p): string => mb_substr($p, 0, 1), array_slice(preg_split('/\s+/', trim($usuario['nome'])) ?: [], 0, 2))), 0, 2));
 $rotuloRecolher = $menuRecolhido ? 'Expandir o menu' : 'Recolher o menu';
 $grupos = [];
 foreach ($menu as $chave => $item) {
     $grupos[$item['grupo']][$chave] = $item;
 }
-$inicio = \App\Controllers\PainelController::telaInicial($usuario['perfil']);
+$inicio = \App\Controllers\PainelController::telaInicial($usuario);
 ?>
 <!doctype html>
 <html lang="pt-BR" data-theme="<?= e($tema) ?>">

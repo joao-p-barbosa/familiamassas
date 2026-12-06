@@ -86,6 +86,11 @@ final class Privacidade
         $sql->execute([self::NOME_ANONIMO, $limitePedidos, self::NOME_ANONIMO]);
         $r['contas_do_salao'] = $sql->rowCount();
 
+        // D143: o nome de quem estava na comanda (o primeiro nome que a pessoa digitou) some junto com o da conta.
+        $sql = $pdo->prepare("UPDATE participantes SET nome = ? WHERE nome <> ? AND atendimento_id IN (SELECT id FROM atendimentos WHERE status = 'encerrado' AND encerrado_em < ?)");
+        $sql->execute([self::NOME_ANONIMO, self::NOME_ANONIMO, $limitePedidos]);
+        $r['participantes'] = $sql->rowCount();
+
         $r['ifood'] = $this->limparIfood($antes(self::DIAS_IFOOD));
 
         $sql = $pdo->prepare('DELETE FROM clientes WHERE atualizado_em < ? AND NOT EXISTS (SELECT 1 FROM pedidos p WHERE p.cliente_id = clientes.id AND p.criado_em >= ?)');

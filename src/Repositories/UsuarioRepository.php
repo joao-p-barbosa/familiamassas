@@ -26,7 +26,7 @@ final class UsuarioRepository
     /** @return list<array{id:int, nome:string, login:string, perfil:string, ativo:bool, criado_em:?string}> */
     public function listar(): array
     {
-        return array_map($this->converter(...), Banco::conexao()->query('SELECT id, nome, login, perfil, ativo, criado_em FROM usuarios ORDER BY ativo DESC, nome')->fetchAll());
+        return array_map($this->converter(...), Banco::conexao()->query('SELECT u.id, u.nome, u.login, u.perfil, u.ativo, u.criado_em, u.perfil_id, p.nome AS perfil_nome, p.telas AS perfil_telas FROM usuarios u LEFT JOIN perfis p ON p.id = u.perfil_id ORDER BY u.ativo DESC, u.nome')->fetchAll());
     }
 
     /** @return array{id:int, nome:string, login:string, perfil:string, ativo:bool, criado_em:?string}|null */
@@ -41,7 +41,7 @@ final class UsuarioRepository
 
     public function porId(int $id): ?array
     {
-        $sql = Banco::conexao()->prepare('SELECT id, nome, login, perfil, ativo, criado_em FROM usuarios WHERE id = ?');
+        $sql = Banco::conexao()->prepare('SELECT u.id, u.nome, u.login, u.perfil, u.ativo, u.criado_em, u.perfil_id, p.nome AS perfil_nome, p.telas AS perfil_telas FROM usuarios u LEFT JOIN perfis p ON p.id = u.perfil_id WHERE u.id = ?');
         $sql->execute([$id]);
         $linha = $sql->fetch();
         return $linha ? $this->converter($linha) : null;
@@ -60,15 +60,16 @@ final class UsuarioRepository
         return (int) Banco::conexao()->query("SELECT COUNT(*) FROM usuarios WHERE perfil = 'admin' AND ativo = 1")->fetchColumn();
     }
 
-    public function criar(string $nome, string $login, string $perfil, string $hash): int
+    /** @param string $perfil o nível do perfil (admin | atendente), que a API confere; $perfilId é o perfil de acesso (D142) */
+    public function criar(string $nome, string $login, string $perfil, string $hash, ?int $perfilId = null): int
     {
-        return Banco::inserir(Banco::conexao(), 'INSERT INTO usuarios (nome, login, senha_hash, perfil, ativo, criado_em) VALUES (?, ?, ?, ?, 1, ?)',
-            [$nome, $login, $hash, $perfil, Relogio::agora()]);
+        return Banco::inserir(Banco::conexao(), 'INSERT INTO usuarios (nome, login, senha_hash, perfil, perfil_id, ativo, criado_em) VALUES (?, ?, ?, ?, ?, 1, ?)',
+            [$nome, $login, $hash, $perfil, $perfilId, Relogio::agora()]);
     }
 
-    public function atualizar(int $id, string $nome, string $login, string $perfil, bool $ativo): void
+    public function atualizar(int $id, string $nome, string $login, string $perfil, bool $ativo, ?int $perfilId = null): void
     {
-        Banco::conexao()->prepare('UPDATE usuarios SET nome = ?, login = ?, perfil = ?, ativo = ? WHERE id = ?')->execute([$nome, $login, $perfil, $ativo ? 1 : 0, $id]);
+        Banco::conexao()->prepare('UPDATE usuarios SET nome = ?, login = ?, perfil = ?, perfil_id = ?, ativo = ? WHERE id = ?')->execute([$nome, $login, $perfil, $perfilId, $ativo ? 1 : 0, $id]);
     }
 
     /** Pedidos e contas do salão que a pessoa registrou ficam sem o "registrado por" (ON DELETE SET NULL); o resto do histórico não muda. */
@@ -84,9 +85,19 @@ final class UsuarioRepository
             'nome' => (string) $linha['nome'],
             'login' => (string) $linha['login'],
             'perfil' => (string) $linha['perfil'],
+            'perfil_id' => ($linha['perfil_id'] ?? null) === null ? null : (int) $linha['perfil_id'],
+            'perfil_nome' => $linha['perfil_nome'] ?? null,
+            'telas' => self::telas($linha['perfil_telas'] ?? null),
             'ativo' => (int) $linha['ativo'] === 1,
             'criado_em' => Relogio::iso($linha['criado_em'] ?? null),
         ];
+    }
+
+    /** @return list<string> as telas do perfil (D142); ["*"] = todas as do nível */
+    private static function telas(mixed $json): array
+    {
+        $telas = is_string($json) ? json_decode($json, true) : null;
+        return is_array($telas) ? array_values(array_filter($telas, 'is_string')) : [];
     }
 
     /** Devolve até quando a chave está bloqueada (ou null se pode tentar). */
