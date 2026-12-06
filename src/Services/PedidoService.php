@@ -179,6 +179,7 @@ final class PedidoService
             'endereco_referencia' => $tipo === 'entrega' ? self::texto($endereco['referencia'] ?? '', 120) : null,
             'entrega_lat' => $tipo === 'entrega' ? $lat : null,
             'entrega_lng' => $tipo === 'entrega' ? $lng : null,
+            'entrega_km' => $tipo === 'entrega' ? (new TaxaDeEntrega($this->config))->distanciaKm($lat, $lng) : null,   // D141: extrato das taxas
             'pagamento' => $forma,
             'troco_para_centavos' => $trocoPara,
             // Observação do pedido só existe na entrega (ponto de referência, interfone...). Na retirada não há campo.

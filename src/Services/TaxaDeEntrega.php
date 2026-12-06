@@ -91,6 +91,13 @@ final class TaxaDeEntrega
             : ['taxa_centavos' => 0, 'km' => $km, 'atende' => false];
     }
 
+    /** Distância estimada (linha reta) da loja ao ponto, em km; null sem o ponto da loja ou do cliente. Vale com ou sem faixas (D141). */
+    public function distanciaKm(?float $lat, ?float $lng): ?float
+    {
+        $r = $this->regras();
+        return $lat === null || $lng === null || $r['lat'] === null || $r['lng'] === null ? null : round(self::km($r['lat'], $r['lng'], $lat, $lng), 2);
+    }
+
     /** Distância em linha reta (haversine), em km. */
     public static function km(float $lat1, float $lng1, float $lat2, float $lng2): float
     {

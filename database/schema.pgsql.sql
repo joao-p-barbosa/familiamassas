@@ -183,13 +183,16 @@ CREATE TABLE pedidos (
   criado_em            TEXT NOT NULL,
   previsao_minutos     INTEGER,                             -- previsão gravada na hora do pedido (tempo fixo + fila da cozinha, D99)
   editado_em           TEXT,                                 -- a equipe alterou itens ou pagamento com o pedido em andamento (D125)
-  numero_dia           INTEGER NOT NULL DEFAULT 0              -- número do pedido no dia (zera à meia-noite da loja, D139); o id é o número geral
+  numero_dia           INTEGER NOT NULL DEFAULT 0,             -- número do pedido no dia (zera à meia-noite da loja, D139); o id é o número geral
+  entrega_km           REAL,                                   -- distância estimada da entrega (linha reta, D141)
+  entregador_id        INTEGER REFERENCES usuarios (id) ON DELETE SET NULL   -- quem entregou (D142)
 );
 CREATE INDEX idx_pedidos_atualizado ON pedidos (atualizado_em);
 CREATE INDEX idx_pedidos_status ON pedidos (status);
 CREATE INDEX idx_pedidos_criado ON pedidos (criado_em);
 CREATE INDEX idx_pedidos_telefone ON pedidos (cliente_telefone);
 CREATE INDEX idx_pedidos_atendimento ON pedidos (atendimento_id);
+CREATE INDEX idx_pedidos_entregador ON pedidos (entregador_id);
 
 -- Contador do número do pedido no dia (D139): uma linha por dia da loja (AAAA-MM-DD); o número do dia é o `ultimo` depois do incremento.
 CREATE TABLE contador_pedidos_dia (

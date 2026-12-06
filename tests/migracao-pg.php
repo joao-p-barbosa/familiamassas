@@ -60,7 +60,7 @@ $pdo->prepare("INSERT INTO itens_pedido (pedido_id, item_id, tipo, nome, quantid
 
 // ---------- A migração ----------
 echo "\nMIGRAÇÃO 016 NO POSTGRES\n";
-$conferir('Só a 016, a 017 e a 018 são aplicadas', Banco::migrar($pdo), [16, 17, 18]);
+$conferir('Só de 016 a 019 são aplicadas', Banco::migrar($pdo), [16, 17, 18, 19]);
 $conferir('A versão do banco passa a ser a atual', (int) $pdo->query('SELECT versao FROM esquema_versao WHERE id = 1')->fetchColumn(), Banco::VERSAO_DO_ESQUEMA);
 
 $itens = $pdo->query('SELECT id, nome, tipo, preco_centavos, preparo_min, categoria_id, grupos FROM itens ORDER BY id')->fetchAll();

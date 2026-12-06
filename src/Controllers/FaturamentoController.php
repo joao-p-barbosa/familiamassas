@@ -24,8 +24,24 @@ final class FaturamentoController
     public function vendas(Requisicao $req): void
     {
         Sessao::exigir($req, ['admin']);
-        $hoje = FaturamentoService::hoje();
-        $de = $req->consulta('de', $hoje);
+        [$de, $ate] = $this->periodo($req);
+        Resposta::json($this->servico->relatorio($de, $ate, [
+            'canal' => $req->consulta('canal'), 'pagamento' => $req->consulta('pagamento'), 'situacao' => $req->consulta('situacao'),
+        ], (int) $req->consulta('pagina', '1')));
+    }
+
+    /** GET /api/admin/vendas/taxas?de=AAAA-MM-DD&ate=AAAA-MM-DD   (extrato das taxas de entrega, D141) */
+    public function taxas(Requisicao $req): void
+    {
+        Sessao::exigir($req, ['admin']);
+        [$de, $ate] = $this->periodo($req);
+        Resposta::json($this->servico->extratoDeTaxas($de, $ate));
+    }
+
+    /** O período da consulta: de/ate (padrão: hoje), na ordem certa e de até 1 ano. @return array{0:string, 1:string} */
+    private function periodo(Requisicao $req): array
+    {
+        $de = $req->consulta('de', FaturamentoService::hoje());
         $ate = $req->consulta('ate', $de);
         if (!FaturamentoService::dataValida($de) || !FaturamentoService::dataValida($ate) || $de > $ate) {
             throw ErroHttp::validacao(['periodo' => 'Escolha um período válido (a data inicial antes da final).']);
@@ -33,9 +49,7 @@ final class FaturamentoController
         if ((new \DateTimeImmutable($de))->diff(new \DateTimeImmutable($ate))->days > 366) {
             throw ErroHttp::validacao(['periodo' => 'Escolha um período de até 1 ano.']);
         }
-        Resposta::json($this->servico->relatorio($de, $ate, [
-            'canal' => $req->consulta('canal'), 'pagamento' => $req->consulta('pagamento'), 'situacao' => $req->consulta('situacao'),
-        ], (int) $req->consulta('pagina', '1')));
+        return [$de, $ate];
     }
 
     /** POST /api/admin/vendas/cancelar   corpo: {"venda": "pedido:12" | "conta:5", "tipo": "total" | "parcial", "itens": [{"id", "quantidade"}], "motivo"} */

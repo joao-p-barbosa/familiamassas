@@ -328,10 +328,10 @@ final class PedidoRepository
 
         return array_map(static function (array $p) use ($itens, $historico, $linhasDeTempo, $comHistorico, $contas, $doIfood): array {
             $id = (int) $p['id'];
-            foreach (['id', 'cliente_id', 'atendimento_id', 'criado_por', 'troco_para_centavos', 'subtotal_centavos', 'taxa_entrega_centavos', 'total_centavos', 'previsao_minutos'] as $coluna) {
+            foreach (['id', 'cliente_id', 'atendimento_id', 'criado_por', 'troco_para_centavos', 'subtotal_centavos', 'taxa_entrega_centavos', 'total_centavos', 'previsao_minutos', 'numero_dia', 'entregador_id'] as $coluna) {
                 $p[$coluna] = $p[$coluna] === null ? null : (int) $p[$coluna];
             }
-            foreach (['entrega_lat', 'entrega_lng'] as $coluna) {
+            foreach (['entrega_lat', 'entrega_lng', 'entrega_km'] as $coluna) {
                 $p[$coluna] = $p[$coluna] === null ? null : (float) $p[$coluna];
             }
             foreach (['impresso_em', 'status_atualizado_em', 'atualizado_em', 'criado_em', 'editado_em'] as $coluna) {

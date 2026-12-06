@@ -2001,6 +2001,28 @@ a.balao__acao {
 .vendas__periodo > * {
   min-width: 0;
 }
+/* D141: o período no canto superior direito do cabeçalho da tela (seletor; as datas aparecem ao escolher "Outro período"). */
+.vendas__periodo--topo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: flex-end;
+  gap: var(--e-3);
+  margin: 0;
+}
+.vendas__seletor .entrada {
+  min-width: 11rem;
+}
+.tabela--vendas tfoot th,
+.tabela--vendas tfoot td {
+  border-top: 2px solid var(--cor-borda);
+  background: var(--cor-superficie-2);
+}
+.bloco__subtitulo {
+  margin: var(--e-5) 0 var(--e-2);
+  font-size: var(--texto-3);
+  font-weight: 700;
+}
 .vendas__periodo .segmentado {
   overflow-x: auto;
   grid-auto-columns: minmax(max-content, 1fr);
@@ -2082,8 +2104,10 @@ a.balao__acao {
   color: var(--cor-texto-2);
 }
 .ind__valor {
-  font-family: var(--fonte-titulo);
+  font-family: var(--fonte-texto);   /* D141: números mais limpos, sem a serifada dos títulos */
   font-size: var(--texto-7);
+  font-weight: 700;
+  letter-spacing: -0.02em;
   line-height: 1.15;
   color: var(--cor-texto);
   font-variant-numeric: tabular-nums;
@@ -2218,6 +2242,7 @@ a.balao__acao {
   text-align: right;
 }
 .tabela--vendas .numero {
+  font-family: var(--fonte-texto);
   text-align: right;
   white-space: nowrap;
 }

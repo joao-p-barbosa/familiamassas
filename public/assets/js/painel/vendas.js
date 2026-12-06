@@ -1,6 +1,8 @@
 // Vendas (D101), adaptada do Cantinho de Sabores: indicadores do período, quando mais vende (dia × hora), ticket médio por canal
 // ou pagamento e os lançamentos, com cancelamento total ou parcial. Venda = pedido concluído (cardápio, WhatsApp, iFood) ou
 // conta do Salão encerrada. Os números vêm prontos do servidor (GET /api/admin/vendas).
+// D141: o período fica num seletor no canto superior direito e a tela tem duas abas: Vendas e Taxas de entrega (extrato por entrega,
+// com a distância estimada e o entregador; GET /api/admin/vendas/taxas).
 import { $, $$, esc, delegar } from '../shared/dom.js';
 import { icone } from '../shared/icones.js';
 import { reais, dataHora, plural } from '../shared/formato.js';
@@ -15,6 +17,8 @@ const dialogo = document.getElementById('folha-dialogo');
 const PERIODOS = [['hoje', 'Hoje'], ['ontem', 'Ontem'], ['7', '7 dias'], ['30', '30 dias'], ['mes', 'Este mês'], ['outro', 'Outro período']];
 const SITUACAO = { ativa: ['selo--sucesso', 'Ativa'], parcial: ['selo--alerta', 'Cancelada em parte'], cancelada: ['selo--perigo', 'Cancelada'] };
 
+let aba = 'vendas';   // 'vendas' | 'taxas'
+let taxas = null;     // o extrato de taxas de entrega do período
 let periodo = 'hoje';
 let datas = { de: '', ate: '' };
 let filtros = { canal: '', pagamento: '', situacao: '' };
@@ -43,11 +47,18 @@ const dataCurta = (data) => new Intl.DateTimeFormat('pt-BR', { day: '2-digit', m
 
 // ---------- Carregar ----------
 async function carregar() {
-  const consulta = new URLSearchParams({ ...datas, ...filtros, pagina: String(pagina) });
+  const consulta = new URLSearchParams(aba === 'taxas' ? { ...datas } : { ...datas, ...filtros, pagina: String(pagina) });
   for (const [chave, valor] of [...consulta]) if (!valor) consulta.delete(chave);
   try {
-    dados = await api(`/api/admin/vendas?${consulta}`);
-    datas = { ...dados.periodo };
+    if (aba === 'taxas') {
+      taxas = await api(`/api/admin/vendas/taxas?${consulta}`);
+      datas = { ...taxas.periodo };
+      dados ??= { hoje: taxas.hoje };
+      dados.hoje = taxas.hoje;
+    } else {
+      dados = await api(`/api/admin/vendas?${consulta}`);
+      datas = { ...dados.periodo };
+    }
     desenhar();
   } catch (erro) {
     if (erro.codigo === 'validacao') avisar(Object.values(erro.campos)[0], { tipo: 'erro' });
@@ -56,28 +67,39 @@ async function carregar() {
 }
 
 // ---------- Desenho ----------
-function desenhar() {
-  const d = dados;
-  const r = d.resumo;
-  const semVendas = r.vendas === 0;
-  const textoPeriodo = d.periodo.de === d.periodo.ate ? dataCurta(d.periodo.de) : `${dataCurta(d.periodo.de)} a ${dataCurta(d.periodo.ate)}`;
-  conteudo.innerHTML = `
+/** Título, seletor de período (canto superior direito) e as abas. O período vale para as duas abas. */
+function cabecalhoHtml(hoje) {
+  const textoPeriodo = datas.de === datas.ate ? dataCurta(datas.de) : `${dataCurta(datas.de)} a ${dataCurta(datas.ate)}`;
+  return `
     <div class="cabecalho-tela">
       <div>
         <h1 class="cabecalho-tela__titulo">Vendas</h1>
         <p class="cabecalho-tela__apoio">${esc(textoPeriodo)}</p>
       </div>
+      <form class="vendas__periodo vendas__periodo--topo" id="form-periodo">
+        <label class="campo vendas__seletor"><span class="so-leitor">Período</span>
+          <select class="entrada" name="periodo">${PERIODOS.map(([chave, rotulo]) => `<option value="${chave}" ${periodo === chave ? 'selected' : ''}>${rotulo}</option>`).join('')}</select>
+        </label>
+        <div class="vendas__datas" ${periodo === 'outro' ? '' : 'hidden'}>
+          <label class="campo"><span class="campo__rotulo">De</span><input class="entrada" type="date" name="de" value="${esc(datas.de)}" max="${esc(hoje)}"></label>
+          <label class="campo"><span class="campo__rotulo">Até</span><input class="entrada" type="date" name="ate" value="${esc(datas.ate)}" max="${esc(hoje)}"></label>
+          <button type="submit" class="botao botao--secundario">Ver</button>
+        </div>
+      </form>
     </div>
-    <form class="vendas__periodo" id="form-periodo">
-      <fieldset class="segmentado" aria-label="Período">
-        ${PERIODOS.map(([chave, rotulo]) => `<label class="segmentado__item"><input type="radio" name="periodo" value="${chave}" ${periodo === chave ? 'checked' : ''}><span>${rotulo}</span></label>`).join('')}
-      </fieldset>
-      <div class="vendas__datas" ${periodo === 'outro' ? '' : 'hidden'}>
-        <label class="campo"><span class="campo__rotulo">De</span><input class="entrada" type="date" name="de" value="${esc(datas.de)}" max="${esc(d.hoje)}"></label>
-        <label class="campo"><span class="campo__rotulo">Até</span><input class="entrada" type="date" name="ate" value="${esc(datas.ate)}" max="${esc(d.hoje)}"></label>
-        <button type="submit" class="botao botao--secundario">Ver</button>
-      </div>
-    </form>
+    <div class="abas" role="tablist" aria-label="Vendas e taxas de entrega">
+      <button type="button" class="chip" role="tab" data-aba="vendas" aria-selected="${aba === 'vendas'}">Vendas</button>
+      <button type="button" class="chip" role="tab" data-aba="taxas" aria-selected="${aba === 'taxas'}">Taxas de entrega</button>
+    </div>`;
+}
+
+function desenhar() {
+  if (aba === 'taxas') return desenharTaxas();
+  const d = dados;
+  const r = d.resumo;
+  const semVendas = r.vendas === 0;
+  conteudo.innerHTML = `
+    ${cabecalhoHtml(d.hoje)}
 
     <section class="indicadores" aria-label="Resumo do período">
       <article class="ind ind--destaque">
@@ -142,6 +164,56 @@ function desenhar() {
             <span>Página ${d.pagina} de ${d.paginas}</span>
             <button type="button" class="botao botao--secundario botao--p" data-pagina="${d.pagina + 1}" ${d.pagina >= d.paginas ? 'disabled' : ''}>Mais antigas${icone('seta-dir', 16)}</button>
           </nav>` : ''}`}
+    </section>`;
+}
+
+// ---------- Taxas de entrega (D141) ----------
+const kmTexto = (km) => (km === null || km === undefined ? '—' : `${km.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} km`);
+
+function desenharTaxas() {
+  const t = taxas;
+  const r = t.resumo;
+  conteudo.innerHTML = `
+    ${cabecalhoHtml(t.hoje)}
+    <section class="indicadores" aria-label="Resumo das entregas">
+      <article class="ind ind--destaque">
+        <p class="ind__rotulo">${icone('moto', 16)}Taxas cobradas</p>
+        <p class="ind__valor">${reais(r.taxas_centavos)}</p>
+        <p class="ind__sub">${r.entregas ? plural(r.entregas, 'entrega concluída', 'entregas concluídas') : 'Nenhuma entrega no período'}</p>
+      </article>
+      <article class="ind">
+        <p class="ind__rotulo">${icone('sacola', 16)}Valor dos pedidos</p>
+        <p class="ind__valor">${reais(r.pedidos_centavos)}</p>
+        <p class="ind__sub">Sem as taxas</p>
+      </article>
+      <article class="ind">
+        <p class="ind__rotulo">${icone('mapa', 16)}Distância média</p>
+        <p class="ind__valor">${kmTexto(r.km_medio)}</p>
+        <p class="ind__sub">Estimada, em linha reta</p>
+      </article>
+    </section>
+    <section class="bloco" aria-labelledby="t-taxas">
+      <h2 class="bloco__titulo" id="t-taxas">Extrato das taxas <span class="selo">${r.entregas}</span></h2>
+      ${t.lancamentos.length === 0 ? vazio('moto', 'Nenhuma entrega encontrada', 'Mude o período acima. Só entram entregas da loja já concluídas (o iFood cobra a taxa dele).') : `
+        <div class="tabela-rolagem">
+          <table class="tabela tabela--vendas">
+            <thead><tr><th scope="col">Data</th><th scope="col">Cliente</th><th scope="col" class="numero">Distância estimada</th><th scope="col" class="numero">Valor do pedido</th><th scope="col" class="numero">Taxa</th><th scope="col">Entregador</th></tr></thead>
+            <tbody>${t.lancamentos.map((l) => `
+              <tr>
+                <td data-rotulo="Data">${dataHora(l.em)}<br><span class="campo__ajuda">Pedido #${l.numero}</span></td>
+                <td data-rotulo="Cliente">${esc(l.cliente)}</td>
+                <td data-rotulo="Distância estimada" class="numero">${kmTexto(l.km)}</td>
+                <td data-rotulo="Valor do pedido" class="numero">${reais(l.valor_pedido_centavos)}</td>
+                <td data-rotulo="Taxa" class="numero"><strong>${reais(l.taxa_centavos)}</strong></td>
+                <td data-rotulo="Entregador">${l.entregador ? esc(l.entregador) : '<span class="campo__ajuda">Sem entregador</span>'}</td>
+              </tr>`).join('')}
+            </tbody>
+            <tfoot><tr><th scope="row" colspan="3">Total do período</th><td class="numero">${reais(r.pedidos_centavos)}</td><td class="numero"><strong>${reais(r.taxas_centavos)}</strong></td><td></td></tr></tfoot>
+          </table>
+        </div>
+        ${t.por_entregador.length > 1 || t.por_entregador[0]?.entregador_id ? `
+        <h3 class="bloco__subtitulo">Por entregador</h3>
+        <ul class="lista-simples">${t.por_entregador.map((e) => `<li><strong>${esc(e.nome)}</strong> · ${plural(e.entregas, 'entrega', 'entregas')} · ${reais(e.taxas_centavos)} em taxas</li>`).join('')}</ul>` : ''}`}
     </section>`;
 }
 
@@ -290,8 +362,8 @@ dialogo.addEventListener('submit', async (e) => {
 });
 
 // ---------- Eventos da tela ----------
-delegar(conteudo, 'change', 'input[name="periodo"]', (e, entrada) => {
-  periodo = entrada.value;
+delegar(conteudo, 'change', '#form-periodo select[name="periodo"]', (e, campo) => {
+  periodo = campo.value;
   if (periodo === 'outro') {
     $('.vendas__datas', conteudo).hidden = false;
     $('input[name="de"]', conteudo).focus();
@@ -299,6 +371,11 @@ delegar(conteudo, 'change', 'input[name="periodo"]', (e, entrada) => {
   }
   datas = intervalo(periodo, dados.hoje);
   pagina = 1;
+  carregar();
+});
+delegar(conteudo, 'click', '[data-aba]', (e, botao) => {
+  if (aba === botao.dataset.aba) return;
+  aba = botao.dataset.aba;
   carregar();
 });
 delegar(conteudo, 'submit', '#form-periodo', (e, form) => {
