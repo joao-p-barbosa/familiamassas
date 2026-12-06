@@ -71,11 +71,23 @@ final class FaturamentoService
         $sql = $pdo->prepare("SELECT id, cliente_nome, modalidade, mesa, pagamento, total_centavos, encerrado_em FROM atendimentos
                               WHERE status = 'encerrado' AND COALESCE(total_centavos, 0) > 0 AND encerrado_em >= ? AND encerrado_em < ?");
         $sql->execute([$inicio, $fim]);
-        foreach ($sql->fetchAll() as $a) {
+        $contas = $sql->fetchAll();
+        // D143: a comanda paga em partes e com mais de uma forma; o que entrou em cada forma vem dos recebimentos (os não desfeitos).
+        $formasDaConta = [];
+        if ($contas !== []) {
+            $f = $pdo->prepare('SELECT r.atendimento_id, f.forma, SUM(f.valor_centavos) AS valor FROM recebimento_formas f JOIN recebimentos r ON r.id = f.recebimento_id
+                                JOIN atendimentos a ON a.id = r.atendimento_id WHERE r.desfeito_em IS NULL AND a.status = \'encerrado\' AND a.encerrado_em >= ? AND a.encerrado_em < ?
+                                GROUP BY r.atendimento_id, f.forma');
+            $f->execute([$inicio, $fim]);
+            foreach ($f->fetchAll() as $l) {
+                $formasDaConta[(int) $l['atendimento_id']][$l['forma']] = (int) $l['valor'];
+            }
+        }
+        foreach ($contas as $a) {
             $chave = 'conta:' . $a['id'];
             $onde = $a['modalidade'] === 'mesa' ? ('Mesa' . ($a['mesa'] ? ' ' . $a['mesa'] : '')) : 'Pra viagem';
             $vendas[$chave] = $this->venda($chave, 'Conta ' . $onde, (string) $a['cliente_nome'], $a['encerrado_em'], 'salao', (string) $a['pagamento'],
-                (int) $a['total_centavos'], $cancelado[$chave] ?? 0);
+                (int) $a['total_centavos'], $cancelado[$chave] ?? 0, $formasDaConta[(int) $a['id']] ?? null);
         }
 
         // Itens: os pedidos avulsos e os pedidos (não cancelados) de cada conta.
@@ -105,16 +117,30 @@ final class FaturamentoService
     }
 
     /** @return array<string,mixed> */
-    private function venda(string $chave, string $numero, string $cliente, string $emUtc, string $canal, string $pagamento, int $total, int $cancelado): array
+    /** @param array<string,int>|null $formas o que entrou em cada forma (comanda paga em partes, D143); sem isso, a venda é de uma forma só */
+    private function venda(string $chave, string $numero, string $cliente, string $emUtc, string $canal, string $pagamento, int $total, int $cancelado, ?array $formas = null): array
     {
         $local = self::local($emUtc);
         $valor = max(0, $total - $cancelado);
+        $formas = $formas !== null && $formas !== [] ? $formas : [$pagamento => $total];
+        if ($valor !== $total && $total > 0) {   // cancelamento (D101): cada forma perde a sua parte, e a sobra de centavo fica na maior
+            $formas = array_map(static fn (int $v): int => intdiv($v * $valor, $total), $formas);
+            arsort($formas);
+            $formas[array_key_first($formas)] += $valor - array_sum($formas);
+        }
+        $formas = array_replace(array_intersect_key(array_fill_keys(array_keys(self::PAGAMENTOS), 0), $formas), $formas);   // Pix, Cartão, Dinheiro: sempre nessa ordem
+        $rotuloDoPagamento = count($formas) > 1 ? implode(' + ', array_map(static fn (string $f): string => self::PAGAMENTOS[$f] ?? $f, array_keys($formas))) : (self::PAGAMENTOS[$pagamento] ?? $pagamento);
+        if (count($formas) > 1) {
+            $pagamento = 'misto';
+        } elseif (count($formas) === 1) {
+            $pagamento = (string) array_key_first($formas);
+        }
         return [
             'chave' => $chave, 'numero' => $numero, 'cliente' => $cliente,
             'em' => Relogio::iso($emUtc), 'em_utc' => $emUtc, 'data' => $local->format('Y-m-d'),
             'dia_semana' => (int) $local->format('w'), 'hora' => (int) $local->format('G'),
             'canal' => $canal, 'canal_rotulo' => self::CANAIS[$canal] ?? $canal,
-            'pagamento' => $pagamento, 'pagamento_rotulo' => self::PAGAMENTOS[$pagamento] ?? $pagamento,
+            'pagamento' => $pagamento, 'pagamento_rotulo' => $rotuloDoPagamento, 'pagamentos' => $formas,
             'total_centavos' => $total, 'cancelado_centavos' => min($total, $cancelado), 'valor_centavos' => $valor,
             'situacao' => $valor === 0 ? 'cancelada' : ($cancelado > 0 ? 'parcial' : 'ativa'),
             'itens' => [],
@@ -160,7 +186,7 @@ final class FaturamentoService
 
         $lista = array_values(array_filter($vendas, static fn (array $v): bool =>
             (($filtros['canal'] ?? '') === '' || $v['canal'] === $filtros['canal'])
-            && (($filtros['pagamento'] ?? '') === '' || $v['pagamento'] === $filtros['pagamento'])
+            && (($filtros['pagamento'] ?? '') === '' || isset($v['pagamentos'][$filtros['pagamento']]))
             && match ($filtros['situacao'] ?? '') {
                 'ativas' => $v['situacao'] !== 'cancelada',
                 'canceladas' => $v['cancelado_centavos'] > 0,
@@ -379,8 +405,9 @@ final class FaturamentoService
         $valendo = array_values(array_filter($this->vendas($data, $data), static fn (array $v): bool => $v['valor_centavos'] > 0));
         $porPagamento = [];
         foreach (self::PAGAMENTOS as $chave => $rotulo) {
-            $deste = array_filter($valendo, static fn (array $v): bool => $v['pagamento'] === $chave);
-            $porPagamento[] = ['chave' => $chave, 'rotulo' => $rotulo, 'vendas' => count($deste), 'total_centavos' => array_sum(array_column($deste, 'valor_centavos'))];
+            // D143: uma venda paga em duas formas conta nas duas (a quantidade) e cada forma soma só a sua parte.
+            $deste = array_filter($valendo, static fn (array $v): bool => ($v['pagamentos'][$chave] ?? 0) > 0);
+            $porPagamento[] = ['chave' => $chave, 'rotulo' => $rotulo, 'vendas' => count($deste), 'total_centavos' => array_sum(array_map(static fn (array $v): int => $v['pagamentos'][$chave], $deste))];
         }
         $dinheiro = array_values(array_filter($porPagamento, static fn (array $p): bool => $p['chave'] === 'dinheiro'))[0]['total_centavos'];
         return [

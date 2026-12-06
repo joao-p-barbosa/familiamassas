@@ -93,11 +93,17 @@ final class PublicoController
         Resposta::json($detalhe);
     }
 
+    /** GET /api/comandas: as comandas abertas em que dá para entrar (só nomes, quantidade e hora), D143. */
+    public function apiComandas(Requisicao $req): void
+    {
+        Resposta::json(['comandas' => (new \App\Repositories\ComandaRepository())->abertas()]);
+    }
+
     public function apiCriarPedido(Requisicao $req): void
     {
         $criado = (new PedidoService())->criar($req->json());
         (new AcompanhamentoDoCliente())->registrar($req, $criado['codigo']);
-        Resposta::json(['numero' => $criado['numero_dia'], 'codigo' => $criado['codigo']], 201);
+        Resposta::json(['numero' => $criado['numero_dia'], 'codigo' => $criado['codigo'], 'comanda' => $criado['comanda'] ?? null], 201);
     }
 
     /** POST /api/pedidos/{codigo}/dispensar: tira o pedido da Home deste navegador (botão "Dispensar" do pedido encerrado). */

@@ -6,6 +6,7 @@ namespace App\Services;
 use App\Core\ErroHttp;
 use App\Repositories\AtendimentoRepository;
 use App\Repositories\CardapioRepository;
+use App\Repositories\ComandaRepository;
 use App\Repositories\ConfigRepository;
 use App\Repositories\PedidoRepository;
 use App\Integrations\WhatsApp\Avisos;
@@ -43,6 +44,7 @@ final class PedidoService
         private readonly TokenWhatsApp $token = new TokenWhatsApp(),
         private readonly AtendimentoRepository $atendimentos = new AtendimentoRepository(),
         private readonly Avisos $avisos = new Avisos(),
+        private readonly ComandaRepository $comandas = new ComandaRepository(),
     ) {}
 
     /** Pedido criado ou com status novo: aviso ao cliente pelo WhatsApp (só se ele veio pelo bot). Nunca derruba o pedido. */
@@ -80,6 +82,20 @@ final class PedidoService
             $erros['tipo'] = 'Escolha como quer receber o pedido.';
         }
         $naMesa = $tipo === 'mesa';
+
+        // ---- Comanda (D143): quem pede na mesa cria uma comanda, entra numa que já existe ou continua a sua ----
+        $comanda = is_array($dados['comanda'] ?? null) ? $dados['comanda'] : [];
+        $acaoComanda = self::texto($comanda['acao'] ?? 'criar', 12);
+        $chaveComanda = self::texto($comanda['chave'] ?? '', 64) ?: null;
+        if ($naMesa) {
+            if (!in_array($acaoComanda, ['criar', 'entrar', 'continuar'], true)) {
+                $erros['comanda'] = 'Escolha criar uma comanda nova ou entrar em uma.';
+            } elseif ($acaoComanda === 'entrar' && (int) ($comanda['atendimento_id'] ?? 0) < 1) {
+                $erros['comanda'] = 'Escolha a comanda em que você vai entrar.';
+            } elseif ($acaoComanda === 'continuar' && self::texto($comanda['token'] ?? '', 64) === '') {
+                $erros['comanda'] = 'Não achamos a sua comanda neste aparelho. Escolha de novo.';
+            }
+        }
 
         // ---- Cliente ----
         $cliente = is_array($dados['cliente'] ?? null) ? $dados['cliente'] : [];
@@ -154,17 +170,18 @@ final class PedidoService
         $this->conferirTotal($dados, $total);
 
         if ($naMesa) {
-            // Abre a conta no Salão (sem mesa: só o nome) com este primeiro pedido. O pagamento é no fechamento da conta.
-            $criado = $this->atendimentos->abrir(
-                ['cliente_nome' => $nome, 'modalidade' => 'mesa', 'mesa' => null],
-                ['cliente_nome' => $nome, 'cliente_telefone' => $telefone, 'tipo' => 'local', 'mesa' => null, 'pagamento' => 'caixa', 'troco_para_centavos' => null,
-                 'observacoes' => '', 'subtotal_centavos' => $subtotal, 'taxa_entrega_centavos' => 0, 'total_centavos' => $subtotal,
-                 'origem' => $telefoneDoToken !== null ? 'whatsapp' : 'cardapio'],
-                $itens,
-                null,
-            );
+            // O pedido da mesa entra numa comanda do Salão (sem mesa: só o nome). O pagamento é no fechamento, pela atendente.
+            $colunasDoPedido = ['cliente_nome' => $nome, 'cliente_telefone' => $telefone, 'tipo' => 'local', 'mesa' => null, 'pagamento' => 'caixa', 'troco_para_centavos' => null,
+                'observacoes' => '', 'subtotal_centavos' => $subtotal, 'taxa_entrega_centavos' => 0, 'total_centavos' => $subtotal,
+                'origem' => $telefoneDoToken !== null ? 'whatsapp' : 'cardapio'];
+            $criado = match ($acaoComanda) {
+                'entrar' => $this->comandas->entrarEPedir((int) $comanda['atendimento_id'], $nome, $chaveComanda, $colunasDoPedido, $itens),
+                'continuar' => $this->comandas->pedirComoParticipante(self::texto($comanda['token'], 64), $colunasDoPedido, $itens),
+                default => $this->comandas->abrirComResponsavel($nome, $chaveComanda, $colunasDoPedido, $itens),
+            };
             $this->avisarCliente($criado['id']);
-            return ['id' => $criado['id'], 'codigo' => $criado['codigo'], 'numero_dia' => $criado['numero_dia']];
+            return ['id' => $criado['id'], 'codigo' => $criado['codigo'], 'numero_dia' => $criado['numero_dia'],
+                'comanda' => ['atendimento_id' => $criado['atendimento_id'], 'participante_id' => $criado['participante']['id'], 'token' => $criado['participante']['token'], 'nome' => $criado['participante']['nome']]];
         }
 
         $criado = $this->pedidos->criar([

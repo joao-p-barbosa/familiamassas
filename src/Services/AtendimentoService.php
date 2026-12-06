@@ -3,9 +3,11 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Core\Banco;
 use App\Core\ErroHttp;
 use App\Core\Relogio;
 use App\Repositories\AtendimentoRepository;
+use App\Repositories\ComandaRepository;
 use App\Repositories\PedidoRepository;
 
 /**
@@ -24,6 +26,8 @@ final class AtendimentoService
         private readonly AtendimentoRepository $atendimentos = new AtendimentoRepository(),
         private readonly PedidoRepository $pedidos = new PedidoRepository(),
         private readonly PedidoService $servicoDePedidos = new PedidoService(),
+        private readonly ComandaRepository $comandas = new ComandaRepository(),
+        private readonly CobrancaService $cobranca = new CobrancaService(),
     ) {}
 
     /**
@@ -126,7 +130,100 @@ final class AtendimentoService
     public function detalhe(int $atendimentoId): array
     {
         $atendimento = $this->atendimentos->porId($atendimentoId) ?? throw ErroHttp::naoEncontrado('Atendimento não encontrado.');
-        return $this->apresentar($atendimento, $this->pedidos->dosAtendimentos([$atendimentoId])[$atendimentoId] ?? []);
+        return $this->apresentar($atendimento, $this->pedidos->dosAtendimentos([$atendimentoId])[$atendimentoId] ?? [], true);
+    }
+
+    /**
+     * A comanda para a tela da atendente (D143): o resumo, as pessoas, tudo que se paga (por unidade ou cota), o que já foi recebido e
+     * os motivos para encerrar com saldo.
+     * @return array<string,mixed>
+     */
+    public function comanda(int $atendimentoId): array
+    {
+        $cobraveis = $this->cobranca->cobraveis($atendimentoId);
+        return [
+            'atendimento' => $this->detalhe($atendimentoId),
+            'cobraveis' => $cobraveis,
+            'recebimentos' => $this->cobranca->recebimentos($atendimentoId),
+            'totais' => $this->cobranca->totais($cobraveis),
+            'motivos' => CobrancaService::MOTIVOS_DA_DIFERENCA,
+        ];
+    }
+
+    /** @param array{id:int} $usuario */
+    public function receber(int $atendimentoId, array $dados, array $usuario): array
+    {
+        $this->cobranca->receber($atendimentoId, is_array($dados['itens'] ?? null) ? $dados['itens'] : [], is_array($dados['formas'] ?? null) ? $dados['formas'] : [], $usuario);
+        return $this->comanda($atendimentoId);
+    }
+
+    public function desfazerRecebimento(int $atendimentoId, int $recebimentoId, array $usuario): array
+    {
+        $this->cobranca->desfazer($atendimentoId, $recebimentoId, $usuario);
+        return $this->comanda($atendimentoId);
+    }
+
+    /** Diz de quem é um item (uma pessoa ou várias, igualmente ou por valor). */
+    public function associar(int $atendimentoId, int $itemPedidoId, array $dados): array
+    {
+        $this->cobranca->associar($atendimentoId, $itemPedidoId, is_array($dados['pessoas'] ?? null) ? $dados['pessoas'] : [], (string) ($dados['modo'] ?? 'igual'), is_array($dados['valores'] ?? null) ? $dados['valores'] : []);
+        return $this->comanda($atendimentoId);
+    }
+
+    /** Encerra a comanda, mesmo com saldo (a diferença fica registrada com o motivo). */
+    public function encerrarComanda(int $atendimentoId, array $dados, array $usuario): array
+    {
+        $this->cobranca->encerrar($atendimentoId, $dados, $usuario);
+        return $this->comanda($atendimentoId);
+    }
+
+    public function adicionarPessoa(int $atendimentoId, array $dados): array
+    {
+        $nome = self::texto($dados['nome'] ?? '', 80);
+        if (mb_strlen($nome) < 2) {
+            throw ErroHttp::validacao(['nome' => 'Informe o nome da pessoa.']);
+        }
+        $this->comandas->adicionarPelaAtendente($atendimentoId, $nome);
+        return $this->comanda($atendimentoId);
+    }
+
+    /** Fecha ou abre a porta da comanda (a lista de quem pode entrar). */
+    public function definirEntradas(int $atendimentoId, bool $aceita): array
+    {
+        if (!$this->comandas->definirAceitaEntradas($atendimentoId, $aceita)) {
+            throw new ErroHttp(409, 'atendimento_encerrado', 'Esta comanda já foi encerrada (ou não existe).');
+        }
+        return $this->comanda($atendimentoId);
+    }
+
+    /**
+     * "Editar" da comanda: acrescenta um item (bebida, por exemplo) e, se a atendente já sabe, diz de quem é. Sem pessoas, o item fica
+     * "sem pessoa" e se associa depois, no fechamento.
+     * @param array{id:int} $usuario
+     */
+    public function acrescentarItem(int $atendimentoId, array $dados, array $usuario): array
+    {
+        $atendimento = $this->atendimentos->porId($atendimentoId) ?? throw ErroHttp::naoEncontrado('Atendimento não encontrado.');
+        if ($atendimento['status'] !== 'aberto') {
+            throw $this->contaEncerrada($atendimento);
+        }
+        $pessoas = is_array($dados['pessoas'] ?? null) ? $dados['pessoas'] : [];
+        $modo = (string) ($dados['modo'] ?? 'igual');
+        $valores = is_array($dados['valores'] ?? null) ? $dados['valores'] : [];
+        // Confere tudo antes de gravar: item e preço válidos e, no modo "valor", a soma das partes (assim não sobra item sem dono por um erro de digitação).
+        ['subtotal' => $subtotal] = $this->servicoDePedidos->validarItens($dados);
+        if (count($pessoas) > 1 && $modo === 'valor' && array_sum(array_map(static fn ($v): int => (int) $v, array_intersect_key($valores, array_flip(array_map('strval', $pessoas))))) !== $subtotal) {
+            throw ErroHttp::validacao(['valores' => 'A soma dos valores precisa ser igual ao valor do item.']);
+        }
+        $criado = $this->adicionarPedido($atendimentoId, $dados, $usuario);
+        if ($pessoas !== []) {
+            $itens = Banco::conexao()->prepare('SELECT id FROM itens_pedido WHERE pedido_id = ? ORDER BY id');
+            $itens->execute([$criado['id']]);
+            foreach ($itens->fetchAll(\PDO::FETCH_COLUMN) as $itemId) {
+                $this->cobranca->associar($atendimentoId, (int) $itemId, $pessoas, $modo, $valores);
+            }
+        }
+        return $this->comanda($atendimentoId);
     }
 
     /**
@@ -137,7 +234,7 @@ final class AtendimentoService
     {
         $linhas = $this->atendimentos->doQuadro();
         $pedidos = $this->pedidos->dosAtendimentos(array_column($linhas, 'id'));
-        $lista = array_map(fn (array $a): array => $this->apresentar($a, $pedidos[$a['id']] ?? []), $linhas);
+        $lista = array_map(fn (array $a): array => $this->apresentar($a, $pedidos[$a['id']] ?? [], true), $linhas);
         $resumo = ['abertos' => 0, 'cozinha' => 0, 'pronto' => 0, 'conta' => 0, 'encerrados_hoje' => 0, 'valor_em_aberto_centavos' => 0, 'vendido_hoje_centavos' => 0];
         foreach ($lista as $a) {
             if ($a['status'] === 'encerrado') {
@@ -194,7 +291,7 @@ final class AtendimentoService
      * @param array<string,mixed> $atendimento
      * @param list<array<string,mixed>> $pedidos
      */
-    private function apresentar(array $atendimento, array $pedidos): array
+    private function apresentar(array $atendimento, array $pedidos, bool $comanda = false): array
     {
         $ativos = array_values(array_filter($pedidos, static fn (array $p): bool => $p['status'] !== 'cancelado'));
         $soma = array_sum(array_column($ativos, 'total_centavos'));
@@ -213,11 +310,31 @@ final class AtendimentoService
 
         // Dados que o cartão e a conta precisam de cada pedido (o resto da linha do pedido não interessa aqui).
         $resumo = array_map(static fn (array $p): array => [
-            'id' => $p['id'], 'status' => $p['status'], 'total_centavos' => $p['total_centavos'], 'criado_em' => $p['criado_em'],
+            'id' => $p['id'], 'status' => $p['status'], 'total_centavos' => $p['total_centavos'], 'criado_em' => $p['criado_em'], 'participante_id' => $p['participante_id'] ?? null,
             'status_atualizado_em' => $p['status_atualizado_em'], 'itens' => $p['itens'],
         ], $pedidos);
 
-        return [
+        // Comanda (D143): as pessoas e o consumo, o pago e o pendente, para o cartão do Salão e para a tela da comanda.
+        $extra = [];
+        if ($comanda) {
+            $pessoas = $this->comandas->participantes((int) $atendimento['id']);
+            $totais = $this->cobranca->totais($this->cobranca->cobraveis((int) $atendimento['id']));
+            $responsavel = array_values(array_filter($pessoas, static fn (array $p): bool => $p['papel'] === 'responsavel'))[0] ?? $pessoas[0] ?? null;
+            $extra = [
+                'participantes' => $pessoas,
+                'responsavel' => $responsavel['nome'] ?? $atendimento['cliente_nome'],
+                'aceita_entradas' => (int) ($atendimento['aceita_entradas'] ?? 1) === 1,
+                'consumo_centavos' => $atendimento['status'] === 'encerrado' ? (int) ($atendimento['consumo_centavos'] ?? $atendimento['total_centavos']) : $totais['consumo_centavos'],
+                'pago_centavos' => $atendimento['status'] === 'encerrado' ? (int) $atendimento['total_centavos'] : $totais['pago_centavos'],
+                'pendente_centavos' => $atendimento['status'] === 'encerrado' ? (int) ($atendimento['diferenca_centavos'] ?? 0) : $totais['pendente_centavos'],
+                'sem_pessoa_centavos' => $totais['sem_pessoa_centavos'],
+                'diferenca_centavos' => (int) ($atendimento['diferenca_centavos'] ?? 0),
+                'diferenca_motivo' => $atendimento['diferenca_motivo'] ?? null,
+                'diferenca_obs' => $atendimento['diferenca_obs'] ?? null,
+            ];
+        }
+
+        return $extra + [
             'id' => $atendimento['id'],
             'cliente_nome' => $atendimento['cliente_nome'],
             'modalidade' => $atendimento['modalidade'],

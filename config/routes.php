@@ -39,6 +39,7 @@ return static function (Roteador $r): void {
     $r->get('/api/cardapio', $publico->apiCardapio(...));
     $r->get('/api/endereco/sugestoes', $publico->apiSugestoesEndereco(...));
     $r->get('/api/endereco/detalhe', $publico->apiDetalheEndereco(...));
+    $r->get('/api/comandas', $publico->apiComandas(...));   // D143: as comandas abertas para entrar
     $r->post('/api/pedidos', $publico->apiCriarPedido(...));
     $r->get('/api/pedidos/{codigo}', $publico->apiPedido(...));
     $r->post('/api/pedidos/{codigo}/dispensar', $publico->apiDispensar(...));
@@ -66,6 +67,14 @@ return static function (Roteador $r): void {
     $r->post('/api/admin/atendimentos/{id}/pedidos', $atendimentos->adicionarPedido(...));
     $r->post('/api/admin/atendimentos/{id}/fechar', $atendimentos->fechar(...));
     $r->post('/api/admin/atendimentos/{id}/servir', $atendimentos->servir(...));
+    $r->get('/api/admin/atendimentos/{id}/comanda', $atendimentos->comanda(...));   // D143: comanda compartilhada
+    $r->post('/api/admin/atendimentos/{id}/recebimentos', $atendimentos->receber(...));
+    $r->post('/api/admin/atendimentos/{id}/recebimentos/{recebimento}/desfazer', $atendimentos->desfazerRecebimento(...));
+    $r->post('/api/admin/atendimentos/{id}/itens/{item}/dono', $atendimentos->associar(...));
+    $r->post('/api/admin/atendimentos/{id}/itens', $atendimentos->acrescentarItem(...));
+    $r->post('/api/admin/atendimentos/{id}/encerrar', $atendimentos->encerrar(...));
+    $r->post('/api/admin/atendimentos/{id}/participantes', $atendimentos->adicionarPessoa(...));
+    $r->put('/api/admin/atendimentos/{id}/entradas', $atendimentos->entradas(...));
     $r->get('/api/admin/historico', $atendimentos->historico(...));
 
     $r->get('/api/admin/cardapio', static fn ($req) => $cardapio()->listar($req));
