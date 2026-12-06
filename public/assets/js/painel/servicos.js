@@ -88,7 +88,9 @@ function atualizarFaixaWhatsApp(w) {
     const desde = w.desde ? ` desde ${hora(w.desde)}` : '';
     texto = w.estado === 'aguardando_qr'
       ? '<strong>WhatsApp aguardando o QR code.</strong> O bot e os avisos de pedido estão parados.'
-      : `<strong>WhatsApp desconectado${esc(desde)}.</strong> O bot e os avisos de pedido estão parados.`;
+      : w.estado === 'sem_entrada'
+        ? `<strong>WhatsApp conectado, mas sem receber mensagens${esc(desde)}.</strong> O bot não recebe os clientes; os avisos de pedido continuam saindo. O sistema está tentando destravar sozinho.`
+        : `<strong>WhatsApp desconectado${esc(desde)}.</strong> O bot e os avisos de pedido estão parados.`;
     texto += esc(fila);
     if (ehAdmin) acoes = '<a href="/painel/whatsapp">Reconectar</a>';
   } else {

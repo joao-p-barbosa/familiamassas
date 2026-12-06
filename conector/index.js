@@ -2,6 +2,8 @@
 // Conector do WhatsApp por QR code (D66): mantém o número da loja conectado (Baileys) e conversa com o site por HTTP.
 //   WhatsApp → site:  POST /api/conector/mensagens  (o que o cliente escreveu) e POST /api/conector/sinal (sinal de vida + QR)
 //   site → WhatsApp:  POST http://127.0.0.1:CONECTOR_PORTA/enviar  (servidor.js; fila com 2 s entre mensagens)
+// Estados enviados ao site: conectado | sem_entrada (conexão aberta, mas o WhatsApp não entrega as mensagens; ver entrada.js) |
+// aguardando_qr | desconectado.
 // Variáveis: CONECTOR_SEGREDO (obrigatória), CONECTOR_SITE_URL (padrão http://127.0.0.1:$PORT), CONECTOR_PORTA (3001), CONECTOR_HOST (127.0.0.1),
 // DATABASE_URL (guarda o pareamento no Postgres; sem ela, em arquivos na pasta .auth, para desenvolvimento),
 // CONECTOR_SILENCIO_MIN (minutos sem mensagem de cliente até reconectar sozinho; padrão 180, 0 desliga).
@@ -11,9 +13,10 @@ const pino = require('pino');
 const QRCode = require('qrcode');
 const { default: makeWASocket, DisconnectReason, fetchLatestWaWebVersion, fetchLatestBaileysVersion, useMultiFileAuthState, Browsers, normalizeMessageContent, downloadMediaMessage } = require('@whiskeysockets/baileys');
 const { criarServidor } = require('./servidor');
-const { telefoneDe, textoDe, localDe, segundosDe, audioDe, variantesDoTelefone, escolherVersao, AUDIO_MAX_BYTES } = require('./util');
+const { telefoneDe, textoDe, localDe, segundosDe, audioDe, variantesDoTelefone, escolherVersao, ackDoStatus, mascarar, AUDIO_MAX_BYTES } = require('./util');
 const { criarRegistroDeEnviadas, podeSerDaEquipe, criarVigia } = require('./equipe');
 const { criarMedidorDeSilencio } = require('./silencio');
+const { criarVigiaDaEntrada } = require('./entrada');
 
 const SEGREDO = process.env.CONECTOR_SEGREDO ?? '';
 const SITE = (process.env.CONECTOR_SITE_URL || `http://127.0.0.1:${process.env.PORT || 10000}`).replace(/\/$/, '');
@@ -30,7 +33,7 @@ if (SEGREDO.length < 16) {
   process.exit(1);
 }
 
-let estado = 'desconectado';   // conectado | aguardando_qr | desconectado
+let estado = 'desconectado';   // conectado | sem_entrada (aberta, mas o WhatsApp não entrega, D144) | aguardando_qr | desconectado
 let qr = null;
 let sock = null;
 let reconectando = false;
@@ -39,6 +42,18 @@ let auth = null;
 let pool = null;
 let versaoWa;   // a última versão do WhatsApp Web que deu para descobrir (vale se a busca falhar numa reconexão)
 const silencio = criarMedidorDeSilencio({ limiteMs: SILENCIO_MIN * 60_000 });
+let statusConfirmados = 0;   // Status (<status>) confirmados nesta conexão (D144)
+const entrada = criarVigiaDaEntrada({
+  aoPrender: (vezes) => {
+    console.error(`[conector] ALERTA: conectado, mas o WhatsApp não entregou as mensagens pendentes em 90 s (vez ${vezes}): a entrada está presa e os clientes não chegam ao bot. Reconectando para destravar.`);
+    mudar('sem_entrada');
+  },
+  aoLiberar: (eram, motivo) => {
+    console.log(`[conector] entrada liberada (${motivo})${eram > 0 ? ` depois de ${eram} reconexão(ões) para destravar` : ''}; ${statusConfirmados} Status confirmados nesta conexão`);
+    mudar('conectado');
+  },
+  reconectar: () => sock?.end(new Error('entrada presa: reconectando para destravar')),
+});
 
 // ---------- Site ----------
 async function postar(caminho, corpo, limiteMs = 8000) {
@@ -55,6 +70,21 @@ async function postar(caminho, corpo, limiteMs = 8000) {
     console.error(`[conector] site fora do ar (${caminho}): ${erro.message}`);
     return false;
   }
+}
+/**
+ * Mensagens de cliente para o site. Um deploy recria o site e por alguns segundos ele não atende ("fetch failed"): sem
+ * insistir, a mensagem se perdia. O site descarta o id repetido, então tentar de novo é seguro.
+ */
+async function postarMensagens(mensagens) {
+  for (const espera of [0, 2000, 5000, 10_000]) {
+    if (espera) await new Promise((r) => setTimeout(r, espera));
+    if (await postar('/api/conector/mensagens', { mensagens }, 60_000)) {   // a resposta da IA pode levar alguns segundos
+      console.log(`[conector] ${mensagens.length} mensagem(ns) de ${[...new Set(mensagens.map((m) => mascarar(m.telefone)))].join(', ')} entregue(s) ao site`);
+      return true;
+    }
+  }
+  console.error(`[conector] ${mensagens.length} mensagem(ns) de cliente NÃO chegaram ao site depois de 4 tentativas`);
+  return false;
 }
 const sinal = () => postar('/api/conector/sinal', { estado, qr: estado === 'aguardando_qr' ? qr : null });
 function mudar(novo) {
@@ -92,7 +122,8 @@ async function contaDe(telefone) {
 
 const saida = criarServidor({
   segredo: SEGREDO,
-  conectado: () => estado === 'conectado' && sock !== null,
+  // Com a entrada presa o envio continua funcionando: os avisos de pedido seguem saindo.
+  conectado: () => (estado === 'conectado' || estado === 'sem_entrada') && sock !== null,
   // Conectar pelo número de telefone, sem o QR code: o WhatsApp devolve um código de 8 caracteres que a pessoa digita no
   // celular (Aparelhos conectados → Conectar com número de telefone). Só vale enquanto o aparelho espera o pareamento.
   parear: async (telefone) => {
@@ -104,6 +135,7 @@ const saida = criarServidor({
   enviar: async (telefone, texto) => {
     const enviada = await sock.sendMessage(await contaDe(telefone), { text: texto });
     enviadas.marcar(enviada?.key?.id);
+    console.log(`[conector] resposta enviada para ${mascarar(telefone)}`);
     return enviada;
   },
 });
@@ -133,6 +165,7 @@ async function conectar() {
   const versao = await escolherVersao([() => fetchLatestWaWebVersion(limite()), () => fetchLatestBaileysVersion(limite())], versaoWa);
   if (versao) versaoWa = versao;
   else console.error('[conector] não deu para descobrir a versão atual do WhatsApp Web: usando a do Baileys, que pode ser recusada (405)');
+  statusConfirmados = 0;
   sock = makeWASocket({
     version: versao,
     auth: auth.state,
@@ -142,12 +175,35 @@ async function conectar() {
     browser: Browsers.ubuntu('Chrome'),
     markOnlineOnConnect: false,   // o celular da loja continua recebendo as notificações normalmente
     syncFullHistory: false,
-    // Status (stories) dos contatos do celular da loja não interessam ao bot. Sem isto o conector recebia todos, e o WhatsApp
-    // derrubava a conexão a cada ~50 min por causa do ack deles (stream:error), além de falhas de descriptografia.
-    shouldIgnoreJid: (jid) => jid === 'status@broadcast',
+    // D144: sem shouldIgnoreJid. Com ele (D135, para 'status@broadcast'), o Baileys respondia a cada Status com um NACK (erro
+    // 500), e o NACK deixa o Status pendente no servidor, que então segura tudo o que vem atrás. O Status que chega como
+    // mensagem é decifrado e descartado mais abaixo (messages.upsert só aceita conversa individual).
   });
   sock.ev.on('creds.update', auth.saveCreds);
 
+  // D144: o WhatsApp passou a entregar os Status (stories) dos contatos do celular da loja como um nó <status>, e o Baileys rc14
+  // não tem quem o receba: ninguém confirma, o servidor derruba a conexão ~50 min depois ("stream errored out", ack class
+  // "status") e, enquanto isso, segura todas as mensagens dos clientes. O conector fica "conectado" e surdo. A correção é a
+  // do próprio Baileys a partir da 7.0.1 (e da Evolution API 2.3.8): confirmar o <status>. Se o Baileys já registrar quem
+  // receba o <status> (versão nova), o conector não registra outro, para não confirmar duas vezes.
+  if (sock.ws.listenerCount('CB:status') === 0) {
+    const socketDoStatus = sock;
+    socketDoStatus.ws.on('CB:status', (node) => {
+      statusConfirmados += 1;
+      socketDoStatus.sendNode(ackDoStatus(node)).catch((erro) => console.error(`[conector] não deu para confirmar um Status: ${erro?.message ?? erro}`));
+    });
+  }
+
+  // O aviso de "pendente entregue" pode chegar antes do "open" (o login ainda espera algumas respostas): guarda e aplica no open.
+  let aberta = false;
+  let pendentesEntregues = false;
+  // Mensagem ou confirmação de entrega chegando prova que o servidor não está segurando a fila (com a fila presa, nenhuma das
+  // duas chega). Evita alarme falso quando, depois de uma queda longa, o pendente leva mais de 90 s para terminar de chegar.
+  for (const evento of ['CB:message', 'CB:receipt']) {
+    sock.ws.on(evento, () => {
+      if (aberta) entrada.liberou('o WhatsApp está entregando mensagens');
+    });
+  }
   sock.ev.on('connection.update', async (u) => {
     if (u.qr) {
       qr = await QRCode.toDataURL(u.qr, { margin: 1, width: 280 });
@@ -158,7 +214,16 @@ async function conectar() {
       qr = null;
       tentativas = 0;
       silencio.reiniciar();
-      mudar('conectado');
+      // Ainda presa da conexão anterior: continua "sem_entrada" até o WhatsApp liberar (o painel não volta a dizer "conectado" à toa).
+      mudar(entrada.presa() ? 'sem_entrada' : 'conectado');
+      aberta = true;
+      entrada.abriu();
+      if (pendentesEntregues) entrada.liberou('o WhatsApp entregou o pendente');
+    }
+    // O servidor terminou de entregar o que estava pendente (<ib><offline>): a entrada está andando.
+    if (u.receivedPendingNotifications === true) {
+      pendentesEntregues = true;
+      if (aberta) entrada.liberou('o WhatsApp entregou o pendente');
     }
     if (u.connection === 'close') {
       const codigo = u.lastDisconnect?.error?.output?.statusCode;
@@ -168,7 +233,9 @@ async function conectar() {
       const descartadas = saida.limparFila();
       if (descartadas > 0) console.log(`[conector] ${descartadas} mensagem(ns) na fila de envio descartada(s) com a queda`);
       qr = null;
-      mudar('desconectado');
+      aberta = false;
+      // Fechada por nós para destravar a entrada: o estado continua "sem_entrada" (é a verdade) até a próxima conexão liberar.
+      if (!entrada.fechou()) mudar('desconectado');
       if (codigo === DisconnectReason.loggedOut) {
         console.log('[conector] o celular desconectou este aparelho: apagando o pareamento para pedir um QR novo');
         await auth.limpar();
@@ -202,6 +269,7 @@ async function conectar() {
       const tipoJid = (m.key.remoteJid ?? '').split('@')[1] ?? '?';
       if (tipoJid !== 's.whatsapp.net' && tipoJid !== 'lid') continue;   // grupo, status, canal
       silencio.registrar();
+      if (aberta) entrada.liberou('chegou mensagem de cliente');
       // Conversa com mensagens temporárias ou de visualização única traz o conteúdo embrulhado.
       const conteudo = normalizeMessageContent(m.message);
       let telefone = telefoneDe(m.key);
@@ -229,8 +297,8 @@ async function conectar() {
             console.log(`[conector] áudio não baixado: ${erro?.message ?? erro}`);
           }
         }
-        if (lote.length > 0) await postar('/api/conector/mensagens', { mensagens: lote.splice(0) }, 60_000);
-        await postar('/api/conector/mensagens', { mensagens: [{ ...base, audio: { dados, formato: 'ogg', segundos: audio.segundos } }] }, 60_000);
+        if (lote.length > 0) await postarMensagens(lote.splice(0));
+        await postarMensagens([{ ...base, audio: { dados, formato: 'ogg', segundos: audio.segundos } }]);
         continue;
       }
       // O motivo do descarte, sem o texto e sem o telefone do cliente.
@@ -239,9 +307,7 @@ async function conectar() {
         : `sem texto (tipos: ${Object.keys(conteudo).join(', ')})`;
       console.log(`[conector] mensagem ignorada (@${tipoJid}): ${motivo}`);
     }
-    if (lote.length > 0) {
-      await postar('/api/conector/mensagens', { mensagens: lote }, 60_000);   // a resposta da IA pode levar alguns segundos
-    }
+    if (lote.length > 0) await postarMensagens(lote);
   });
 }
 

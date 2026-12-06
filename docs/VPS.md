@@ -345,8 +345,10 @@ Teste a restauração uma vez por mês. Backup que nunca foi restaurado não é 
 
 ```bash
 cd /srv/familiamassas/app && sudo git pull
-cd deploy/vps && sudo TAG=$(git rev-parse --short HEAD) docker compose up -d --build
+cd deploy/vps && sudo TAG=$(sudo git rev-parse --short HEAD) docker compose up -d --build
 ```
+
+O `sudo` dentro do `$( )` é necessário: o repositório é do root e, sem ele, o Git recusa ler ("dubious ownership"), o `TAG` fica vazio e a imagem sai só como `:atual` (sem a tag do commit, o rollback abaixo não acha a versão). Rode dentro do `tmux` (`tmux new -s deploy`; se a conexão cair, `tmux attach -t deploy`): uma queda do SSH no meio do build mata o comando.
 
 Voltar para a versão anterior: `sudo TAG=<commit-anterior> docker compose up -d` (a imagem antiga continua na máquina). Limpeza ocasional: `sudo docker image prune`.
 

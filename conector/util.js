@@ -76,4 +76,22 @@ async function escolherVersao(fontes, ultimaBoa) {
   return ultimaBoa;
 }
 
-module.exports = { telefoneDe, textoDe, localDe, segundosDe, audioDe, variantesDoTelefone, escolherVersao, AUDIO_MAX_SEGUNDOS, AUDIO_MAX_BYTES };
+/**
+ * A confirmação (ack) de um <status> que o WhatsApp entrega (D144). É a mesma que o Baileys monta para qualquer nó
+ * (buildAckStanza: id, to = quem mandou, class = a etiqueta do nó, mais participant, recipient e type quando vierem), sem código
+ * de erro: um NACK (ack com erro) deixa o Status pendente no servidor, e é isso que trava a entrada.
+ * @param {{tag: string, attrs: Record<string, string>}} node
+ */
+function ackDoStatus(node) {
+  const a = node?.attrs ?? {};
+  const attrs = { id: a.id, to: a.from, class: node?.tag ?? 'status' };
+  for (const chave of ['participant', 'recipient', 'type']) {
+    if (a[chave]) attrs[chave] = a[chave];
+  }
+  return { tag: 'ack', attrs };
+}
+
+/** O telefone só com os 4 últimos dígitos, para o log. */
+const mascarar = (telefone) => `***${String(telefone ?? '').slice(-4)}`;
+
+module.exports = { telefoneDe, textoDe, localDe, segundosDe, audioDe, variantesDoTelefone, escolherVersao, ackDoStatus, mascarar, AUDIO_MAX_SEGUNDOS, AUDIO_MAX_BYTES };
