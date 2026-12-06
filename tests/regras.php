@@ -407,12 +407,25 @@ conferir('Dia fechado não aceita cancelamento: precisa reabrir', codigoDoErro(f
 conferir('No calendário, hoje aparece fechado, com o valor do fechamento', array_values(array_filter($fat->calendario(substr($hojeFat, 0, 7))['dias'], static fn (array $d): bool => $d['data'] === $hojeFat))[0]['estado'], 'fechado');
 $reaberto = $fat->reabrir($fechado['fechamento']['id'], 'Conferir de novo', $donoFat);
 conferir('Reabrir: o dia volta a ficar aberto e o fechamento vai para o histórico', [$reaberto['estado'], $reaberto['fechamento'], count($reaberto['historico']), $reaberto['historico'][0]['motivo_cancelamento']], ['hoje', null, 1, 'Conferir de novo']);
+// D140: Lançamento de caixa em dois tempos. O caixa inicial abre o dia; o final fecha.
 $soInicial = $fat->fechar($hojeFat, ['caixa_inicial_centavos' => 15000], $donoFat);
-conferir('Fechar só com o caixa inicial (D104): sem retiradas, contado = esperado, sem diferença; o dia seguinte sugere esse caixa inicial', [
-    $soInicial['fechamento']['caixa_inicial_centavos'], $soInicial['fechamento']['retiradas_centavos'], $soInicial['fechamento']['diferenca_centavos'],
-    $fat->dia(date('Y-m-d', strtotime($hojeFat . ' +1 day')))['anterior']['caixa_inicial_centavos'],
-], [15000, 0, 0, 15000]);
-$fat->reabrir($soInicial['fechamento']['id'], 'Teste', $donoFat);
+conferir('Só o caixa inicial (D140): o dia fica com o caixa aberto, sem caixa final', [$soInicial['estado'], $soInicial['fechamento']['fechado'], $soInicial['fechamento']['caixa_final_centavos'], $soInicial['fechamento']['caixa_inicial_centavos']], ['aberto', false, null, 15000]);
+conferir('No calendário, hoje com só o caixa inicial aparece como "aberto"', array_values(array_filter($fat->calendario(substr($hojeFat, 0, 7))['dias'], static fn (array $d): bool => $d['data'] === $hojeFat))[0]['estado'], 'aberto');
+$corrigido = $fat->fechar($hojeFat, ['caixa_inicial_centavos' => 16000], $donoFat);
+conferir('Com o dia aberto o caixa inicial ainda pode ser corrigido (continua um lançamento só)', [$corrigido['fechamento']['caixa_inicial_centavos'], $corrigido['estado'], (int) $pdoFila->query("SELECT COUNT(*) FROM fechamentos_caixa WHERE data = '{$hojeFat}' AND cancelado_em IS NULL")->fetchColumn()], [16000, 'aberto', 1]);
+$resumoAtendente = $fat->dia($hojeFat, false);
+conferir('A visão da atendente não leva faturamento nem formas de pagamento, mas leva a taxa de entrega', [$resumoAtendente['resumo'], is_int($resumoAtendente['taxas_entrega_centavos'])], [null, true]);
+$final = $fat->fechar($hojeFat, ['caixa_final_centavos' => 16000 + $depois['dinheiro_centavos']], $donoFat);
+conferir('O caixa final fecha o dia: esperado = inicial + dinheiro, sem diferença', [$final['estado'], $final['fechamento']['fechado'], $final['fechamento']['esperado_centavos'], $final['fechamento']['diferenca_centavos'], $final['fechamento']['caixa_final_centavos']], ['fechado', true, 16000 + $depois['dinheiro_centavos'], 0, 16000 + $depois['dinheiro_centavos']]);
+conferir('Dia fechado não aceita outro lançamento: precisa reabrir', codigoDoErro(fn () => $fat->fechar($hojeFat, ['caixa_inicial_centavos' => 1], $donoFat)), '409 ja_fechado');
+conferir('O dia seguinte sugere o caixa inicial do último lançamento', $fat->dia(date('Y-m-d', strtotime($hojeFat . ' +1 day')))['anterior']['caixa_inicial_centavos'], 16000);
+$fat->reabrir($final['fechamento']['id'], 'Teste', $donoFat);
+conferir('Caixa final sem caixa inicial é recusado', codigoDoErro(fn () => $fat->fechar($hojeFat, ['caixa_final_centavos' => 5000], $donoFat)), '422 validacao');
+conferir('Sem nenhum valor o lançamento é recusado', codigoDoErro(fn () => $fat->fechar($hojeFat, [], $donoFat)), '422 validacao');
+// Taxas de entrega do dia: só entrega concluída, no dia em que foi feita.
+$pedidoTaxa = $pedidos->criar($base)['id'];
+$pdoFila->exec("UPDATE pedidos SET criado_em = '2001-02-03 15:00:00', tipo = 'entrega', taxa_entrega_centavos = 700, status = 'concluido' WHERE id = {$pedidoTaxa}");
+conferir('Taxas de entrega do dia: soma só a entrega concluída daquele dia', [$fat->taxasDeEntrega('2001-02-03'), $fat->taxasDeEntrega('2001-02-04'), $fat->dia('2001-02-03')['taxas_entrega_centavos']], [700, 0, 700]);
 conferir('Data futura não fecha', codigoDoErro(fn () => $fat->fechar('2999-01-01', ['caixa_inicial_centavos' => 0, 'retiradas_centavos' => 0, 'contado_centavos' => 0], $donoFat)), '422 validacao');
 
 conferir('Preço mandado pelo navegador é ignorado; total divergente é recusado', codigoDoErro(fn () => $pedidos->criar($base + ['total_esperado_centavos' => 100])), '409 total_mudou');
@@ -640,8 +653,8 @@ Banco::conexao()->prepare('DELETE FROM atendimentos WHERE id = ?')->execute([$na
 echo "\nPERFIS E TELAS\n";
 conferir('Só existem os perfis proprietário (admin) e atendente', Sessao::PERFIS, ['admin', 'atendente']);
 conferir('Os dois perfis entram no quadro de pedidos (o salão é uma coluna dele)', [PainelController::telaInicial('atendente'), PainelController::telaInicial('admin')], ['/painel/pedidos', '/painel/pedidos']);
-conferir('Menu da atendente: só pedidos (D92); o cardápio é do proprietário', [array_keys(PainelController::menuDo('atendente')), PainelController::TELAS['cardapio']['perfis']], [['pedidos'], ['admin']]);
-conferir('Menu do proprietário: pedidos, vendas, fechamento do dia, cardápio, usuários, configurações, WhatsApp (com o assistente dentro, D119), privacidade (D136), iFood e impressora', array_keys(PainelController::menuDo('admin')), ['pedidos', 'vendas', 'fechamento', 'cardapio', 'usuarios', 'configuracoes', 'whatsapp', 'privacidade', 'ifood', 'impressora']);
+conferir('Menu da atendente: pedidos e o lançamento de caixa de hoje (D92, D140); o cardápio é do proprietário', [array_keys(PainelController::menuDo('atendente')), PainelController::TELAS['cardapio']['perfis']], [['pedidos', 'fechamento'], ['admin']]);
+conferir('Menu do proprietário: pedidos, vendas, lançamento de caixa, cardápio, usuários, configurações, WhatsApp (com o assistente dentro, D119), privacidade (D136), iFood e impressora', array_keys(PainelController::menuDo('admin')), ['pedidos', 'vendas', 'fechamento', 'cardapio', 'usuarios', 'configuracoes', 'whatsapp', 'privacidade', 'ifood', 'impressora']);
 conferir('"Produtos do atendimento" é uma tela de apoio: fora do menu, mas a atendente a abre', [isset(PainelController::menuDo('atendente')['atendimento']), PainelController::TELAS['atendimento']['perfis']], [false, ['admin', 'atendente']]);
 conferir('Cozinha, Salão e Histórico do salão não são mais telas', [isset(PainelController::TELAS['cozinha']), isset(PainelController::TELAS['salao']), isset(PainelController::TELAS['historico'])], [false, false, false]);
 conferir('Usuários, Configurações e WhatsApp são só do proprietário', [PainelController::TELAS['usuarios']['perfis'], PainelController::TELAS['configuracoes']['perfis'], PainelController::TELAS['whatsapp']['perfis']], [['admin'], ['admin'], ['admin']]);
@@ -2364,7 +2377,7 @@ foreach ([['A1', 'Mesa 5', 'local', '5', 'pix', 'concluido', 'balcao'], ['A2', '
 }
 
 $aplicadas = App\Core\Banco::migrar($antigo, $arquivoAntigo);
-conferir('Banco da versão 1 recebe as migrações 002 a 017', $aplicadas, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]);
+conferir('Banco da versão 1 recebe as migrações 002 a 018', $aplicadas, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]);
 // D139 (migração 017): os 4 pedidos antigos são do mesmo dia da loja e ganham 1 a 4 pela ordem; o contador guarda o último.
 conferir('Pedidos antigos ganharam o número do dia (1 a 4) e o contador ficou em 4', [$antigo->query('SELECT GROUP_CONCAT(numero_dia) FROM (SELECT numero_dia FROM pedidos ORDER BY id)')->fetchColumn(), (int) $antigo->query('SELECT ultimo FROM contador_pedidos_dia')->fetchColumn()], ['1,2,3,4', 4]);
 conferir('A versão do banco passa a ser a atual', (int) $antigo->query('PRAGMA user_version')->fetchColumn(), App\Core\Banco::VERSAO_DO_ESQUEMA);

@@ -442,7 +442,9 @@ CREATE TABLE fechamentos_caixa (
   fechado_em               TEXT NOT NULL,
   cancelado_em             TEXT,
   cancelado_por            INTEGER REFERENCES usuarios (id) ON DELETE SET NULL,
-  motivo_cancelamento      TEXT
+  motivo_cancelamento      TEXT,
+  caixa_final_centavos     INTEGER,                           -- D140: lançado no fim do expediente; NULL = caixa ainda aberto (só o inicial)
+  aberto_em                TEXT                               -- D140: quando o caixa inicial foi lançado
 );
 CREATE INDEX idx_fechamentos_data ON fechamentos_caixa (data);
 CREATE UNIQUE INDEX idx_fechamentos_um_por_dia ON fechamentos_caixa (data) WHERE cancelado_em IS NULL;

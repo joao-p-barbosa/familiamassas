@@ -2357,11 +2357,13 @@ button.dia:active {
 .dia--pendente .dia__estado {
   color: var(--cor-alerta);
 }
-.dia--hoje {
+.dia--hoje,
+.dia--aberto {
   border: 2px solid var(--cor-acento);
   background: var(--cor-acento-suave);
 }
-.dia--hoje .dia__estado {
+.dia--hoje .dia__estado,
+.dia--aberto .dia__estado {
   color: var(--cor-acento-tinta);
 }
 .dia--futuro {
@@ -2398,6 +2400,28 @@ button.dia:active {
   .dia__valor {
     display: none;   /* não cabe no celular: tocar no dia mostra o valor */
   }
+}
+.caixa__taxas {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--e-3);
+  padding: var(--e-3) var(--e-4);
+  border-radius: var(--raio-1);
+  background: var(--cor-superficie-2);
+  font-variant-numeric: tabular-nums;
+}
+.caixa__taxas strong {
+  font-size: var(--texto-4);
+}
+.caixa__passos {
+  display: grid;
+  gap: var(--e-3);
+}
+.caixa__acoes--duas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--e-3);
 }
 .legenda-estados {
   display: flex;
