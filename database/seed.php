@@ -51,10 +51,18 @@ return static function (PDO $pdo): void {
         error_log("[seed] Usuário \"{$login}\" criado com senha sorteada (defina {$variavel} para escolher a sua): {$sorteada}");
         return $sorteada;
     };
+    // Perfis de acesso (D142): Proprietário e Atendente (do sistema) e Entregador (comum).
+    $perfisPorNivel = [];
+    foreach (\App\Services\PerfilService::PADRAO as $p) {
+        $idPerfil = $inserir('perfis', ['nome' => $p['nome'], 'nivel' => $p['nivel'], 'telas' => json_encode($p['telas']), 'faz_entregas' => $p['faz_entregas'], 'sistema' => $p['sistema'], 'criado_em' => $agora]);
+        if ($p['sistema'] === 1) {
+            $perfisPorNivel[$p['nivel']] = $idPerfil;
+        }
+    }
     foreach ([['Administrador', 'admin', 'admin', 'SENHA_ADMIN_INICIAL'], ['Atendimento', 'atendente', 'atendente', 'SENHA_ATENDENTE_INICIAL']] as [$nome, $login, $perfil, $variavel]) {
         $inserir('usuarios', [
             'nome' => $nome, 'login' => $login, 'senha_hash' => password_hash($senhaInicial($variavel, $login), PASSWORD_DEFAULT),
-            'perfil' => $perfil, 'ativo' => 1, 'criado_em' => $agora,
+            'perfil' => $perfil, 'ativo' => 1, 'criado_em' => $agora, 'perfil_id' => $perfisPorNivel[$perfil],
         ]);
     }
 

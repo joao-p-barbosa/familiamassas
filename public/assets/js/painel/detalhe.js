@@ -116,6 +116,8 @@ function desenhar() {
         </dl>
       </section>
 
+      ${p.tipo === 'entrega' && !p.ifood && p.status !== 'cancelado' ? entregadorHtml(p) : ''}
+
       <section class="detalhe__bloco">
         <h3 class="detalhe__titulo">Histórico</h3>
         ${historico.length ? `
@@ -136,6 +138,34 @@ function desenhar() {
     </footer>`;
   $('.folha__corpo', lateral).scrollTop = rolagem;
 }
+
+/** Quem faz a entrega (D142): uma pessoa de um perfil que faz entregas. Vale também depois de concluído, para o extrato de taxas. */
+function entregadorHtml(p) {
+  const lista = fonte.entregadores ?? [];
+  const atual = p.entregador_id ?? null;
+  const foraDaLista = atual !== null && !lista.some((e) => e.id === atual);   // saiu da equipe ou perdeu o perfil: continua aparecendo
+  return `
+      <section class="detalhe__bloco">
+        <h3 class="detalhe__titulo">Entregador</h3>
+        ${lista.length === 0 && atual === null
+          ? '<p class="campo__ajuda">Nenhum entregador cadastrado. Crie um usuário com um perfil que faz entregas (Perfis e Usuários).</p>'
+          : `<label class="campo"><span class="so-leitor">Entregador</span>
+              <select class="entrada" data-entregador>
+                <option value="">Sem entregador</option>
+                ${foraDaLista ? `<option value="${atual}" selected>(pessoa que saiu da lista)</option>` : ''}
+                ${lista.map((e) => `<option value="${e.id}" ${e.id === atual ? 'selected' : ''}>${esc(e.nome)}</option>`).join('')}
+              </select></label>`}
+      </section>`;
+}
+
+delegar(lateral, 'change', '[data-entregador]', async (e, campo) => {
+  const p = fonte.pedidos.get(aberto);
+  if (!p) return;
+  campo.disabled = true;
+  const pedido = await fonte.definirEntregador(p.id, campo.value === '' ? null : Number(campo.value));
+  if (pedido) avisar(pedido.entregador_id ? 'Entregador escolhido' : 'Entregador tirado');
+  desenhar();
+});
 
 // ---------- Cancelar com motivo ----------
 export async function pedirCancelamento(id) {

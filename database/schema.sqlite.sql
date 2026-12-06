@@ -9,6 +9,17 @@ CREATE TABLE configuracoes (
   valor TEXT NOT NULL
 );
 
+-- Perfis de acesso (D142): o nível (admin | atendente) é o que a API confere; as telas são o que o menu mostra e o endereço abre.
+CREATE TABLE perfis (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  nome         TEXT NOT NULL UNIQUE,
+  nivel        TEXT NOT NULL CHECK (nivel IN ('admin', 'atendente')),
+  telas        TEXT NOT NULL DEFAULT '[]',          -- JSON: lista das telas que o perfil abre ("*" = todas do nível)
+  faz_entregas INTEGER NOT NULL DEFAULT 0,          -- as pessoas do perfil aparecem na lista de entregadores
+  sistema      INTEGER NOT NULL DEFAULT 0,          -- Proprietário e Atendente: não mudam nem saem
+  criado_em    TEXT NOT NULL
+);
+
 CREATE TABLE usuarios (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,
   nome       TEXT NOT NULL,
@@ -16,7 +27,8 @@ CREATE TABLE usuarios (
   senha_hash TEXT NOT NULL,
   perfil     TEXT NOT NULL CHECK (perfil IN ('admin', 'atendente')),   -- admin = proprietário
   ativo      INTEGER NOT NULL DEFAULT 1,
-  criado_em  TEXT NOT NULL
+  criado_em  TEXT NOT NULL,
+  perfil_id  INTEGER REFERENCES perfis (id)          -- D142: o perfil da pessoa; perfil guarda o nível dele
 );
 
 CREATE TABLE tentativas_login (

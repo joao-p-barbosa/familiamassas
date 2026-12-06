@@ -667,7 +667,7 @@ echo "\nPERFIS E TELAS\n";
 conferir('Só existem os perfis proprietário (admin) e atendente', Sessao::PERFIS, ['admin', 'atendente']);
 conferir('Os dois perfis entram no quadro de pedidos (o salão é uma coluna dele)', [PainelController::telaInicial('atendente'), PainelController::telaInicial('admin')], ['/painel/pedidos', '/painel/pedidos']);
 conferir('Menu da atendente: pedidos e o lançamento de caixa de hoje (D92, D140); o cardápio é do proprietário', [array_keys(PainelController::menuDo('atendente')), PainelController::TELAS['cardapio']['perfis']], [['pedidos', 'fechamento'], ['admin']]);
-conferir('Menu do proprietário: pedidos, vendas, lançamento de caixa, cardápio, usuários, configurações, WhatsApp (com o assistente dentro, D119), privacidade (D136), iFood e impressora', array_keys(PainelController::menuDo('admin')), ['pedidos', 'vendas', 'fechamento', 'cardapio', 'usuarios', 'configuracoes', 'whatsapp', 'privacidade', 'ifood', 'impressora']);
+conferir('Menu do proprietário: pedidos, vendas, lançamento de caixa, cardápio, usuários, configurações, WhatsApp (com o assistente dentro, D119), privacidade (D136), iFood e impressora', array_keys(PainelController::menuDo('admin')), ['pedidos', 'vendas', 'fechamento', 'cardapio', 'usuarios', 'perfis', 'configuracoes', 'whatsapp', 'privacidade', 'ifood', 'impressora']);
 conferir('"Produtos do atendimento" é uma tela de apoio: fora do menu, mas a atendente a abre', [isset(PainelController::menuDo('atendente')['atendimento']), PainelController::TELAS['atendimento']['perfis']], [false, ['admin', 'atendente']]);
 conferir('Cozinha, Salão e Histórico do salão não são mais telas', [isset(PainelController::TELAS['cozinha']), isset(PainelController::TELAS['salao']), isset(PainelController::TELAS['historico'])], [false, false, false]);
 conferir('Usuários, Configurações e WhatsApp são só do proprietário', [PainelController::TELAS['usuarios']['perfis'], PainelController::TELAS['configuracoes']['perfis'], PainelController::TELAS['whatsapp']['perfis']], [['admin'], ['admin'], ['admin']]);
@@ -727,6 +727,45 @@ $gestao->apagar($maria['id'], $proprietario);
 conferir('Excluir: a pessoa some e o pedido que ela registrou fica, sem o "registrado por"', [
     $usuariosRepo->porId($maria['id']), Banco::conexao()->query("SELECT criado_por FROM pedidos WHERE id = {$pedidoDaMaria}")->fetchColumn(),
 ], [null, null]);
+
+echo "\nPERFIS DE ACESSO (D142)\n";
+$perfisSrv = new App\Services\PerfilService();
+$perfisRepo = new App\Repositories\PerfilRepository();
+$lista = $perfisSrv->listar();
+$porNome = static fn (string $nome): array => array_values(array_filter($lista['perfis'], static fn (array $p): bool => $p['nome'] === $nome))[0];
+conferir('Nascem Proprietário e Atendente (do sistema) e Entregador (comum, faz entregas)', [array_column($lista['perfis'], 'nome'), $porNome('Proprietário')['sistema'], $porNome('Atendente')['sistema'], $porNome('Entregador')['sistema'], $porNome('Entregador')['faz_entregas']], [['Proprietário', 'Atendente', 'Entregador'], true, true, false, true]);
+conferir('Os usuários do seed já têm o perfil do nível deles', [$usuariosRepo->porId(1)['perfil_nome'], $usuariosRepo->porId(2)['perfil_nome']], ['Proprietário', 'Atendente']);
+conferir('Um nível de Atendente só oferece as telas da operação; o de Proprietário, todas menos Perfis', [array_keys($lista['telas']['atendente']), in_array('perfis', array_keys($lista['telas']['admin']), true), in_array('vendas', array_keys($lista['telas']['admin']), true)], [['pedidos', 'fechamento'], false, true]);
+$caixa = $perfisSrv->criar(['nome' => ' Caixa ', 'nivel' => 'atendente', 'telas' => ['fechamento', 'vendas', 'fechamento', 'xyz'], 'faz_entregas' => false]);
+$caixaPerfil = $perfisRepo->porId($caixa['id']);
+conferir('Criar perfil: nome sem espaços; só entram telas que o nível permite, sem repetir (vendas e xyz ficam de fora)', [$caixaPerfil['nome'], $caixaPerfil['telas'], $caixaPerfil['nivel'], $caixaPerfil['sistema']], ['Caixa', ['fechamento'], 'atendente', false]);
+conferir('Nome repetido (sem olhar maiúsculas) é recusado', array_keys(camposDoErro(fn () => $perfisSrv->criar(['nome' => 'caixa', 'nivel' => 'atendente', 'telas' => ['pedidos']]))), ['nome']);
+conferir('Sem tela marcada e nível inválido são recusados', [array_keys(camposDoErro(fn () => $perfisSrv->criar(['nome' => 'Vazio', 'nivel' => 'atendente', 'telas' => []]))), array_keys(camposDoErro(fn () => $perfisSrv->criar(['nome' => 'Vazio', 'nivel' => 'dono', 'telas' => ['pedidos']])))], [['telas'], ['nivel']]);
+$joana = $gestao->criar(['nome' => 'Joana Caixa', 'login' => 'joana.caixa', 'perfil_id' => $caixa['id'], 'senha' => 'senha-forte-2']);
+$joanaReg = $usuariosRepo->porId($joana['id']);
+conferir('Usuário com perfil de acesso: o nível vira o "perfil" que a API confere e as telas vêm do perfil', [$joanaReg['perfil'], $joanaReg['perfil_nome'], $joanaReg['telas']], ['atendente', 'Caixa', ['fechamento']]);
+conferir('O menu dessa pessoa tem só o Lançamento de caixa; "pedidos" e "produtos do atendimento" ficam fechados', [array_keys(PainelController::menuDo($joanaReg)), isset(PainelController::telasDe($joanaReg)['pedidos']), isset(PainelController::telasDe($joanaReg)['atendimento']), isset(PainelController::telasDe($joanaReg)['vendas'])], [['fechamento'], false, false, false]);
+conferir('A tela inicial dela é a primeira do menu (não pedidos); a de quem abre pedidos continua sendo o quadro', [PainelController::telaInicial($joanaReg), PainelController::telaInicial(['perfil' => 'atendente', 'perfil_id' => 2, 'telas' => ['pedidos', 'fechamento']]), PainelController::telaInicial($usuariosRepo->porId(1))], ['/painel/fechamento', '/painel/pedidos', '/painel/pedidos']);
+conferir('"Produtos do atendimento" abre junto com Pedidos', isset(PainelController::telasDe(['perfil' => 'atendente', 'perfil_id' => 2, 'telas' => ['pedidos']])['atendimento']), true);
+conferir('Perfil em uso não é excluído; a mensagem diz quantos usuários', codigoDoErro(fn () => $perfisSrv->apagar($caixa['id'])), '409 perfil_em_uso');
+conferir('Perfis do sistema não mudam nem saem', [codigoDoErro(fn () => $perfisSrv->apagar(1)), codigoDoErro(fn () => $perfisSrv->atualizar(2, ['nome' => 'X', 'nivel' => 'atendente', 'telas' => ['pedidos']]))], ['409 perfil_do_sistema', '409 perfil_do_sistema']);
+$perfisSrv->atualizar($caixa['id'], ['nome' => 'Caixa e pedidos', 'nivel' => 'atendente', 'telas' => ['pedidos', 'fechamento'], 'faz_entregas' => true]);
+conferir('Editar perfil: nome, telas e "faz entregas" valem para quem já o usa', [$usuariosRepo->porId($joana['id'])['perfil_nome'], $usuariosRepo->porId($joana['id'])['telas'], array_column($perfisRepo->entregadores(), 'nome')], ['Caixa e pedidos', ['pedidos', 'fechamento'], ['Joana Caixa']]);
+conferir('Passar a pessoa para o perfil do sistema pela API antiga ("perfil": "atendente") ainda funciona', [$gestao->atualizar($joana['id'], ['perfil' => 'atendente'], $proprietario)['perfil_nome']], ['Atendente']);
+conferir('Perfil sem usuários e que não é do sistema sai', [$perfisSrv->apagar($caixa['id']), $perfisRepo->porId($caixa['id'])], [null, null]);
+$entregadorPerfil = $porNome('Entregador');
+$carlos = $gestao->criar(['nome' => 'Carlos Moto', 'login' => 'carlos.moto', 'perfil_id' => $entregadorPerfil['id'], 'senha' => 'senha-forte-3']);
+// Entregador de uma entrega: só entrega da loja, e só pessoa ativa de perfil que faz entregas.
+$entregaE = $pedidos->criar(['tipo' => 'entrega', 'endereco' => ['rua' => 'Rua A', 'numero' => '1', 'bairro' => 'Centro']] + $base);
+conferir('A lista de entregadores traz as pessoas ativas de perfis que fazem entregas', array_column($perfisRepo->entregadores(), 'nome'), ['Carlos Moto']);
+$comEntregador = $pedidos->definirEntregador($entregaE['id'], $carlos['id']);
+conferir('Escolher o entregador grava no pedido', [$comEntregador['entregador_id'] === $carlos['id'], $pedidos->definirEntregador($entregaE['id'], null)['entregador_id']], [true, null]);
+conferir('Quem não é de perfil de entrega (ou não existe) é recusado como entregador', [array_keys(camposDoErro(fn () => $pedidos->definirEntregador($entregaE['id'], 1))), array_keys(camposDoErro(fn () => $pedidos->definirEntregador($entregaE['id'], 9999)))], [['entregador_id'], ['entregador_id']]);
+conferir('Retirada não tem entregador', codigoDoErro(fn () => $pedidos->definirEntregador($pedidos->criar($base)['id'], $carlos['id'])), '409 sem_entregador');
+$gestao->atualizar($carlos['id'], ['ativo' => false], $proprietario);
+conferir('Entregador desativado sai da lista', array_column($perfisRepo->entregadores(), 'nome'), []);
+$gestao->apagar($carlos['id'], $proprietario);
+$gestao->apagar($joana['id'], $proprietario);
 
 echo "\nACOMPANHAMENTO NA HOME (cookie)\n";
 $acompanhamento = new AcompanhamentoDoCliente();
@@ -849,7 +888,7 @@ $pedidos->mudarStatus($pedidoWa['id'], 'concluido', null, $atendente);
 $avisosWa->processar();
 conferir('Fora da janela de 24 h: o aviso vai pelo template aprovado (número e status como parâmetros)', [
     $ultimaWa()['type'] ?? null, $ultimaWa()['template']['name'] ?? null, array_column($ultimaWa()['template']['components'][0]['parameters'] ?? [], 'text'),
-], ['template', 'atualizacao_pedido', [(string) $pedidoWa['id'], 'Concluído']]);
+], ['template', 'atualizacao_pedido', [(string) $nd($pedidoWa['id']), 'Concluído']]);
 
 $pedidoSemBot = $pedidos->criar($base);
 conferir('Pedido feito direto no cardápio (telefone não verificado): nada na fila enquanto a loja não aceita (D133)', array_column($avisosWa->pendentes(), 'tipo'), []);
@@ -2390,7 +2429,9 @@ foreach ([['A1', 'Mesa 5', 'local', '5', 'pix', 'concluido', 'balcao'], ['A2', '
 }
 
 $aplicadas = App\Core\Banco::migrar($antigo, $arquivoAntigo);
-conferir('Banco da versão 1 recebe as migrações 002 a 019', $aplicadas, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]);
+conferir('Banco da versão 1 recebe as migrações 002 a 020', $aplicadas, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
+// D142 (migração 020): nascem os 3 perfis e todo usuário existente ganha o perfil do seu nível.
+conferir('Banco antigo: 3 perfis criados e nenhum usuário sem perfil', [(int) $antigo->query('SELECT COUNT(*) FROM perfis')->fetchColumn(), (int) $antigo->query('SELECT COUNT(*) FROM usuarios WHERE perfil_id IS NULL')->fetchColumn(), (int) $antigo->query("SELECT COUNT(*) FROM usuarios u JOIN perfis p ON p.id = u.perfil_id WHERE p.nivel = u.perfil")->fetchColumn() === (int) $antigo->query('SELECT COUNT(*) FROM usuarios')->fetchColumn()], [3, 0, true]);
 // D139 (migração 017): os 4 pedidos antigos são do mesmo dia da loja e ganham 1 a 4 pela ordem; o contador guarda o último.
 conferir('Pedidos antigos ganharam o número do dia (1 a 4) e o contador ficou em 4', [$antigo->query('SELECT GROUP_CONCAT(numero_dia) FROM (SELECT numero_dia FROM pedidos ORDER BY id)')->fetchColumn(), (int) $antigo->query('SELECT ultimo FROM contador_pedidos_dia')->fetchColumn()], ['1,2,3,4', 4]);
 conferir('A versão do banco passa a ser a atual', (int) $antigo->query('PRAGMA user_version')->fetchColumn(), App\Core\Banco::VERSAO_DO_ESQUEMA);

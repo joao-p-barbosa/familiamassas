@@ -159,7 +159,7 @@ final class Avisos
         if (Conector::ativo() || $this->conversas->janelaAberta($telefone)) {   // no canal QR não há janela de 24 h nem template
             $mensagem = WhatsApp::texto($this->texto($pedido, $aviso['tipo']));
         } elseif (($modelo = WhatsApp::modeloDeStatus()) !== null) {
-            $mensagem = WhatsApp::modelo($modelo, [(string) $pedido['id'], PedidoService::ROTULOS[$aviso['tipo']] ?? self::ROTULO_EDITADO]);
+            $mensagem = WhatsApp::modelo($modelo, [(string) (($pedido['numero_dia'] ?? 0) ?: $pedido['id']), PedidoService::ROTULOS[$aviso['tipo']] ?? self::ROTULO_EDITADO]);
         } else {
             $this->apagar($id);
             (new Conversas())->registrarEvento('sem_janela.' . bin2hex(random_bytes(8)), $telefone, 'out', 'falha', [

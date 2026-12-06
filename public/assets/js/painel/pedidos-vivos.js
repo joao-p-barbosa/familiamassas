@@ -24,6 +24,8 @@ export function criarFonte({ aoMudar, aoChegar = () => {}, antesDeMudar = () => 
     ultimaSincronia: null,
     /** Números do dia (pedidos, concluídos, cancelados...) vindos junto com a lista. */
     fechamento: null,
+    /** Pessoas de perfis que fazem entregas (D142), para escolher o entregador de cada entrega. */
+    entregadores: [],
 
     lista: () => [...pedidos.values()],
 
@@ -41,6 +43,7 @@ export function criarFonte({ aoMudar, aoChegar = () => {}, antesDeMudar = () => 
         deslocamento = new Date(r.agora).getTime() - Date.now();
         const mudouFechamento = JSON.stringify(r.fechamento) !== JSON.stringify(fonte.fechamento);
         fonte.fechamento = r.fechamento ?? null;
+        fonte.entregadores = r.entregadores ?? [];
         const mudou = alterados.length > 0 || mudouFechamento || !fonte.carregado || !fonte.conectado;
         if (alterados.length > 0) {
           antesDeMudar(); // a tela guarda a posição dos cartões para animar a mudança
@@ -83,6 +86,20 @@ export function criarFonte({ aoMudar, aoChegar = () => {}, antesDeMudar = () => 
       } catch (erro) {
         mostrarErro(erro);
         if (erro.status === 409) fonte.sincronizar(); // outra pessoa moveu: busca o estado real
+        return null;
+      }
+    },
+
+    /** Escolhe (ou tira, com null) o entregador de uma entrega da loja. */
+    async definirEntregador(id, entregadorId) {
+      try {
+        const pedido = await api(`/api/admin/pedidos/${id}/entregador`, { metodo: 'PUT', corpo: { entregador_id: entregadorId } });
+        antesDeMudar();
+        pedidos.set(pedido.id, pedido);
+        aoMudar('dados');
+        return pedido;
+      } catch (erro) {
+        mostrarErro(erro);
         return null;
       }
     },

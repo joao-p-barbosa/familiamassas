@@ -10,11 +10,13 @@ import { recipienteDaTela, mostrarErro, confirmar } from './casca.js';
 const conteudo = recipienteDaTela();
 const lateral = $('#folha-lateral');
 
-const PERFIS = {
-  admin: { nome: 'Proprietário', ajuda: 'Vê e muda tudo: cardápio, configurações, WhatsApp e usuários.' },
-  atendente: { nome: 'Atendente', ajuda: 'Pedidos e cardápio (marca o que acabou). Não mexe em configurações nem em usuários.' },
+// Os perfis de acesso vêm da tela Perfis (D142): cada um tem nível e telas. Estas frases explicam os dois níveis.
+const AJUDA_DO_NIVEL = {
+  admin: 'Nível proprietário: o servidor libera tudo do painel.',
+  atendente: 'Nível atendente: pedidos, Salão e o caixa de hoje.',
 };
 
+let perfis = [];        // perfis de acesso (GET /api/admin/perfis)
 let usuarios = [];
 let eu = null;          // id de quem está logado
 let editando = null;    // { modo: 'novo' | 'editar' | 'senha', usuario|null }
@@ -34,7 +36,7 @@ function linhaHtml(u) {
           <p class="linha-cadastro__meta">Login <strong>${esc(u.login)}</strong>${u.criado_em ? ` · desde ${esc(dataCurta(u.criado_em))}` : ''}</p>
         </div>
       </div>
-      <span class="linha-cadastro__estado"><span class="selo ${u.perfil === 'admin' ? 'selo--acento' : ''}">${PERFIS[u.perfil]?.nome ?? esc(u.perfil)}</span></span>
+      <span class="linha-cadastro__estado"><span class="selo ${u.perfil === 'admin' ? 'selo--acento' : ''}">${esc(u.perfil_nome ?? (u.perfil === 'admin' ? 'Proprietário' : 'Atendente'))}</span></span>
       <div class="linha-cadastro__acoes">
         <button type="button" class="botao botao--fantasma botao--p" data-editar>${icone('editar', 16)}Editar<span class="so-leitor"> ${esc(u.nome)}</span></button>
         <button type="button" class="botao botao--fantasma botao--p" data-senha>${icone('olho-fechado', 16)}Trocar senha<span class="so-leitor"> de ${esc(u.nome)}</span></button>
@@ -60,8 +62,9 @@ function desenhar() {
 
 async function carregar() {
   try {
-    const r = await api('/api/admin/usuarios');
+    const [r, p] = await Promise.all([api('/api/admin/usuarios'), api('/api/admin/perfis')]);
     usuarios = r.usuarios;
+    perfis = p.perfis;
     eu = r.eu;
     desenhar();
   } catch (erro) {
@@ -97,19 +100,24 @@ const campoSenha = (rotulo) => `
   </div>`;
 
 function camposPerfil(u, travado) {
-  const perfil = u?.perfil ?? 'atendente';
+  // O perfil atual (ou, no usuário novo, o Atendente do sistema). Usuário antigo sem perfil_id cai no perfil do sistema do nível dele.
+  const atual = u?.perfil_id ?? perfis.find((p) => p.sistema && p.nivel === (u?.perfil ?? 'atendente'))?.id;
   return `
     <fieldset class="campo escolha-perfil" ${travado ? 'disabled' : ''}>
       <legend class="campo__rotulo">Perfil</legend>
-      ${Object.entries(PERFIS).map(([id, p]) => `
+      ${perfis.map((p) => `
         <label class="escolha-perfil__opcao">
-          <input type="radio" name="perfil" value="${id}" ${perfil === id ? 'checked' : ''}>
-          <span><strong>${p.nome}</strong><span class="campo__ajuda">${p.ajuda}</span></span>
+          <input type="radio" name="perfil_id" value="${p.id}" ${atual === p.id ? 'checked' : ''}>
+          <span><strong>${esc(p.nome)}</strong><span class="campo__ajuda">${esc(p.telas.includes('*') ? 'Todas as telas.' : `Abre: ${p.telas.map((t) => telasDeTodos(p.nivel, t)).join(', ')}.`)} ${AJUDA_DO_NIVEL[p.nivel]}${p.faz_entregas ? ' Faz entregas.' : ''}</span></span>
         </label>`).join('')}
+      <span class="campo__ajuda">Crie perfis novos na tela <a href="/painel/perfis">Perfis</a>.</span>
       ${travado ? '<span class="campo__ajuda">Você não pode tirar o seu próprio perfil de proprietário.</span>' : ''}
       <span class="campo__erro" id="erro-perfil" hidden></span>
     </fieldset>`;
 }
+
+const TITULOS = { pedidos: 'Pedidos', vendas: 'Vendas', fechamento: 'Lançamento de caixa', cardapio: 'Cardápio', usuarios: 'Usuários', configuracoes: 'Configurações', whatsapp: 'WhatsApp', privacidade: 'Privacidade', ifood: 'iFood', impressora: 'Impressora' };
+const telasDeTodos = (nivel, chave) => TITULOS[chave] ?? chave;
 
 function corpoDoFormulario() {
   const { modo, usuario: u } = editando;
@@ -172,14 +180,14 @@ function lerFormulario(form) {
   if (modo !== 'senha') {
     valores.nome = form.nome.value.trim();
     if (valores.nome.length < 2) erros.nome = 'Informe o nome.';
-    const perfil = form.querySelector('[name="perfil"]:checked');
-    if (perfil && !perfil.disabled) valores.perfil = perfil.value;
+    const perfil = form.querySelector('[name="perfil_id"]:checked');
+    if (perfil && !perfil.disabled) valores.perfil_id = Number(perfil.value);
   }
   if (modo !== 'senha') {
     valores.login = form.login.value.trim().toLowerCase();
     if (!/^[a-z0-9._-]{3,30}$/.test(valores.login)) erros.login = 'Use de 3 a 30 caracteres: letras minúsculas, números, ponto, hífen ou sublinhado.';
   }
-  if (modo === 'novo' && !valores.perfil) erros.perfil = 'Escolha um perfil.';
+  if (modo === 'novo' && !valores.perfil_id) erros.perfil = 'Escolha um perfil.';
   if (modo === 'editar' && !form.ativo.disabled) valores.ativo = form.ativo.checked;
   if (modo !== 'editar') {
     valores.senha = form.senha.value;

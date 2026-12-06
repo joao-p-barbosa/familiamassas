@@ -18,6 +18,7 @@ const MODULOS = {
   atendimento: () => import('./atendimento.js'),
   cardapio: () => import('./cardapio.js'),
   usuarios: () => import('./usuarios.js'),
+  perfis: () => import('./perfis.js'),
   configuracoes: () => import('./configuracoes.js'),
   whatsapp: () => import('./whatsapp.js'),
   ifood: () => import('./ifood.js'),

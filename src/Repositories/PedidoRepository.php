@@ -116,6 +116,12 @@ final class PedidoRepository
         });
     }
 
+    /** Grava o entregador do pedido (D142). Mexe em atualizado_em: o painel dos outros computadores vê a troca no próximo polling. */
+    public function definirEntregador(int $id, ?int $entregadorId): void
+    {
+        Banco::conexao()->prepare('UPDATE pedidos SET entregador_id = ?, atualizado_em = ? WHERE id = ?')->execute([$entregadorId, Relogio::agora(), $id]);
+    }
+
     /** Alguma unidade deste pedido já foi cancelada na tela Vendas (D101)? Então os itens não são mais trocados. */
     public function temItemCancelado(int $id): bool
     {

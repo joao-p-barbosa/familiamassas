@@ -26,6 +26,7 @@ final class PainelController
         'fechamento'    => ['titulo' => 'Lançamento de caixa',     'grupo' => 'Faturamento', 'perfis' => ['admin', 'atendente']],   // D140: a atendente lança o caixa de hoje
         'cardapio'      => ['titulo' => 'Cardápio',                'grupo' => 'Loja',     'perfis' => ['admin']],
         'usuarios'      => ['titulo' => 'Usuários',                'grupo' => 'Loja',     'perfis' => ['admin']],
+        'perfis'        => ['titulo' => 'Perfis',                  'grupo' => 'Loja',     'perfis' => ['admin']],   // D142: só o Proprietário do sistema (nunca entra na lista de telas de um perfil)
         'configuracoes' => ['titulo' => 'Configurações',           'grupo' => 'Loja',     'perfis' => ['admin']],
         'whatsapp'      => ['titulo' => 'WhatsApp',                'grupo' => 'Loja',     'perfis' => ['admin']],
         'privacidade'   => ['titulo' => 'Privacidade',             'grupo' => 'Loja',     'perfis' => ['admin']],   // D136 (LGPD)
@@ -36,33 +37,53 @@ final class PainelController
     /** Telas que saíram do painel: quem tinha o endereço salvo cai no quadro de pedidos. */
     private const TELAS_RETIRADAS = ['cozinha', 'salao', 'historico'];
 
-    /** Todo mundo entra no quadro de pedidos (os pedidos do salão ficam na coluna "Salão" dele). */
-    public static function telaInicial(string $perfil): string
+    /**
+     * A tela inicial: o quadro de pedidos (os pedidos do salão ficam na coluna "Salão" dele) ou, para um perfil que não o abre
+     * (D142), a primeira tela do menu dele.
+     * @param string|array $quem o nível (admin | atendente) ou o usuário da sessão
+     */
+    public static function telaInicial(string|array $quem): string
     {
-        return '/painel/pedidos';
+        $telas = array_keys(self::telasDe($quem));
+        return in_array('pedidos', $telas, true) || $telas === [] ? '/painel/pedidos' : '/painel/' . array_keys(self::menuDo($quem))[0];
+    }
+
+    /**
+     * As telas que alguém abre (as de apoio, fora do menu, incluídas): as do nível dele que o perfil dele inclui (D142).
+     * Um perfil com "*" ou um nível sem perfil (testes, banco antigo) abre todas as do nível. Uma tela de apoio vale com a tela do menu dela.
+     * @param string|array $quem o nível (admin | atendente) ou o usuário da sessão
+     * @return array<string, array<string,mixed>>
+     */
+    public static function telasDe(string|array $quem): array
+    {
+        $nivel = is_array($quem) ? (string) $quem['perfil'] : $quem;
+        $escolhidas = is_array($quem) && ($quem['perfil_id'] ?? null) !== null ? ($quem['telas'] ?? []) : ['*'];
+        return array_filter(self::TELAS, static fn (array $t, string $chave): bool => in_array($nivel, $t['perfis'], true)
+            && (in_array('*', $escolhidas, true) || in_array($t['menu_ativo'] ?? $chave, $escolhidas, true)), ARRAY_FILTER_USE_BOTH);
     }
 
     /**
      * Telas que o perfil enxerga no menu, na ordem do menu.
+     * @param string|array $quem o nível (admin | atendente) ou o usuário da sessão
      * @return array<string, array{titulo:string, grupo:string, perfis:list<string>}>
      */
-    public static function menuDo(string $perfil): array
+    public static function menuDo(string|array $quem): array
     {
-        return array_filter(self::TELAS, static fn (array $t): bool => in_array($perfil, $t['perfis'], true) && empty($t['oculta']));
+        return array_filter(self::telasDe($quem), static fn (array $t): bool => empty($t['oculta']));
     }
 
     public function entrada(Requisicao $req): void
     {
         Sessao::iniciar($req);
         $usuario = Sessao::usuario();
-        Resposta::redirecionar($usuario ? self::telaInicial($usuario['perfil']) : '/painel/login');
+        Resposta::redirecionar($usuario ? self::telaInicial($usuario) : '/painel/login');
     }
 
     public function paginaLogin(Requisicao $req): void
     {
         Sessao::iniciar($req);
         if ($usuario = Sessao::usuario()) {
-            Resposta::redirecionar(self::telaInicial($usuario['perfil']));
+            Resposta::redirecionar(self::telaInicial($usuario));
             return;
         }
         $config = new ConfigRepository();
@@ -88,15 +109,15 @@ final class PainelController
         }
         if (in_array($tela, self::TELAS_RETIRADAS, true)) {
             // Cozinha, Salão e Histórico do salão saíram: o endereço antigo leva ao quadro (e "?novo=1" abre o novo pedido do salão).
-            Resposta::redirecionar(self::telaInicial($usuario['perfil']) . ($req->consulta('novo') !== '' ? '?novo=1' : ''));
+            Resposta::redirecionar(self::telaInicial($usuario) . ($req->consulta('novo') !== '' ? '?novo=1' : ''));
             return;
         }
         if (!isset(self::TELAS[$tela])) {
             Resposta::pagina('nao-encontrado', [], 404);
             return;
         }
-        if (!in_array($usuario['perfil'], self::TELAS[$tela]['perfis'], true)) {
-            Resposta::redirecionar(self::telaInicial($usuario['perfil']));
+        if (!isset(self::telasDe($usuario)[$tela])) {
+            Resposta::redirecionar(self::telaInicial($usuario));
             return;
         }
         $config = new ConfigRepository();
@@ -104,12 +125,12 @@ final class PainelController
             'tela' => $tela,
             'telaDoMenu' => self::TELAS[$tela]['menu_ativo'] ?? $tela,
             'titulo' => self::TELAS[$tela]['titulo'],
-            'menu' => self::menuDo($usuario['perfil']),
+            'menu' => self::menuDo($usuario),
             // Para o roteador do navegador: o que este perfil pode abrir (a tela pedida no endereço já foi conferida aqui)
             // e para onde ir quando abrir algo que não pode.
             'telas' => array_map(static fn (array $t): array => ['titulo' => $t['titulo'], 'menu_ativo' => $t['menu_ativo'] ?? null],
-                array_filter(self::TELAS, static fn (array $t): bool => in_array($usuario['perfil'], $t['perfis'], true))),
-            'inicio' => self::telaInicial($usuario['perfil']),
+                self::telasDe($usuario)),
+            'inicio' => self::telaInicial($usuario),
             'menuRecolhido' => $req->cookie('painel_menu') === 'recolhido',
             'usuario' => $usuario,
             'nomeLoja' => $config->get('nome_loja', 'Nome do Restaurante'),
@@ -164,7 +185,7 @@ final class PainelController
             $usuarios->trocarSenha((int) $usuario['id'], password_hash($senha, PASSWORD_DEFAULT));
         }
         Sessao::entrar(['id' => (int) $usuario['id'], 'nome' => $usuario['nome'], 'login' => $usuario['login'], 'perfil' => $usuario['perfil']]);
-        Resposta::json(['ir_para' => self::telaInicial($usuario['perfil'])]);
+        Resposta::json(['ir_para' => self::telaInicial(Sessao::usuario() ?? $usuario['perfil'])]);
     }
 
     public function apiLogout(Requisicao $req): void

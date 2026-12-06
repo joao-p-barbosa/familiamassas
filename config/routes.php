@@ -7,6 +7,7 @@ use App\Controllers\AdminAssistenteController;
 use App\Controllers\AdminAtendimentoController;
 use App\Controllers\AdminConfigController;
 use App\Controllers\AdminPedidoController;
+use App\Controllers\AdminPerfilController;
 use App\Controllers\AdminPrivacidadeController;
 use App\Controllers\AdminUsuarioController;
 use App\Controllers\FaturamentoController;
@@ -55,6 +56,7 @@ return static function (Roteador $r): void {
     $r->get('/api/admin/pedidos/{id}', $pedidos->detalhe(...));
     $r->put('/api/admin/pedidos/{id}', $pedidos->editar(...));                // D125: o cliente errou o pedido
     $r->patch('/api/admin/pedidos/{id}/status', $pedidos->mudarStatus(...));
+    $r->put('/api/admin/pedidos/{id}/entregador', $pedidos->entregador(...));   // D142: quem fez a entrega
     $r->post('/api/admin/pedidos/{id}/impressao', $pedidos->impressao(...));
 
     // Salão: atendimentos (a conta de cada cliente), os pedidos de cada um e o fechamento da conta
@@ -95,6 +97,11 @@ return static function (Roteador $r): void {
     $r->delete('/api/admin/assistente/recargas/{id}', $assistente->apagarRecarga(...));
 
     // Usuários do painel (só o proprietário)
+    $perfis = new AdminPerfilController();   // D142
+    $r->get('/api/admin/perfis', $perfis->listar(...));
+    $r->post('/api/admin/perfis', $perfis->criar(...));
+    $r->put('/api/admin/perfis/{id}', $perfis->atualizar(...));
+    $r->delete('/api/admin/perfis/{id}', $perfis->apagar(...));
     $usuarios = new AdminUsuarioController();
     $r->get('/api/admin/usuarios', $usuarios->listar(...));
     $r->post('/api/admin/usuarios', $usuarios->criar(...));

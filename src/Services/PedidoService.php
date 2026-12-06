@@ -267,6 +267,30 @@ final class PedidoService
      * @param array{id:int, perfil:string} $usuario
      * @param string|null $codigoIfood pedido do iFood cancelado: o código escolhido na lista de motivos do próprio iFood (cancellationReasons)
      */
+    /**
+     * Quem faz a entrega (D142): uma pessoa ativa de um perfil que faz entregas, ou ninguém (null). Só pedido de entrega da loja,
+     * ainda não cancelado; pode ser trocado até depois de concluído (para corrigir o extrato de taxas).
+     */
+    public function definirEntregador(int $id, mixed $entregadorId): array
+    {
+        $pedido = $this->pedidos->porId($id) ?? throw ErroHttp::naoEncontrado('Pedido não encontrado.');
+        if ($pedido['tipo'] !== 'entrega' || $pedido['origem'] === 'ifood') {
+            throw new ErroHttp(409, 'sem_entregador', 'Só os pedidos de entrega da loja têm entregador (o iFood entrega os dele).');
+        }
+        if ($pedido['status'] === 'cancelado') {
+            throw new ErroHttp(409, 'pedido_encerrado', 'Este pedido foi cancelado.');
+        }
+        $novo = null;
+        if ($entregadorId !== null && $entregadorId !== '') {
+            $novo = is_numeric($entregadorId) ? (int) $entregadorId : 0;
+            if (!in_array($novo, array_column((new \App\Repositories\PerfilRepository())->entregadores(), 'id'), true)) {
+                throw ErroHttp::validacao(['entregador_id' => 'Escolha uma pessoa de um perfil que faz entregas (e que esteja ativa).']);
+            }
+        }
+        $this->pedidos->definirEntregador($id, $novo);
+        return $this->pedidos->porId($id);
+    }
+
     public function mudarStatus(int $id, string $para, ?string $motivo, array $usuario, ?string $codigoIfood = null): array
     {
         $pedido = $this->pedidos->porId($id);
