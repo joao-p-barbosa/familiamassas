@@ -65,7 +65,7 @@ Loja + cardápio sem nada oculto (esgotados vêm, com `estado: "esgotado"`).
 Resposta `201`: `{ "numero": 12, "codigo": "4f8c5109eaacf263" }`. A resposta também grava o pedido no cookie `fm_pedidos` deste navegador (D37).
 
 ### `GET /api/pedidos/{codigo}`
-O que a página de acompanhamento mostra: `numero`, `status`, `rotulo`, `tipo`, `primeiro_nome`, `etapas` (`[{status, rotulo, feita, em}]`), `motivo_cancelamento`, `previsao_minutos`, `itens`, totais e `pagamento`. Sem telefone e sem endereço (D16).
+O que a página de acompanhamento mostra: `numero`, `status`, `rotulo`, `tipo`, `primeiro_nome`, `etapas` (`[{status, rotulo, feita, em}]`), `motivo_cancelamento`, `previsao_minutos`, `itens`, totais, `pagamento` e `entregador` (D148: `{nome}` só com o primeiro nome, para entrega que saiu com um entregador da loja; `null` nos outros casos). Sem telefone e sem endereço (D16).
 
 ### `POST /api/pedidos/{codigo}/dispensar`
 Tira o pedido da Home **deste navegador** (botão "Dispensar" de um pedido concluído ou cancelado). Só mexe no cookie `fm_pedidos`; não altera o pedido. Resposta `{ "ok": true }`.
@@ -112,6 +112,31 @@ Toda escrita exige o cabeçalho `X-CSRF-Token` (o valor está na `<meta name="cs
 | `GET /api/admin/configuracoes` | admin | Todas as configurações + `estado_agora`. |
 | `PUT /api/admin/configuracoes` | admin | Salva tudo de uma vez; devolve igual ao GET. |
 | `GET /api/admin/whatsapp` | admin | Quais credenciais estão preenchidas (nunca os valores), HTTPS, contadores de 24 h. |
+
+### Acesso por tela (D145)
+
+Além do nível, cada rota confere se o perfil abre a tela que a libera (`src/Core/Acesso.php`). Sem a tela → `403 sem_permissao`. Rota nova precisa entrar no mapa (o teste avisa).
+
+### App do entregador (D146 a D148, só perfis que fazem entregas)
+
+Tudo é da pessoa logada: nenhum id de rota vem do celular. Todas devolvem `403 sem_permissao` para quem não abre a tela Entregas.
+
+| Método e rota | O que faz |
+|---|---|
+| `GET /e/{codigo}` | Endereço do QR da comanda (página, não API). Sem sessão → login; com a tela Entregas → `/painel/entregas?incluir={codigo}`; sem ela → a tela inicial do perfil. |
+| `GET /api/entregador` | `{entregador: {id, nome}, estado: "em_rota" \| "disponivel" \| "indisponivel", numeros: {entregues, pendentes, rotas_concluidas}, loja: null \| {lat, lng}, rota: null \| {id, status, criada_em, iniciada_em, ordem_fonte, linha, km_previsto, min_previsto, paradas: [{id, ordem, status, concluida_em, pedido}]}}`. `pedido` é o resumo abaixo. `paradas[].status`: `pendente` ou `entregue` (D148, com `concluida_em`). `loja`: o local marcado nas Configurações (D99), de onde a rota sai e para onde volta. `linha` (D147): GeoJSON `LineString` pelas ruas, loja → clientes na ordem → loja (cliente sem ponto fica de fora), com `km_previsto` e `min_previsto`; `null` quando o OSRM não respondeu (o app liga os pontos em linha reta). |
+| `PUT /api/entregador/estado` | `{disponivel: true \| false}` → igual ao GET. Outro valor → `422 validacao`. |
+| `POST /api/entregador/consultar` | `{codigo}` (o endereço lido no QR ou só o código) ou `{numero}` (o número do dia, com ou sem `#`) → `{pedido}`. Só confere, não grava. Erros: `422 qr_invalido`, `404 nao_encontrado`, `409 nao_e_entrega`, `409 entrega_ifood`, `409 pedido_cancelado`, `409 pedido_entregue`, `409 etapa_invalida`, `409 ja_na_rota`, `409 em_outra_rota`, `409 com_outro_entregador`. |
+| `POST /api/entregador/paradas` | `{codigo \| numero, chave}` → igual ao GET. `chave`: 8 a 64 caracteres `[A-Za-z0-9_-]`, gerada no celular a cada pedido conferido; a mesma chave reenviada não inclui de novo. Rota que já saiu → `409 rota_em_andamento`. |
+| `PUT /api/entregador/paradas/ordem` | (D147) `{paradas: [ids das paradas, na ordem nova]}` → igual ao GET, com `ordem_fonte: "manual"` e a linha refeita. Só com a rota sendo montada (`409 rota_em_andamento`). A lista tem de ter exatamente as paradas da rota: faltando, sobrando ou repetida → `409 ordem_desatualizada` (a rota mudou enquanto a pessoa mexia); sem lista ou id que não é número → `422 validacao`; sem rota aberta → `404`. |
+| `DELETE /api/entregador/paradas/{id}` | Tira o pedido da rota que ainda está sendo montada (o pedido fica sem entregador e as paradas são renumeradas) → igual ao GET. |
+| `POST /api/entregador/rota/sair` | (D148) Sair para entrega → igual ao GET, com `rota.status: "em_rota"`. Cada pedido vai para `saiu_entrega` pelo mesmo caminho da tela Pedidos (avisa o cliente e o iFood). Sem rota aberta → `404`; rota sem pedido → `409 rota_vazia`; pedido cancelado na rota → `409 pedido_cancelado`. Rota que já saiu: devolve a tela como está (o toque repetido não sai duas vezes). |
+| `POST /api/entregador/paradas/{id}/entregue` | (D148) Concluir a entrega → igual ao GET. A parada vira `entregue` (com `concluida_em`) e o pedido `concluido`. Na última parada a rota é encerrada e o GET volta com `rota: null`. Sem rota ou parada de outra rota → `404`; rota ainda montando → `409 rota_nao_saiu`; pedido cancelado → `409 pedido_cancelado`. Parada já entregue: devolve a tela como está. |
+| `GET /api/admin/pedidos/{id}/qr` | (tela Pedidos) O QR da comanda em SVG, para a impressão pelo navegador. Pedido que não leva QR → `404`. |
+
+Incluir, tirar e reordenar refazem a linha da rota no servidor (`src/Services/LinhaDaRota.php`): uma chamada ao OSRM (`OSRM_URL`, padrão o servidor público do projeto OSRM, espera de 6 s) só com as coordenadas, nenhum nome, endereço ou telefone.
+
+**Resumo do pedido para o entregador:** `{id, numero, status, status_rotulo, origem, cliente: {nome, telefone, telefone_texto, localizador}, endereco: {linha1, bairro, complemento, referencia}, ponto: null | {lat, lng}, distancia_km, cobranca: {forma, valor_centavos, troco_centavos, texto}, itens: ["2x Tiramisù"], observacoes, taxa_a_confirmar}`. `cobranca.texto` já vem pronto ("Cobrar R$ 33,80 em dinheiro. Troco para R$ 100,00: levar R$ 66,20").
 
 ### Assistente com IA (Etapa 4c, só proprietário)
 

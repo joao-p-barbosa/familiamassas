@@ -69,7 +69,8 @@ final class Sessao
         }
         $_SESSION['marca_senha'] = $marca;
         $usuario = ['id' => $atual['id'], 'nome' => $atual['nome'], 'login' => $atual['login'], 'perfil' => $atual['perfil'],
-                    'perfil_id' => $atual['perfil_id'], 'perfil_nome' => $atual['perfil_nome'], 'telas' => $atual['telas']];   // D142
+                    'perfil_id' => $atual['perfil_id'], 'perfil_nome' => $atual['perfil_nome'], 'telas' => $atual['telas'],   // D142
+                    'faz_entregas' => $atual['faz_entregas']];   // D146
         $_SESSION['usuario'] = $usuario;
         return $usuario;
     }
@@ -128,6 +129,10 @@ final class Sessao
             throw new ErroHttp(401, 'nao_autenticado', 'Entre no painel para continuar.');
         }
         if ($perfis !== [] && !in_array($usuario['perfil'], $perfis, true)) {
+            throw new ErroHttp(403, 'sem_permissao', 'Seu perfil não tem acesso a isso.');
+        }
+        // D145 (#18): além do nível, a pessoa precisa abrir uma das telas que usam esta rota.
+        if (!Acesso::permitido($usuario, $req->metodo, $req->caminho)) {
             throw new ErroHttp(403, 'sem_permissao', 'Seu perfil não tem acesso a isso.');
         }
         if ($escrita) {

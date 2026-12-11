@@ -2858,3 +2858,1010 @@ label.comanda-forma {
 .comanda-dica {
   text-align: center;
 }
+
+/* ---------- Entregas: o app do entregador (D146, D147) ----------
+   Feito para o celular, na rua, no jeito dos apps de entrega: o mapa ocupa a tela (a rota sai da loja, passa pelos clientes na
+   ordem e volta); por cima dele, embaixo, a faixa de cartões (um por pedido) e a folha da rota, com a ação principal ao alcance
+   do polegar. Cor: neutros e o próprio mapa na maior parte; o acento na linha da rota, no pino e no cartão em foco e em
+   "Adicionar pedido"; cor de estado só onde há estado. */
+.painel-conteudo:has(> .tela[data-tela="entregas"]:not([hidden])) {
+  padding: 0;   /* o mapa vai de borda a borda */
+}
+.entregas {
+  --entregas-topo: calc(3.5rem + 1px + env(safe-area-inset-top));   /* a barra do topo do painel (no desktop ela some) */
+  position: relative;
+  isolation: isolate;   /* as camadas do Leaflet (z-index até 1000) ficam aqui dentro */
+  height: calc(100dvh - var(--entregas-topo));
+  min-height: 32rem;
+  overflow: hidden;
+  background: var(--cor-superficie-2);
+}
+@media (min-width: 64rem) {
+  .entregas {
+    --entregas-topo: 0px;
+  }
+}
+.entregas-carregando {
+  padding: var(--e-5) var(--margem);
+}
+.entregas-falha {
+  padding: var(--e-8) var(--margem);
+}
+.entregas__mapa {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background: var(--cor-superficie-2);
+}
+/* O crédito das imagens fica no alto (embaixo está a folha da rota): pequeno e quebrando a linha, sem invadir os botões de tipo. */
+.entregas .leaflet-control-attribution {
+  max-width: calc(100vw - 16rem);
+  font-size: 0.625rem;
+  line-height: 1.35;
+}
+.entregas__mapa-falha {
+  position: absolute;
+  inset: var(--e-4) var(--margem) auto;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--e-2);
+  padding: var(--e-3) var(--e-4);
+  border-radius: var(--raio-2);
+  background: var(--cor-superficie);
+  box-shadow: var(--sombra-2);
+  font-size: var(--texto-3);
+}
+.entregas__mapa-falha[hidden] {
+  display: none;
+}
+
+/*
+ * Pinos do mapa (D148): a gota em SVG com a ponta no endereço e o miolo branco com o número da parada. As imagens do mapa
+ * são as mesmas em todo tema, então o contorno é branco e a cor de quem falta ir é fixa; o pino em foco usa --cor-mapa, o
+ * entregue fica cinza com ✓ e a loja (saída e volta) é a gota vermelha da marca.
+ */
+.rota-pino-caixa {
+  border: 0;
+  background: none;
+}
+.rota-pino {
+  --pino-cor: #26302b;
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform-origin: 50% 100%;   /* cresce a partir da ponta: o pino não sai do endereço */
+  filter: drop-shadow(0 2px 2px rgb(0 0 0 / 0.35));
+  transition: transform var(--dur-2) var(--ease-saida);
+}
+.rota-pino__gota {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.rota-pino__gota path {
+  fill: var(--pino-cor);
+  stroke: #ffffff;
+  stroke-width: 2;
+}
+.rota-pino__gota circle {
+  fill: #ffffff;
+}
+/* O miolo fica no centro do círculo branco (15,5 de 42 da altura da gota). */
+.rota-pino__miolo {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 73.8%;
+  display: grid;
+  place-items: center;
+  color: var(--pino-cor);
+  font-family: var(--fonte-texto);
+  font-size: var(--texto-2);
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.rota-pino--ativo {
+  --pino-cor: var(--cor-mapa);
+  transform: scale(1.18);
+}
+.rota-pino--feito {
+  --pino-cor: #6f7873;
+}
+.rota-pino--foco {
+  transform: scale(1.1);
+}
+.rota-pino--loja {
+  --pino-cor: var(--cor-mapa-loja);
+}
+
+/* Por cima do mapa, embaixo: enquadrar, a faixa de cartões e a folha da rota. O espaço vazio entre eles deixa o mapa ser arrastado. */
+.entregas__baixo {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 1001;
+  display: flex;
+  flex-direction: column;
+  pointer-events: none;
+}
+.entregas__baixo > * {
+  pointer-events: auto;
+}
+.entregas__centralizar {
+  align-self: flex-end;
+  margin: 0 var(--margem) var(--e-3);
+  border-color: transparent;
+  background: var(--cor-superficie);
+  box-shadow: var(--sombra-2);
+}
+.entregas__trilho:empty {
+  display: none;
+}
+
+/* A faixa de cartões: rola para o lado e para em cada cartão; o seguinte aparece na beirada. */
+.cartoes {
+  position: relative;
+  display: flex;
+  gap: var(--e-2);
+  margin: 0;
+  padding: 0 var(--margem) var(--e-3);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scroll-padding-inline: var(--margem);
+  scrollbar-width: none;
+  list-style: none;
+}
+.cartoes::-webkit-scrollbar {
+  display: none;
+}
+.cartao-parada {
+  position: relative;
+  flex: 0 0 min(20rem, calc(100% - 3rem));
+  scroll-snap-align: start;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.125rem var(--e-3);
+  padding: var(--e-3) var(--e-3) var(--e-3) var(--e-4);
+  border: 1px solid var(--cor-borda);
+  border-radius: var(--raio-2);
+  background: var(--cor-superficie);
+  box-shadow: var(--sombra-2);
+  transition: border-color var(--dur-2) ease, box-shadow var(--dur-2) ease;
+}
+.cartao-parada:only-child {
+  flex-basis: 100%;
+}
+.cartao-parada > * {
+  grid-column: 1;
+  min-width: 0;
+}
+/* Em foco: o contorno no acento, igual em volta toda. */
+.cartao-parada--ativo {
+  border-color: var(--cor-acento);
+  box-shadow: 0 0 0 1px var(--cor-acento), var(--sombra-2);
+}
+.cartao-parada__cab {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: var(--e-2);
+  margin-bottom: var(--e-1);
+}
+.cartao-parada__ordem,
+.ordem__n {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.5rem;
+  height: 1.5rem;
+  padding: 0 0.25rem;
+  border-radius: 999px;
+  background: var(--cor-texto);
+  color: var(--cor-superficie);
+  font-size: var(--texto-2);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.cartao-parada--ativo .cartao-parada__ordem {
+  background: var(--cor-acento);
+  color: var(--cor-acento-texto);
+}
+.cartao-parada__pedido {
+  font-size: var(--texto-3);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.cartao-parada__km {
+  margin-left: auto;
+  font-size: var(--texto-2);
+  color: var(--cor-texto-2);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.cartao-parada__sem-ponto {
+  font-weight: 600;
+  color: var(--cor-alerta);
+}
+.cartao-parada__nome {
+  font-size: var(--texto-4);
+  font-weight: 700;
+  line-height: 1.3;
+}
+/* O nome é o botão do cartão: o toque em qualquer lugar do cartão abre o pedido inteiro. */
+.cartao-parada__abrir {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.cartao-parada__abrir::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: var(--raio-2);
+}
+.cartao-parada__abrir:focus-visible {
+  outline: none;
+}
+.cartao-parada__abrir:focus-visible::after {
+  outline: 2px solid var(--cor-foco);
+  outline-offset: 2px;
+}
+.cartao-parada__linha {
+  font-size: var(--texto-3);
+  color: var(--cor-texto-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* O que cobrar nunca é cortado: quebra a linha se precisar. */
+.cartao-parada__cobrar {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--e-1);
+  color: var(--cor-texto);
+  font-weight: 600;
+  white-space: normal;
+}
+.cartao-parada__cobrar svg {
+  flex: none;
+  margin-top: 0.15rem;
+  color: var(--cor-texto-2);
+}
+.cartao-parada__cobrar--pago,
+.cartao-parada__cobrar--pago svg {
+  color: var(--cor-sucesso);
+}
+/* O que cobrar (D148, pedido do dono): o valor em verde e o troco em laranja, para bater o olho na rua. */
+.cartao-parada__valor,
+.cartao-parada__troco {
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+.cartao-parada__valor {
+  color: var(--cor-sucesso);
+}
+.cartao-parada__troco {
+  color: var(--cor-troco);
+}
+/* Entregue: o cartão fica quieto (o número vira ✓ e o texto, secundário), mas continua lá para a conferência na volta. */
+.cartao-parada--entregue .cartao-parada__ordem {
+  background: var(--cor-sucesso-suave);
+  color: var(--cor-sucesso);
+}
+.cartao-parada--entregue .cartao-parada__nome,
+.cartao-parada--entregue .cartao-parada__cobrar,
+.cartao-parada--entregue .cartao-parada__valor,
+.cartao-parada--entregue .cartao-parada__troco {
+  color: var(--cor-texto-2);
+}
+.cartao-parada__navegar {
+  position: relative;   /* fica por cima do toque do cartão */
+  z-index: 1;
+  grid-column: 2;
+  grid-row: 2 / span 3;
+}
+@media (hover: hover) and (pointer: fine) {
+  .cartao-parada:hover {
+    border-color: var(--cor-borda-forte);
+  }
+  .cartao-parada--ativo:hover {
+    border-color: var(--cor-acento);
+  }
+}
+.entregas__vazio {
+  display: flex;
+  align-items: center;
+  gap: var(--e-3);
+  margin: 0 var(--margem) var(--e-3);
+  padding: var(--e-3) var(--e-4);
+  border-radius: var(--raio-2);
+  background: var(--cor-superficie);
+  box-shadow: var(--sombra-2);
+  font-size: var(--texto-3);
+  color: var(--cor-texto-2);
+}
+.entregas__vazio-icone {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 50%;
+  background: var(--cor-superficie-2);
+  color: var(--cor-texto);
+}
+.entregas__vazio-titulo {
+  font-weight: 700;
+  color: var(--cor-texto);
+}
+
+/* A folha da rota: quem, disponibilidade, o resumo da rota e a ação principal. */
+.folha-rota {
+  display: grid;
+  gap: var(--e-3);
+  padding: var(--e-4) var(--margem) calc(var(--e-3) + env(safe-area-inset-bottom));
+  border-radius: var(--raio-3) var(--raio-3) 0 0;
+  background: var(--cor-superficie);
+  box-shadow: 0 -1px 0 var(--cor-borda), var(--sombra-3);
+}
+.folha-rota__quem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--e-3);
+}
+.folha-rota__identidade {
+  display: grid;
+  gap: 0.125rem;
+  min-width: 0;
+}
+.folha-rota__nome {
+  font-size: var(--texto-4);
+  font-weight: 700;
+  line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.folha-rota__dia {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--e-2);
+  font-size: var(--texto-2);
+  color: var(--cor-texto-2);
+}
+.moto__gps > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: var(--texto-1);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.moto__gps > span::before {
+  content: "";
+  width: 0.375rem;
+  height: 0.375rem;
+  border-radius: 50%;
+  background: currentColor;
+}
+.moto__gps [data-tom="ok"] {
+  color: var(--cor-sucesso);
+}
+.moto__gps [data-tom="alerta"] {
+  color: var(--cor-alerta);
+}
+.folha-rota__dia .moto__gps:empty {
+  display: none;
+}
+.folha-rota__rota {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--e-3);
+}
+.folha-rota__rota:not(:first-child) {
+  padding-top: var(--e-3);
+  border-top: 1px solid var(--cor-borda);
+}
+.folha-rota__rota > .botao {
+  flex: none;
+}
+.folha-rota__titulo {
+  font-size: var(--texto-5);
+  font-weight: 700;
+  line-height: 1.2;
+}
+.folha-rota__titulo span {
+  font-weight: 600;
+  color: var(--cor-texto-2);
+}
+.folha-rota__previsao {
+  margin-top: 0.125rem;
+  font-size: var(--texto-2);
+  color: var(--cor-texto-2);
+}
+.folha-rota__acoes {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--e-2);
+}
+.folha-rota__acoes--uma {
+  grid-template-columns: minmax(0, 1fr);
+}
+.folha-rota__acoes .botao,
+.entregas__incluir {
+  min-height: 3rem;
+}
+.folha-rota__acoes .botao {
+  padding-inline: var(--e-3);
+}
+/* Celular estreito (360 px): o botão secundário fica só no ícone e a ação principal cabe numa linha. */
+@media (max-width: 24rem) {
+  .folha-rota__secundaria {
+    width: 3rem;
+    padding: 0;
+  }
+  .folha-rota__secundaria span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+/* Reordenar: a lista sobe por cima do mapa; alça para arrastar, setas para quem prefere tocar (ou usa o teclado). */
+.ordem {
+  display: flex;
+  flex-direction: column;
+  max-height: min(44dvh, 22rem);
+  margin: 0 var(--margem) var(--e-3);
+  overflow: hidden;
+  border: 1px solid var(--cor-borda);
+  border-radius: var(--raio-2);
+  background: var(--cor-superficie);
+  box-shadow: var(--sombra-2);
+}
+.ordem__dica {
+  padding: var(--e-3) var(--e-4) var(--e-2);
+  font-size: var(--texto-2);
+  color: var(--cor-texto-2);
+}
+.ordem__rolagem {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 var(--e-2) var(--e-2);
+}
+.ordem__lista {
+  display: grid;
+  gap: var(--e-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ordem__item {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--e-2);
+  padding: var(--e-1) var(--e-1) var(--e-1) 0;
+  border-radius: var(--raio-1);
+  background: var(--cor-superficie);
+  transition: transform var(--dur-2) var(--ease-saida);
+}
+.ordem__item--arrastando {
+  position: relative;
+  z-index: 1;
+  box-shadow: var(--sombra-3);
+  transition: none;
+}
+.ordem__alca {
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: var(--toque);
+  color: var(--cor-texto-2);
+  cursor: grab;
+  touch-action: none;
+}
+.ordem__item--arrastando .ordem__alca {
+  cursor: grabbing;
+}
+.ordem__texto {
+  display: grid;
+  min-width: 0;
+}
+.ordem__texto strong {
+  overflow: hidden;
+  font-size: var(--texto-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ordem__texto small {
+  font-size: var(--texto-2);
+  color: var(--cor-texto-2);
+}
+.ordem__era {
+  white-space: nowrap;
+  font-weight: 600;
+  color: var(--cor-acento-tinta);
+}
+@media (prefers-reduced-motion: reduce) {
+  .ordem__item,
+  .rota-pino,
+  .cartao-parada {
+    transition: none;
+  }
+}
+
+/* Telas largas (o dono testando no computador): a faixa e a folha viram um painel à esquerda, o mapa fica com o resto. */
+@media (min-width: 48rem) {
+  .entregas__baixo {
+    right: auto;
+    bottom: var(--e-4);
+    left: var(--e-4);
+    width: 26rem;
+    --margem: 0px;
+  }
+  .folha-rota {
+    padding: var(--e-4);
+    border-radius: var(--raio-3);
+  }
+}
+
+/* Disponibilidade: uma pílula que liga e desliga (é um checkbox com papel de interruptor). */
+.disponibilidade {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--e-2);
+  min-height: 2.5rem;
+  padding: 0 var(--e-4) 0 var(--e-3);
+  border: 1px solid var(--cor-borda-forte);
+  border-radius: 999px;
+  background: var(--cor-superficie);
+  color: var(--cor-texto-2);
+  font-size: var(--texto-3);
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color var(--dur-2) ease, color var(--dur-2) ease, border-color var(--dur-2) ease;
+}
+.disponibilidade input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+.disponibilidade__ponto {
+  width: 0.625rem;
+  height: 0.625rem;
+  border-radius: 50%;
+  background: var(--cor-borda-forte);
+  transition: background-color var(--dur-2) ease;
+}
+.disponibilidade:has(:checked) {
+  border-color: transparent;
+  background: var(--cor-sucesso-suave);
+  color: var(--cor-sucesso);
+}
+.disponibilidade:has(:checked) .disponibilidade__ponto,
+.disponibilidade--rota .disponibilidade__ponto {
+  background: currentColor;
+}
+.disponibilidade:has(:focus-visible) {
+  outline: 2px solid var(--cor-foco);
+  outline-offset: 2px;
+}
+.disponibilidade:has(:disabled) {
+  cursor: progress;
+  opacity: 0.7;
+}
+.disponibilidade--rota {
+  border-color: transparent;
+  background: var(--cor-info-suave);
+  color: var(--cor-info);
+  cursor: default;
+}
+
+/* Falta a localização: uma faixa curta, com a ação ao lado. */
+.entregas__localizacao:empty {
+  display: none;
+}
+.aviso-gps {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--e-3);
+  padding: var(--e-2) var(--e-3);
+  border-radius: var(--raio-2);
+  background: var(--cor-alerta-suave);
+  color: var(--cor-alerta);
+}
+.aviso-gps__titulo {
+  font-size: var(--texto-3);
+  font-weight: 700;
+}
+.aviso-gps__texto {
+  font-size: var(--texto-2);
+}
+.aviso-gps .botao {
+  min-height: 2.5rem;
+}
+
+/* O pedido inteiro (na folha de detalhe e na conferência do leitor) */
+.parada {
+  display: grid;
+  gap: var(--e-3);
+  padding: var(--e-3) var(--e-4) var(--e-2);
+  border: 1px solid var(--cor-borda);
+  border-radius: var(--raio-2);
+  background: var(--cor-superficie);
+  overflow-wrap: anywhere;
+}
+.parada > * {
+  min-width: 0;
+}
+.parada--conferencia {
+  padding-bottom: var(--e-4);
+}
+.parada__cab {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--e-1) var(--e-2);
+}
+.parada__pedido {
+  font-size: var(--texto-3);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.parada__status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: var(--texto-2);
+  font-weight: 600;
+  color: var(--cor-texto-2);
+}
+.parada__status::before {
+  content: "";
+  width: 0.4375rem;
+  height: 0.4375rem;
+  border-radius: 50%;
+  background: currentColor;
+}
+.parada__status[data-tom="sucesso"] {
+  color: var(--cor-sucesso);
+}
+.parada__status[data-tom="alerta"] {
+  color: var(--cor-alerta);
+}
+.parada__status[data-tom="info"] {
+  color: var(--cor-info);
+}
+.parada__selo {
+  margin-left: auto;
+}
+.parada__cliente {
+  display: grid;
+  gap: 0.125rem;
+}
+.parada__nome {
+  display: block;
+  font-size: var(--texto-5);
+  font-weight: 700;
+  line-height: 1.25;
+}
+.parada__fone {
+  font-size: var(--texto-3);
+  color: var(--cor-texto-2);
+  font-variant-numeric: tabular-nums;
+}
+.parada__endereco {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--e-2);
+}
+.parada__endereco > svg {
+  margin-top: 0.1rem;
+  color: var(--cor-texto-2);
+}
+.parada__endereco > div {
+  display: grid;
+  gap: 0.125rem;
+}
+.parada__rua {
+  font-weight: 700;
+  line-height: 1.3;
+}
+.parada__bairro {
+  font-size: var(--texto-3);
+  color: var(--cor-texto-2);
+}
+.parada__extra {
+  font-size: var(--texto-3);
+}
+.parada__extra > span,
+.parada__obs > span {
+  color: var(--cor-texto-2);
+}
+.parada__extra--ref {
+  font-weight: 600;
+}
+
+/* Cobrança: o valor grande, o troco à direita. Só aparece quando há o que cobrar na porta. */
+.cobranca {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--e-1) var(--e-3);
+  padding: var(--e-2) var(--e-3);
+  border-radius: var(--raio-1);
+  background: var(--cor-superficie-2);
+}
+.cobranca__icone {
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 50%;
+  background: var(--cor-superficie);
+}
+.cobranca__texto {
+  display: grid;
+  min-width: 0;
+}
+.cobranca__rotulo {
+  font-size: var(--texto-1);
+  font-weight: 600;
+  color: var(--cor-texto-2);
+}
+.cobranca__valor {
+  font-size: var(--texto-5);
+  font-weight: 750;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+  color: var(--cor-sucesso);   /* o valor a cobrar em verde (D148) */
+}
+.cobranca__detalhe {
+  grid-column: 2 / -1;
+  margin-top: calc(var(--e-1) * -1);
+  font-size: var(--texto-2);
+  color: var(--cor-texto-2);
+}
+.cobranca__troco {
+  display: grid;
+  justify-items: end;
+  padding-left: var(--e-3);
+  border-left: 1px solid var(--cor-borda-forte);
+}
+.cobranca__troco span {
+  font-size: var(--texto-1);
+  font-weight: 600;
+  color: var(--cor-texto-2);
+}
+.cobranca__troco strong {
+  font-size: var(--texto-5);
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  color: var(--cor-troco);     /* o troco em laranja (D148) */
+}
+.cobranca__aviso {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--e-1);
+  font-size: var(--texto-2);
+  font-weight: 600;
+  color: var(--cor-alerta);
+}
+.cobranca__aviso svg {
+  flex: none;
+  margin-top: 0.15rem;
+}
+.parada__pago {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--e-1);
+  font-size: var(--texto-3);
+  font-weight: 700;
+  color: var(--cor-sucesso);
+}
+.parada__itens {
+  display: grid;
+  gap: 0.125rem;
+}
+.parada__rotulo {
+  font-size: var(--texto-1);
+  font-weight: 600;
+  color: var(--cor-texto-2);
+}
+.parada__itens ul {
+  display: grid;
+  gap: 0.125rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--texto-3);
+}
+.parada__obs {
+  margin-top: var(--e-1);
+  font-size: var(--texto-3);
+}
+
+/* Ações: contato lado a lado, a navegação embaixo (a principal), remover discreto. */
+.parada__contato {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--e-2);
+}
+.parada__contato > :only-child {
+  grid-column: 1 / -1;
+}
+.parada__contato .botao {
+  padding-inline: var(--e-3);
+  font-size: var(--texto-3);
+}
+.parada__mapa,
+.parada__concluir {
+  min-height: 3rem;
+}
+.parada__concluir + .parada__mapa {
+  margin-top: calc(var(--e-1) * -1);
+}
+/* O contato fica colado na navegação: os três botões são um grupo só. */
+.parada__mapa + .parada__contato {
+  margin-top: calc(var(--e-1) * -1);
+}
+.parada__remover {
+  justify-self: start;
+  margin-left: calc(var(--e-3) * -1);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--e-1);
+  min-height: 2.5rem;
+  margin-top: calc(var(--e-2) * -1);
+  padding: 0 var(--e-3);
+  border: 0;
+  border-radius: var(--raio-1);
+  background: none;
+  color: var(--cor-perigo);
+  font: inherit;
+  font-size: var(--texto-3);
+  font-weight: 600;
+  cursor: pointer;
+}
+.parada__remover:focus-visible {
+  outline: 2px solid var(--cor-foco);
+  outline-offset: 2px;
+}
+.parada__remover[aria-busy="true"] {
+  opacity: 0.6;
+  pointer-events: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .parada__remover:hover {
+    background: var(--cor-perigo-suave);
+  }
+}
+
+.parada__alerta {
+  font-weight: 600;
+  color: var(--cor-alerta);
+}
+.parada--detalhe {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+/* Leitor do QR da comanda (folha cheia no celular). */
+.leitor .folha__corpo {
+  display: grid;
+  align-content: start;
+  gap: var(--e-4);
+}
+.leitor__camera {
+  position: relative;
+  aspect-ratio: 1;
+  width: 100%;
+  max-height: 55dvh;
+  overflow: hidden;
+  border-radius: var(--raio-2);
+  background: #000;   /* o fundo da imagem da câmera, não do tema: preto em qualquer tema */
+}
+.leitor__camera video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.leitor__mira {
+  position: absolute;
+  inset: 18%;
+  border: 3px solid #ffffff;
+  border-radius: var(--raio-2);
+  box-shadow: 0 0 0 100vmax var(--cor-veu);
+}
+.leitor__dica {
+  position: absolute;
+  inset: auto var(--e-3) var(--e-3);
+  padding: var(--e-2) var(--e-3);
+  border-radius: var(--raio-1);
+  background: var(--cor-veu);
+  color: #ffffff;
+  font-weight: 650;
+  text-align: center;
+}
+.leitor__camera[data-estado="falhou"] {
+  aspect-ratio: auto;
+  min-height: 8rem;
+}
+.leitor__camera[data-estado="falhou"] .leitor__mira {
+  display: none;
+}
+.leitor__camera[data-estado="falhou"] .leitor__dica {
+  inset: 50% var(--e-3) auto;
+  transform: translateY(-50%);
+}
+.leitor__sem-camera {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--e-3);
+  padding: var(--e-3) var(--e-4);
+  border-radius: var(--raio-2);
+  background: var(--cor-info-suave);
+  color: var(--cor-info);
+  font-size: var(--texto-3);
+}
+.leitor__sem-camera svg {
+  flex: none;
+  margin-top: 0.1rem;
+}
+.leitor .leitor__erro {   /* cardapio.css (carregado depois) dá margem à faixa-aviso */
+  margin: 0;
+}
+.leitor__linha {
+  display: flex;
+  gap: var(--e-2);
+}
+.leitor__linha .entrada {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--texto-6);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.leitor__buscando {
+  display: grid;
+  gap: var(--e-3);
+  color: var(--cor-texto-2);
+}
+.leitor__pergunta {
+  font-weight: 600;
+}
+.leitor .folha__rodape--acoes {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+.leitor .folha__rodape--acoes > :only-child {
+  grid-column: 1 / -1;
+}

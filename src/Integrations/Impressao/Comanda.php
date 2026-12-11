@@ -157,6 +157,12 @@ final class Comanda
                 $l[] = ['t' => (string) $cupom, 'e' => 'pequeno', 'a' => 'c'];
             }
         }
+        // D146: entrega da loja leva o QR que o entregador lê no app. "q" são as linhas do desenho ("1" = escuro);
+        // agente antigo (até v6) não conhece o estilo "qr" e imprime só o texto vazio.
+        $qr = \App\Services\EntregaService::enderecoDoQr($pedido);
+        if ($qr !== null) {
+            $l[] = ['t' => '', 'e' => 'qr', 'a' => 'c', 'q' => \App\Helpers\QrCode::matriz($qr)];
+        }
         return $l;
     }
 

@@ -24,7 +24,7 @@ final class PerfilService
     public const PADRAO = [
         ['nome' => 'Proprietário', 'nivel' => 'admin', 'telas' => ['*'], 'faz_entregas' => 0, 'sistema' => 1],
         ['nome' => 'Atendente', 'nivel' => 'atendente', 'telas' => ['pedidos', 'fechamento'], 'faz_entregas' => 0, 'sistema' => 1],
-        ['nome' => 'Entregador', 'nivel' => 'atendente', 'telas' => ['pedidos'], 'faz_entregas' => 1, 'sistema' => 0],
+        ['nome' => 'Entregador', 'nivel' => 'atendente', 'telas' => ['entregas'], 'faz_entregas' => 1, 'sistema' => 0],   // D146
     ];
 
     public function __construct(private readonly PerfilRepository $perfis = new PerfilRepository()) {}
@@ -110,6 +110,8 @@ final class PerfilService
         }
         if ($telas === []) {
             $erros['telas'] = 'Marque pelo menos uma tela que este perfil abre.';
+        } elseif (in_array('entregas', $telas, true) && empty($dados['faz_entregas'])) {
+            $erros['telas'] = 'A tela Entregas é só para perfis que fazem entregas: marque "Faz entregas" ou tire a tela.';   // D146
         }
         if ($erros !== []) {
             throw ErroHttp::validacao($erros);

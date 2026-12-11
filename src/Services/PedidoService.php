@@ -9,6 +9,7 @@ use App\Repositories\CardapioRepository;
 use App\Repositories\ComandaRepository;
 use App\Repositories\ConfigRepository;
 use App\Repositories\PedidoRepository;
+use App\Repositories\UsuarioRepository;
 use App\Integrations\WhatsApp\Avisos;
 
 // Regras do pedido: validar o que veio do cardápio, recalcular preços e controlar as mudanças de status.
@@ -442,7 +443,21 @@ final class PedidoService
             'total_centavos' => $pedido['total_centavos'],
             'criado_em' => $pedido['criado_em'],
             'status_atualizado_em' => $pedido['status_atualizado_em'],
+            'entregador' => self::entregadorParaOCliente($pedido),
         ];
+    }
+
+    /**
+     * Quem está levando o pedido (D148), para a página de acompanhamento: só o primeiro nome, e só depois que o pedido saiu
+     * para entrega com um entregador da loja. null nos outros casos.
+     */
+    private static function entregadorParaOCliente(array $pedido): ?array
+    {
+        if (($pedido['tipo'] ?? '') !== 'entrega' || !in_array($pedido['status'], ['saiu_entrega', 'concluido'], true) || empty($pedido['entregador_id'])) {
+            return null;
+        }
+        $nome = trim((string) ((new UsuarioRepository())->porId((int) $pedido['entregador_id'])['nome'] ?? ''));
+        return $nome === '' ? null : ['nome' => explode(' ', $nome)[0]];
     }
 
     /** Deixa o telefone só com dígitos e com o DDI 55. Devolve null se não parecer um celular/fixo brasileiro. */

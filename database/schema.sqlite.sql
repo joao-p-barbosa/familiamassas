@@ -514,3 +514,74 @@ CREATE TABLE cancelamentos (
   usuario_id     INTEGER REFERENCES usuarios (id) ON DELETE SET NULL,
   criado_em      TEXT NOT NULL
 );
+
+-- Rotas de entrega dos entregadores da loja (D146). Só uma rota aberta (montando, em rota ou retornando) por pessoa.
+CREATE TABLE rotas (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  entregador_id INTEGER REFERENCES usuarios (id) ON DELETE SET NULL,
+  status        TEXT NOT NULL DEFAULT 'montando' CHECK (status IN ('montando', 'em_rota', 'retornando', 'encerrada', 'cancelada')),
+  ordem_fonte   TEXT CHECK (ordem_fonte IN ('osrm', 'linha_reta', 'manual')),   -- de onde veio a ordem das paradas
+  km_previsto   REAL,
+  min_previsto  INTEGER,
+  linha_geojson TEXT,                                -- a linha da rota no mapa (OSRM)
+  criada_em     TEXT NOT NULL,
+  iniciada_em   TEXT,
+  retorno_em    TEXT,
+  encerrada_em  TEXT,
+  atualizado_em TEXT NOT NULL
+);
+CREATE INDEX idx_rotas_entregador ON rotas (entregador_id, status);
+CREATE UNIQUE INDEX idx_rotas_uma_aberta ON rotas (entregador_id) WHERE status IN ('montando', 'em_rota', 'retornando');
+CREATE INDEX idx_rotas_atualizado ON rotas (atualizado_em);
+
+-- Os pedidos de uma rota, na ordem. ativa = 1 enquanto a rota está aberta: o mesmo pedido não fica em duas rotas abertas.
+CREATE TABLE rota_paradas (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  rota_id      INTEGER NOT NULL REFERENCES rotas (id) ON DELETE CASCADE,
+  pedido_id    INTEGER NOT NULL REFERENCES pedidos (id) ON DELETE CASCADE,
+  ordem        INTEGER NOT NULL,
+  status       TEXT NOT NULL DEFAULT 'pendente' CHECK (status IN ('pendente', 'entregue', 'ocorrencia')),
+  ativa        INTEGER NOT NULL DEFAULT 1,
+  incluida_em  TEXT NOT NULL,
+  concluida_em TEXT,
+  observacao   TEXT,
+  foto         TEXT
+);
+CREATE UNIQUE INDEX idx_paradas_pedido_ativo ON rota_paradas (pedido_id) WHERE ativa = 1;
+CREATE INDEX idx_paradas_rota ON rota_paradas (rota_id, ordem);
+
+-- O que aconteceu em cada rota. A chave vem do celular: a mesma ação reenviada (sem sinal, toque duplo) não grava de novo.
+CREATE TABLE entrega_eventos (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  chave         TEXT NOT NULL UNIQUE,
+  tipo          TEXT NOT NULL,
+  entregador_id INTEGER REFERENCES usuarios (id) ON DELETE SET NULL,
+  rota_id       INTEGER REFERENCES rotas (id) ON DELETE CASCADE,
+  pedido_id     INTEGER REFERENCES pedidos (id) ON DELETE SET NULL,
+  dados         TEXT NOT NULL DEFAULT '{}',
+  ocorrido_em   TEXT NOT NULL,                     -- hora do celular
+  recebido_em   TEXT NOT NULL
+);
+CREATE INDEX idx_eventos_rota ON entrega_eventos (rota_id);
+CREATE INDEX idx_eventos_recebido ON entrega_eventos (recebido_em);
+
+-- GPS do celular do entregador, só durante uma rota aberta. Guarda curta (LGPD_DIAS_GPS, padrão 7 dias).
+CREATE TABLE entregador_posicoes (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  entregador_id INTEGER NOT NULL REFERENCES usuarios (id) ON DELETE CASCADE,
+  rota_id       INTEGER REFERENCES rotas (id) ON DELETE CASCADE,
+  lat           REAL NOT NULL,
+  lng           REAL NOT NULL,
+  precisao_m    REAL,
+  velocidade    REAL,
+  registrada_em TEXT NOT NULL,
+  recebida_em   TEXT NOT NULL
+);
+CREATE INDEX idx_posicoes_entregador ON entregador_posicoes (entregador_id, registrada_em);
+
+-- Disponível ou indisponível, escolhido pelo entregador ("em rota" sai da rota aberta).
+CREATE TABLE entregador_estado (
+  usuario_id    INTEGER PRIMARY KEY REFERENCES usuarios (id) ON DELETE CASCADE,
+  disponivel    INTEGER NOT NULL DEFAULT 0,
+  atualizado_em TEXT NOT NULL
+);

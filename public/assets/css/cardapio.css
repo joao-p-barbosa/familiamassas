@@ -1046,6 +1046,84 @@
   margin-top: var(--e-5);
   margin-bottom: 0;
 }
+/* O entregador (D148): a moto com a caixa de entrega e quem está levando o pedido (só o primeiro nome). */
+.entregador {
+  display: flex;
+  align-items: center;
+  gap: var(--e-4);
+}
+.entregador__arte {
+  flex: none;
+  width: 3.5rem;
+  height: 3.5rem;
+}
+.entregador__fundo {
+  fill: var(--cor-acento-suave);
+}
+.entregador__caixa {
+  fill: var(--cor-destaque);
+}
+.entregador__tampa {
+  fill: none;
+  stroke: var(--cor-superficie);
+  stroke-width: 1.2;
+  opacity: 0.7;
+}
+.entregador__moto {
+  fill: var(--cor-acento);
+}
+.entregador__guidao,
+.entregador__perna,
+.entregador__tronco,
+.entregador__braco {
+  fill: none;
+  stroke: var(--cor-texto);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.entregador__guidao {
+  stroke-width: 1.6;
+}
+.entregador__perna {
+  stroke-width: 2.6;
+}
+.entregador__tronco {
+  stroke-width: 3.4;
+}
+.entregador__braco {
+  stroke-width: 2.2;
+}
+.entregador__capacete {
+  fill: var(--cor-texto);
+}
+.entregador__viseira {
+  fill: none;
+  stroke: var(--cor-acento-suave);
+  stroke-width: 1.3;
+  stroke-linecap: round;
+}
+.entregador__farol {
+  fill: var(--cor-superficie);
+}
+.entregador__roda {
+  fill: var(--cor-texto);
+}
+.entregador__cubo {
+  fill: var(--cor-superficie);
+}
+.entregador__texto {
+  min-width: 0;
+}
+.entregador__titulo {
+  font-size: var(--texto-4);
+  font-weight: 700;
+  line-height: 1.3;
+}
+.entregador__detalhe {
+  margin-top: 0.125rem;
+  font-size: var(--texto-3);
+  color: var(--cor-texto-2);
+}
 .etapas {
   display: grid;
 }

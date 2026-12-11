@@ -35,6 +35,9 @@
   --cor-perigo-fundo: #a5222d;
   --cor-info: #1f4f80;
   --cor-info-suave: #dce8f4;
+  --cor-troco: #a84300;               /* o troco na cobrança da entrega (laranja); o valor a cobrar vai no sucesso */
+  --cor-mapa: #25313d;                /* a rota e o pino em foco no mapa: as imagens do mapa são as mesmas em todo tema */
+  --cor-mapa-loja: #a8323c;           /* o pino da loja no mapa (ícone branco) */
 
   --cor-foco: #171c21;
   --cor-veu: rgb(23 28 33 / 0.5);

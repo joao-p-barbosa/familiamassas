@@ -100,6 +100,21 @@ final class AdminPedidoController
      * "auto": só responde imprimir=true para a PRIMEIRA estação que pedir (comanda sai uma vez só).
      * "manual": botão Reimprimir, sempre imprime.
      */
+    /** GET /api/admin/pedidos/{id}/qr → SVG do QR do entregador para a comanda do navegador (D146); 404 se o pedido não leva QR. */
+    public function qr(Requisicao $req): void
+    {
+        Sessao::exigir($req);
+        $pedido = (new PedidoRepository())->porId((int) $req->parametro('id'));
+        $endereco = $pedido === null ? null : \App\Services\EntregaService::enderecoDoQr($pedido);
+        if ($endereco === null) {
+            throw ErroHttp::naoEncontrado('Este pedido não leva QR do entregador.');
+        }
+        header('Content-Type: image/svg+xml; charset=utf-8');
+        header('Cache-Control: private, max-age=86400');
+        header('X-Content-Type-Options: nosniff');
+        echo \App\Helpers\QrCode::svg($endereco, 3);
+    }
+
     public function impressao(Requisicao $req): void
     {
         Sessao::exigir($req, [], true);

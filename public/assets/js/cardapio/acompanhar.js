@@ -16,6 +16,42 @@ let pedido = inicial;
 let semConexao = false;
 let itensAbertos = false;
 
+// O entregador da loja (D148): a ilustração da moto com a caixa de entrega, nas cores do tema. É a mesma figura que vai
+// marcar a posição dele no mapa quando o acompanhamento ao vivo chegar (etapa do GPS).
+const ARTE_ENTREGADOR = `
+  <svg class="entregador__arte" viewBox="0 0 48 48" aria-hidden="true" focusable="false">
+    <circle class="entregador__fundo" cx="24" cy="24" r="24"/>
+    <rect class="entregador__caixa" x="8.5" y="13.5" width="11" height="9.5" rx="1.8"/>
+    <path class="entregador__tampa" d="M8.5 16.6h11"/>
+    <path class="entregador__moto" d="M8.5 32c0-4 2.8-6.6 6.6-6.6h6.6l1.6 3.9h4.6l3.6-10.2h3.2L31.6 32z"/>
+    <path class="entregador__guidao" d="M32.2 19.3l-1-3.6m-2 0h4.2"/>
+    <path class="entregador__perna" d="M19.6 24.4l5 .9.9 4"/>
+    <path class="entregador__tronco" d="M19.8 24.2l2.6-7.4"/>
+    <path class="entregador__braco" d="M22.6 17.6l7.6-1.6"/>
+    <circle class="entregador__capacete" cx="23.6" cy="12.4" r="3.4"/>
+    <path class="entregador__viseira" d="M24.6 11.4h2.2"/>
+    <circle class="entregador__farol" cx="33.6" cy="21.4" r="1"/>
+    <circle class="entregador__roda" cx="14.2" cy="33.4" r="4.1"/>
+    <circle class="entregador__roda" cx="33.4" cy="33.4" r="4.1"/>
+    <circle class="entregador__cubo" cx="14.2" cy="33.4" r="1.5"/>
+    <circle class="entregador__cubo" cx="33.4" cy="33.4" r="1.5"/>
+  </svg>`;
+
+/** Quem está levando o pedido: só o primeiro nome, e só depois que o pedido saiu com um entregador da loja. */
+function entregadorHtml() {
+  const e = pedido.entregador;
+  if (!e?.nome || pedido.tipo !== 'entrega') return '';
+  const chegou = pedido.status === 'concluido';
+  return `
+    <section class="bloco entregador" aria-label="Entregador">
+      ${ARTE_ENTREGADOR}
+      <div class="entregador__texto">
+        <p class="entregador__titulo">${chegou ? `Entregue por ${esc(e.nome)}` : `${esc(e.nome)} está levando seu pedido`}</p>
+        <p class="entregador__detalhe">${chegou ? 'Bom apetite!' : 'O pedido saiu da loja e está a caminho.'}</p>
+      </div>
+    </section>`;
+}
+
 function desenhar() {
   const cancelado = pedido.status === 'cancelado';
   const atual = pedido.status;
@@ -42,6 +78,8 @@ function desenhar() {
              ${posicao ? `<p class="palco__etapa"><strong>Etapa ${posicao.atual} de ${posicao.total}</strong>${posicao.faltam > 0 ? ` · faltam ${posicao.faltam}` : ' · tudo certo'}</p>` : ''}
            </div>`}
     </section>
+
+    ${cancelado ? '' : entregadorHtml()}
 
     ${cancelado ? '' : `
     <section class="bloco" aria-label="Etapas do pedido">

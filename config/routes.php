@@ -10,6 +10,7 @@ use App\Controllers\AdminPedidoController;
 use App\Controllers\AdminPerfilController;
 use App\Controllers\AdminPrivacidadeController;
 use App\Controllers\AdminUsuarioController;
+use App\Controllers\EntregadorController;
 use App\Controllers\FaturamentoController;
 use App\Controllers\IntegracoesController;
 use App\Controllers\PainelController;
@@ -45,6 +46,7 @@ return static function (Roteador $r): void {
     $r->post('/api/pedidos/{codigo}/dispensar', $publico->apiDispensar(...));
 
     // ---------- Páginas do painel ----------
+    $r->get('/e/{codigo}', $painel->qrDaComanda(...));   // D146: o QR da comanda abre o app do entregador
     $r->get('/painel', $painel->entrada(...));
     $r->get('/painel/login', $painel->paginaLogin(...));
     $r->get('/painel/{tela}', $painel->paginaTela(...));
@@ -59,6 +61,18 @@ return static function (Roteador $r): void {
     $r->patch('/api/admin/pedidos/{id}/status', $pedidos->mudarStatus(...));
     $r->put('/api/admin/pedidos/{id}/entregador', $pedidos->entregador(...));   // D142: quem fez a entrega
     $r->post('/api/admin/pedidos/{id}/impressao', $pedidos->impressao(...));
+    $r->get('/api/admin/pedidos/{id}/qr', $pedidos->qr(...));                  // D146: QR do entregador na comanda do navegador
+
+    // App do entregador (D146): só quem abre a tela Entregas
+    $entregador = new EntregadorController();
+    $r->get('/api/entregador', $entregador->inicio(...));
+    $r->put('/api/entregador/estado', $entregador->estado(...));
+    $r->post('/api/entregador/consultar', $entregador->consultar(...));
+    $r->post('/api/entregador/paradas', $entregador->incluir(...));
+    $r->put('/api/entregador/paradas/ordem', $entregador->ordem(...));   // D147: a sequência dos clientes
+    $r->delete('/api/entregador/paradas/{id}', $entregador->remover(...));
+    $r->post('/api/entregador/rota/sair', $entregador->sair(...));                   // D148: sair para entrega
+    $r->post('/api/entregador/paradas/{id}/entregue', $entregador->concluir(...));   // D148: concluir a entrega
 
     // Salão: atendimentos (a conta de cada cliente), os pedidos de cada um e o fechamento da conta
     $r->get('/api/admin/atendimentos', $atendimentos->listar(...));
