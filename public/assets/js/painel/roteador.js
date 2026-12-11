@@ -15,6 +15,7 @@ import { conteudo, telas, inicio, definirRecipiente, fecharMenuDoCelular } from 
 
 const MODULOS = {
   pedidos: () => import('./pedidos.js'),
+  entregas: () => import('./entregas.js'),
   atendimento: () => import('./atendimento.js'),
   cardapio: () => import('./cardapio.js'),
   usuarios: () => import('./usuarios.js'),

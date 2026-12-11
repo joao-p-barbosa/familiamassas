@@ -40,7 +40,7 @@ if ($Instalar) {
     Write-Host ''
     exit 0
 }
-$VERSAO = 6
+$VERSAO = 7
 $LOG = Join-Path $PSScriptRoot 'agente.log'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 Add-Type -AssemblyName System.Drawing
@@ -296,9 +296,43 @@ function Tamanho-Base($ajustes) {
     return $base
 }
 
+# QR do entregador (v7, D146): "q" traz as linhas do desenho ("1" = escuro). Modulo de 0,5 mm (4 pontos a 203 dpi),
+# margem de 4 modulos e a legenda embaixo. Agente antigo nao conhece o estilo "qr" e imprime so o texto vazio.
+function Linha-Qr($g, $linha, [double]$x, [double]$y, [double]$largura, [double]$base, [bool]$desenhar) {
+    $linhasQr = @($linha.q)
+    $n = $linhasQr.Count
+    if ($n -eq 0) { return 0.0 }
+    $modulo = 0.5
+    $lado = ($n + 8) * $modulo
+    $legenda = New-Object System.Drawing.Font('Arial', [single]($base * 0.85), [System.Drawing.FontStyle]::Regular)
+    $alturaLegenda = [double]$legenda.GetHeight($g)
+    if ($desenhar) {
+        $suave = $g.SmoothingMode
+        $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::None
+        $x0 = $x + ($largura - $lado) / 2 + 4 * $modulo
+        $y0 = $y + 4 * $modulo
+        for ($yy = 0; $yy -lt $n; $yy++) {
+            $texto = [string]$linhasQr[$yy]
+            for ($xx = 0; $xx -lt $texto.Length; $xx++) {
+                if ($texto[$xx] -eq [char]'1') {
+                    $g.FillRectangle([System.Drawing.Brushes]::Black, [single]($x0 + $xx * $modulo), [single]($y0 + $yy * $modulo), [single]$modulo, [single]$modulo)
+                }
+            }
+        }
+        $g.SmoothingMode = $suave
+        $centro = New-Object System.Drawing.StringFormat
+        $centro.Alignment = [System.Drawing.StringAlignment]::Center
+        $area = New-Object System.Drawing.RectangleF([single]$x, [single]($y + $lado), [single]$largura, [single]($alturaLegenda + 1))
+        $g.DrawString('Entregador: leia no app', $legenda, [System.Drawing.Brushes]::Black, $area, $centro)
+    }
+    $legenda.Dispose()
+    return $lado + $alturaLegenda + 1.0
+}
+
 # Altura de uma linha (mm) e, se $desenhar, desenha a partir de $y.
 function Linha($g, $linha, [double]$x, [double]$y, [double]$largura, [double]$base, [bool]$desenhar) {
     $estilo = [string]$linha.e
+    if ($estilo -eq 'qr') { return Linha-Qr $g $linha $x $y $largura $base $desenhar }
     if ($estilo -eq 'linha') {
         if ($desenhar) {
             $caneta = New-Object System.Drawing.Pen([System.Drawing.Color]::Black, [single]0.35)

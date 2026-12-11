@@ -26,7 +26,7 @@ final class UsuarioRepository
     /** @return list<array{id:int, nome:string, login:string, perfil:string, ativo:bool, criado_em:?string}> */
     public function listar(): array
     {
-        return array_map($this->converter(...), Banco::conexao()->query('SELECT u.id, u.nome, u.login, u.perfil, u.ativo, u.criado_em, u.perfil_id, p.nome AS perfil_nome, p.telas AS perfil_telas FROM usuarios u LEFT JOIN perfis p ON p.id = u.perfil_id ORDER BY u.ativo DESC, u.nome')->fetchAll());
+        return array_map($this->converter(...), Banco::conexao()->query('SELECT u.id, u.nome, u.login, u.perfil, u.ativo, u.criado_em, u.perfil_id, p.nome AS perfil_nome, p.telas AS perfil_telas, p.faz_entregas AS perfil_faz_entregas FROM usuarios u LEFT JOIN perfis p ON p.id = u.perfil_id ORDER BY u.ativo DESC, u.nome')->fetchAll());
     }
 
     /** @return array{id:int, nome:string, login:string, perfil:string, ativo:bool, criado_em:?string}|null */
@@ -41,7 +41,7 @@ final class UsuarioRepository
 
     public function porId(int $id): ?array
     {
-        $sql = Banco::conexao()->prepare('SELECT u.id, u.nome, u.login, u.perfil, u.ativo, u.criado_em, u.perfil_id, p.nome AS perfil_nome, p.telas AS perfil_telas FROM usuarios u LEFT JOIN perfis p ON p.id = u.perfil_id WHERE u.id = ?');
+        $sql = Banco::conexao()->prepare('SELECT u.id, u.nome, u.login, u.perfil, u.ativo, u.criado_em, u.perfil_id, p.nome AS perfil_nome, p.telas AS perfil_telas, p.faz_entregas AS perfil_faz_entregas FROM usuarios u LEFT JOIN perfis p ON p.id = u.perfil_id WHERE u.id = ?');
         $sql->execute([$id]);
         $linha = $sql->fetch();
         return $linha ? $this->converter($linha) : null;
@@ -88,6 +88,7 @@ final class UsuarioRepository
             'perfil_id' => ($linha['perfil_id'] ?? null) === null ? null : (int) $linha['perfil_id'],
             'perfil_nome' => $linha['perfil_nome'] ?? null,
             'telas' => self::telas($linha['perfil_telas'] ?? null),
+            'faz_entregas' => (int) ($linha['perfil_faz_entregas'] ?? 0) === 1,   // D146: abre a tela Entregas
             'ativo' => (int) $linha['ativo'] === 1,
             'criado_em' => Relogio::iso($linha['criado_em'] ?? null),
         ];

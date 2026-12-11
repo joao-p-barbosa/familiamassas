@@ -259,7 +259,7 @@ final class Avisos
     }
 
     /** "Monte sua massa (Meio · Penne · Sugo)", "Carbonara (Inteiro)" ou o nome do item simples. */
-    private static function nomeDoItem(array $i): string
+    public static function nomeDoItem(array $i): string   // também o app do entregador (D146)
     {
         $m = $i['montagem'] ?? null;
         if (!is_array($m)) {

@@ -12,7 +12,7 @@ import { criarFonte } from './pedidos-vivos.js';
 import { imprimirAutomatico, estacao } from './impressao.js';
 import { tocarAlerta } from './som.js';
 import { iniciarDetalhe, atualizarDetalhe } from './detalhe.js';
-import { usuario, ehAdmin, confirmar, mostrarErro, ajustes } from './casca.js';
+import { usuario, ehAdmin, confirmar, mostrarErro, ajustes, telas } from './casca.js';
 
 const ouvintes = { antes: new Set(), mudou: new Set() };
 
@@ -209,6 +209,8 @@ let iniciado = false;
 export function iniciarServicos() {
   if (iniciado) return;
   iniciado = true;
+  // D145: quem não abre o quadro de Pedidos (o entregador, por exemplo) não consulta a fila de pedidos: a API recusaria (403).
+  if (!telas.pedidos) return;
   iniciarDetalhe(fonte);
   fonte.iniciar();
 }

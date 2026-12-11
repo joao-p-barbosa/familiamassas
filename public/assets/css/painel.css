@@ -2858,3 +2858,337 @@ label.comanda-forma {
 .comanda-dica {
   text-align: center;
 }
+
+/* ---------- Entregas: o app do entregador (D146) ----------
+   Feito para o celular, na rua: uma coluna, letras e alvos grandes, a ação principal presa embaixo da tela (onde o polegar
+   alcança). Cor: neutros na maior parte, o acento só no "Incluir entrega" e no "Incluir na rota", contornados nos contatos
+   (Ligar, WhatsApp, Mapa) e cor de estado só onde há estado (status do pedido, localização, pago/troco). */
+.entregas {
+  display: grid;
+  gap: var(--e-4);
+  max-width: 40rem;
+  margin-inline: auto;
+}
+.entregas__cabeca {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--e-2) var(--e-4);
+}
+.entregas__nome {
+  margin-top: var(--e-1);
+  color: var(--cor-texto-2);
+  overflow-wrap: anywhere;
+}
+.entregas__localizacao:empty {
+  display: none;
+}
+.entregas__gps {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--e-1);
+  font-size: var(--texto-3);
+  font-weight: 650;
+  color: var(--cor-sucesso);
+}
+.entregas__gps--neutro {
+  color: var(--cor-texto-2);
+}
+#conteudo .entregas__faixa {
+  margin: 0;
+}
+.entregas__faixa > div {
+  display: grid;
+  gap: var(--e-1);
+}
+.entregas__faixa .botao {
+  justify-self: start;
+  margin-top: var(--e-2);
+}
+.entregas__numeros {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border: 1px solid var(--cor-borda);
+  border-radius: var(--raio-2);
+  background: var(--cor-superficie);
+}
+.entregas__numeros > div {
+  display: grid;
+  gap: 0.125rem;
+  padding: var(--e-3) var(--e-2);
+  text-align: center;
+}
+.entregas__numeros > div + div {
+  border-left: 1px solid var(--cor-borda);
+}
+.entregas__numeros dt {
+  font-size: var(--texto-2);
+  color: var(--cor-texto-2);
+}
+.entregas__numeros dd {
+  font-size: var(--texto-6);
+  font-weight: 800;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.entregas__rota {
+  display: grid;
+  gap: var(--e-3);
+}
+.entregas__rota-cab {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--e-3);
+}
+.entregas__contagem {
+  font-size: var(--texto-3);
+  color: var(--cor-texto-2);
+}
+.entregas__vazio {
+  padding-block: var(--e-8);
+  border: 1px dashed var(--cor-borda-forte);
+  border-radius: var(--raio-2);
+}
+/* A ação principal fica presa no pé da tela enquanto a lista rola; no fim da lista, volta para o lugar dela. */
+.entregas__acao {
+  position: sticky;
+  bottom: 0;
+  z-index: var(--z-fixo);
+  padding-block: var(--e-3) calc(var(--e-3) + env(safe-area-inset-bottom));
+  background: linear-gradient(to bottom, transparent, var(--cor-fundo) var(--e-4));
+}
+.entregas__incluir {
+  min-height: 3.75rem;
+  font-weight: 750;
+  box-shadow: var(--sombra-2);
+}
+
+/* Um pedido: na rota (com contatos) e no leitor, antes de incluir. */
+.paradas {
+  display: grid;
+  gap: var(--e-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pedido-entrega {
+  display: grid;
+  gap: var(--e-3);
+  padding: var(--e-4);
+  border: 1px solid var(--cor-borda);
+  border-radius: var(--raio-2);
+  background: var(--cor-superficie);
+  overflow-wrap: anywhere;
+}
+/* A posição na rota (1, 2, 3...) num círculo neutro, antes do número do pedido. */
+.parada__ordem {
+  display: inline-grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  margin-right: var(--e-2);
+  border-radius: 50%;
+  background: var(--cor-superficie-2);
+  font-size: var(--texto-3);
+  font-weight: 800;
+  vertical-align: 0.2em;
+}
+.parada__tirar {
+  justify-self: start;
+  padding-inline: var(--e-2);
+}
+.pedido-entrega__topo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--e-2);
+}
+/* O número grande é o mesmo do topo da comanda: é por ele que o motoboy acha a sacola. */
+.pedido-entrega__numero {
+  font-size: var(--texto-7);
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.pedido-entrega__cliente {
+  margin-top: calc(var(--e-2) * -1);
+  font-size: var(--texto-5);
+  font-weight: 700;
+}
+.pedido-entrega__endereco {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--e-2);
+}
+.pedido-entrega__endereco > svg {
+  margin-top: 0.15rem;
+  color: var(--cor-texto-2);
+}
+.pedido-entrega__endereco > div {
+  display: grid;
+  gap: 0.125rem;
+}
+.pedido-entrega__rua {
+  font-size: var(--texto-5);
+  font-weight: 700;
+}
+.pedido-entrega__bairro {
+  color: var(--cor-texto-2);
+}
+.pedido-entrega__referencia {
+  font-weight: 650;
+}
+.pedido-entrega__rotulo {
+  font-weight: 600;
+  color: var(--cor-texto-2);
+}
+.pedido-entrega__cobranca {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--e-2);
+  padding: var(--e-3);
+  border-radius: var(--raio-1);
+  background: var(--cor-superficie-2);
+  font-weight: 700;
+}
+.pedido-entrega__cobranca svg {
+  flex: none;
+  margin-top: 0.1rem;
+}
+.pedido-entrega__cobranca[data-forma="pago"] {
+  background: var(--cor-sucesso-suave);
+  color: var(--cor-sucesso);
+}
+.pedido-entrega__aviso {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--e-2);
+  font-size: var(--texto-3);
+  font-weight: 600;
+  color: var(--cor-alerta);
+}
+.pedido-entrega__aviso svg {
+  flex: none;
+  margin-top: 0.15rem;
+}
+.pedido-entrega__itens {
+  display: grid;
+  gap: 0.125rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--texto-3);
+  color: var(--cor-texto-2);
+}
+.pedido-entrega__obs,
+.pedido-entrega__fone {
+  font-size: var(--texto-3);
+}
+.pedido-entrega__fone {
+  color: var(--cor-texto-2);
+  font-variant-numeric: tabular-nums;
+}
+.pedido-entrega__acoes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--e-2);
+}
+/* Três botões (Ligar, WhatsApp, Mapa) não cabem lado a lado num celular: o que sobra sozinho ocupa a linha toda. */
+.pedido-entrega__acoes > :last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+.pedido-entrega__acoes .botao {
+  padding-inline: var(--e-3);
+}
+
+/* Leitor do QR da comanda (folha cheia no celular). */
+.leitor .folha__corpo {
+  display: grid;
+  align-content: start;
+  gap: var(--e-4);
+}
+.leitor__camera {
+  position: relative;
+  aspect-ratio: 1;
+  width: 100%;
+  max-height: 55dvh;
+  overflow: hidden;
+  border-radius: var(--raio-2);
+  background: #000;   /* o fundo da imagem da câmera, não do tema: preto em qualquer tema */
+}
+.leitor__camera video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.leitor__mira {
+  position: absolute;
+  inset: 18%;
+  border: 3px solid #ffffff;
+  border-radius: var(--raio-2);
+  box-shadow: 0 0 0 100vmax var(--cor-veu);
+}
+.leitor__dica {
+  position: absolute;
+  inset: auto var(--e-3) var(--e-3);
+  padding: var(--e-2) var(--e-3);
+  border-radius: var(--raio-1);
+  background: var(--cor-veu);
+  color: #ffffff;
+  font-weight: 650;
+  text-align: center;
+}
+.leitor__camera[data-estado="falhou"] {
+  aspect-ratio: auto;
+  min-height: 8rem;
+}
+.leitor__camera[data-estado="falhou"] .leitor__mira {
+  display: none;
+}
+.leitor__camera[data-estado="falhou"] .leitor__dica {
+  inset: 50% var(--e-3) auto;
+  transform: translateY(-50%);
+}
+.leitor__sem-camera {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--e-3);
+  padding: var(--e-4);
+  border-radius: var(--raio-2);
+  background: var(--cor-info-suave);
+  color: var(--cor-info);
+}
+.leitor__sem-camera svg {
+  flex: none;
+  margin-top: 0.1rem;
+}
+.leitor .leitor__erro {   /* cardapio.css (carregado depois) dá margem à faixa-aviso */
+  margin: 0;
+}
+.leitor__linha {
+  display: flex;
+  gap: var(--e-2);
+}
+.leitor__linha .entrada {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--texto-6);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.leitor__buscando {
+  display: grid;
+  gap: var(--e-3);
+  color: var(--cor-texto-2);
+}
+.leitor__pergunta {
+  font-weight: 650;
+}
+.leitor .folha__rodape--acoes {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+.leitor .folha__rodape--acoes > :only-child {
+  grid-column: 1 / -1;
+}

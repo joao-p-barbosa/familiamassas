@@ -21,6 +21,7 @@ final class PainelController
      */
     public const TELAS = [
         'pedidos'       => ['titulo' => 'Pedidos',                 'grupo' => 'Operação', 'perfis' => ['admin', 'atendente']],
+        'entregas'      => ['titulo' => 'Entregas',                'grupo' => 'Operação', 'perfis' => ['admin', 'atendente'], 'so_quem_entrega' => true],   // D146: o app do entregador
         'atendimento'   => ['titulo' => 'Produtos do atendimento', 'grupo' => 'Operação', 'perfis' => ['admin', 'atendente'], 'oculta' => true, 'menu_ativo' => 'pedidos'],
         'vendas'        => ['titulo' => 'Vendas',                  'grupo' => 'Faturamento', 'perfis' => ['admin']],
         'fechamento'    => ['titulo' => 'Lançamento de caixa',     'grupo' => 'Faturamento', 'perfis' => ['admin', 'atendente']],   // D140: a atendente lança o caixa de hoje
@@ -45,6 +46,9 @@ final class PainelController
     public static function telaInicial(string|array $quem): string
     {
         $telas = array_keys(self::telasDe($quem));
+        if (in_array('entregas', $telas, true)) {
+            return '/painel/entregas';   // D146: quem entrega cai direto no app de entregas, no celular
+        }
         return in_array('pedidos', $telas, true) || $telas === [] ? '/painel/pedidos' : '/painel/' . array_keys(self::menuDo($quem))[0];
     }
 
@@ -58,7 +62,10 @@ final class PainelController
     {
         $nivel = is_array($quem) ? (string) $quem['perfil'] : $quem;
         $escolhidas = is_array($quem) && ($quem['perfil_id'] ?? null) !== null ? ($quem['telas'] ?? []) : ['*'];
+        // D146: a tela Entregas só abre para quem é de um perfil que faz entregas (o "*" do Proprietário não a inclui sozinho; um nível sozinho não entrega).
+        $entrega = is_array($quem) && !empty($quem['faz_entregas']);
         return array_filter(self::TELAS, static fn (array $t, string $chave): bool => in_array($nivel, $t['perfis'], true)
+            && (empty($t['so_quem_entrega']) || $entrega)
             && (in_array('*', $escolhidas, true) || in_array($t['menu_ativo'] ?? $chave, $escolhidas, true)), ARRAY_FILTER_USE_BOTH);
     }
 
@@ -92,6 +99,26 @@ final class PainelController
             'tema' => $config->get('tema', 'italia'),
             'csrf' => Sessao::csrf(),
         ]);
+    }
+
+    /**
+     * GET /e/{codigo}: o QR da comanda lido pela câmera comum do celular (D146). Quem entrega cai no app com o pedido para
+     * incluir; quem não está logado vai para o login (depois lê de novo dentro do app). Sem login, nada do pedido aparece.
+     */
+    public function qrDaComanda(Requisicao $req): void
+    {
+        Sessao::iniciar($req);
+        $usuario = Sessao::usuario();
+        $codigo = strtolower($req->parametro('codigo'));
+        if ($usuario === null) {
+            Resposta::redirecionar('/painel/login');
+            return;
+        }
+        if (preg_match('/^[0-9a-f]{16}$/', $codigo) !== 1 || !isset(self::telasDe($usuario)['entregas'])) {
+            Resposta::redirecionar(self::telaInicial($usuario));
+            return;
+        }
+        Resposta::redirecionar('/painel/entregas?incluir=' . $codigo);
     }
 
     public function paginaTela(Requisicao $req): void

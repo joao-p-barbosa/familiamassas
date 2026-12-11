@@ -113,6 +113,26 @@ Toda escrita exige o cabeçalho `X-CSRF-Token` (o valor está na `<meta name="cs
 | `PUT /api/admin/configuracoes` | admin | Salva tudo de uma vez; devolve igual ao GET. |
 | `GET /api/admin/whatsapp` | admin | Quais credenciais estão preenchidas (nunca os valores), HTTPS, contadores de 24 h. |
 
+### Acesso por tela (D145)
+
+Além do nível, cada rota confere se o perfil abre a tela que a libera (`src/Core/Acesso.php`). Sem a tela → `403 sem_permissao`. Rota nova precisa entrar no mapa (o teste avisa).
+
+### App do entregador (D146, só perfis que fazem entregas)
+
+Tudo é da pessoa logada: nenhum id de rota vem do celular. Todas devolvem `403 sem_permissao` para quem não abre a tela Entregas.
+
+| Método e rota | O que faz |
+|---|---|
+| `GET /e/{codigo}` | Endereço do QR da comanda (página, não API). Sem sessão → login; com a tela Entregas → `/painel/entregas?incluir={codigo}`; sem ela → a tela inicial do perfil. |
+| `GET /api/entregador` | `{entregador: {id, nome}, estado: "em_rota" \| "disponivel" \| "indisponivel", numeros: {entregues, pendentes, rotas_concluidas}, rota: null \| {id, status, criada_em, iniciada_em, paradas: [{id, ordem, status, pedido}]}}`. `pedido` é o resumo abaixo. |
+| `PUT /api/entregador/estado` | `{disponivel: true \| false}` → igual ao GET. Outro valor → `422 validacao`. |
+| `POST /api/entregador/consultar` | `{codigo}` (o endereço lido no QR ou só o código) ou `{numero}` (o número do dia, com ou sem `#`) → `{pedido}`. Só confere, não grava. Erros: `422 qr_invalido`, `404 nao_encontrado`, `409 nao_e_entrega`, `409 entrega_ifood`, `409 pedido_cancelado`, `409 pedido_entregue`, `409 etapa_invalida`, `409 ja_na_rota`, `409 em_outra_rota`, `409 com_outro_entregador`. |
+| `POST /api/entregador/paradas` | `{codigo \| numero, chave}` → igual ao GET. `chave`: 8 a 64 caracteres `[A-Za-z0-9_-]`, gerada no celular a cada pedido conferido; a mesma chave reenviada não inclui de novo. Rota que já saiu → `409 rota_em_andamento`. |
+| `DELETE /api/entregador/paradas/{id}` | Tira o pedido da rota que ainda está sendo montada (o pedido fica sem entregador e as paradas são renumeradas) → igual ao GET. |
+| `GET /api/admin/pedidos/{id}/qr` | (tela Pedidos) O QR da comanda em SVG, para a impressão pelo navegador. Pedido que não leva QR → `404`. |
+
+**Resumo do pedido para o entregador:** `{id, numero, status, status_rotulo, origem, cliente: {nome, telefone, telefone_texto, localizador}, endereco: {linha1, bairro, complemento, referencia}, ponto: null | {lat, lng}, distancia_km, cobranca: {forma, valor_centavos, troco_centavos, texto}, itens: ["2x Tiramisù"], observacoes, taxa_a_confirmar}`. `cobranca.texto` já vem pronto ("Cobrar R$ 33,80 em dinheiro. Troco para R$ 100,00: levar R$ 66,20").
+
 ### Assistente com IA (Etapa 4c, só proprietário)
 
 | Rota | O que faz |

@@ -27,6 +27,9 @@ export function definirEstacaoAtiva(ativa) {
 }
 
 // ---------- Comanda ----------
+/** D146: entrega da loja leva o QR que o entregador lê no app (o servidor desenha; o iframe espera a imagem antes de imprimir). */
+const levaQr = (pedido) => pedido.tipo === 'entrega' && pedido.status !== 'cancelado' && pedido.ifood?.entregue_por !== 'IFOOD' && /^[0-9a-f]{16}$/.test(pedido.codigo ?? '');
+
 /** HTML da comanda (só o conteúdo, dentro de <div class="comanda">). */
 export function comandaHtml(pedido, { largura = ajustes.comanda_largura_mm, comPreco = ajustes.comanda_mostra_preco, reimpressao = false } = {}) {
   const tipo = rotuloDoTipo(pedido);
@@ -99,6 +102,7 @@ export function comandaHtml(pedido, { largura = ajustes.comanda_largura_mm, comP
       </div>` : ''}
       ${ifood ? '' : `<p class="comanda__tipo">${pedido.pagamento === 'caixa' ? (pedido.tipo === 'local' ? 'Pagamento na mesa' : 'Pagamento na conta') : `Pagamento: ${esc(PAGAMENTOS[pedido.pagamento] ?? pedido.pagamento)}${troco}`}</p>`}
       ${ifoodPagamento}
+      ${levaQr(pedido) ? `<div class="comanda__qr"><img src="/api/admin/pedidos/${Number(pedido.id)}/qr" alt="" width="123" height="123"><p>Entregador: leia no app</p></div>` : ''}
       ${reimpressao ? `<p class="comanda__via">Reimpressão · ${hora(new Date().toISOString())}</p>` : ''}
     </div>`;
 }

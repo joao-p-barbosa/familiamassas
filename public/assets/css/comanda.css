@@ -143,6 +143,19 @@
   font-size: 1.15em;
   font-weight: 900;
 }
+/* D146: QR do entregador, 41 módulos de 0,5 mm (a 203 dpi são 4 pontos por módulo, nítido no papel térmico). */
+.comanda__qr {
+  margin-top: 3mm;
+  text-align: center;
+  font-size: 0.8em;
+}
+.comanda__qr img {
+  display: block;
+  width: 20.5mm;
+  height: 20.5mm;
+  margin: 0 auto 1mm;
+  image-rendering: pixelated;
+}
 .comanda__via {
   margin-top: 3mm;
   font-size: 0.8em;

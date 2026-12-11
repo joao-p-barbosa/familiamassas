@@ -306,3 +306,23 @@ Como testar (celular e computador):
 - **Vendas (D141):** o período fica no canto superior direito; aba "Taxas de entrega" com data, cliente, distância estimada, valor do pedido, taxa e entregador.
 - **Perfis (D142):** Painel › Perfis › Novo perfil (nome, nível, telas, "faz entregas"); depois escolha o perfil em Usuários. No detalhe de uma entrega da loja, escolha o entregador.
 - **Comandas (D143):** no cardápio, Mesa › nome › "Criar nova comanda"; de outro celular, Mesa › nome › "Entrar em uma comanda" e escolha pelos nomes. Na revisão, sem bebida no pedido aparece a sugestão com "+". No painel, o Salão mostra um cartão por comanda; clique para abrir. "Fechar mesa": marque os itens, escolha Pix, Cartão ou Dinheiro (pode ser mais de uma forma), "Receber"; "Dividir" reparte uma bebida entre pessoas; "Desfazer" volta o recebimento; "Encerrar com saldo pendente" pede o motivo.
+
+## Módulo de entregas, etapa 2 (11/12, D145 e D146): app do motoboy e QR na comanda
+
+Antes de testar no servidor:
+- **nginx da VPS:** subir o `deploy/vps/nginx/default.conf` novo (libera a câmera só no `/painel`), rodar `nginx -t` e recarregar. Sem isso, o celular não deixa a tela usar a câmera.
+- **Banco:** a migração 022 roda sozinha no primeiro acesso (só cria tabelas).
+- **Impressora:** no computador da loja, Painel › Impressora › Baixar o programa de novo (versão 7). Até lá, a comanda sai sem o QR (o resto continua igual).
+
+Como testar (no celular do motoboy):
+- **Perfil:** Painel › Perfis: o perfil Entregador tem só a tela Entregas. Em Usuários, crie o motoboy com esse perfil. Ele entra e cai direto em Entregas; o menu dele não tem Pedidos.
+- **Localização:** a faixa amarela pede para ligar a localização. Toque em "Permitir localização" e aceite; a faixa vira "Localização ligada". Com o GPS desligado, ela explica como ligar.
+- **Incluir pelo QR (Android, Chrome):** Incluir entrega › aponte para o QR da comanda › confira o pedido › Incluir na rota. O leitor volta para a próxima comanda.
+- **Incluir pelo QR (iPhone):** abra a câmera do iPhone, aponte para o QR e toque no link: o painel abre já com o pedido para confirmar.
+- **Incluir pelo número:** Incluir entrega › digite o número grande da comanda (o de hoje).
+- **Recusas:** ler de novo um pedido que já está na rota, ler um pedido de retirada ou um cancelado: aparece o motivo e nada é incluído. Com dois motoboys, o mesmo pedido não entra nas duas rotas.
+- **Na rota:** cada pedido mostra cliente, telefone (Ligar e WhatsApp), endereço, complemento, referência, o que cobrar (com o troco a levar) e os itens; Mapa abre a navegação. "Tirar da rota" pede confirmação e renumera.
+- **Acesso (D145):** logado como motoboy, abrir `/painel/pedidos` leva de volta para Entregas, e as APIs das outras telas respondem `403`.
+
+Ainda não nesta etapa: ordem otimizada da rota, "Sair para entrega", GPS ao vivo, Central de Entregas e histórico (etapas 3 a 6).
+
