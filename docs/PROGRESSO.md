@@ -380,3 +380,10 @@ Como testar (painel, como dono ou atendente; um entregador na rua):
 - **Entregadores:** cada cartão mostra a próxima entrega, a previsão de chegada pelas ruas e a hora da última posição. Clique para abrir o detalhe; "Ver no mapa" centraliza a moto.
 - **Mapa:** a moto com a sigla, o rastro pontilhado do GPS, a linha prevista e os pinos (✓ entregue, ! ocorrência, número para os que faltam). A tela se atualiza sozinha (a cada 5 s ou o intervalo de Configurações).
 - **Pedidos:** escolha o dia, busque pelo número ou nome e abra a entrega para ver o histórico.
+
+## Histórico das entregas (11/12, D152, etapa 6)
+
+Como testar (painel → Central de entregas → Histórico):
+- Abre com os últimos 7 dias: rotas, entregues, ocorrências, tempo médio por rota e por entrega, distância pelo GPS. "—" quando não há medida (rota sem GPS, rota ainda na rua).
+- **Desempenho por entregador** e a lista das **rotas**: clique na saída para ver as entregas da rota com o tempo de cada uma; clique no número do pedido para o histórico.
+- **Filtros:** datas, entregador e situação (encerradas, na rua, com ocorrência).

@@ -4402,3 +4402,26 @@ label.comanda-forma {
 .central-linha__quem {
   color: var(--cor-texto-2);
 }
+
+/* Histórico da Central (D152) */
+.central__filtros {
+  padding: var(--e-4);
+}
+.central__filtros .campo {
+  flex: 1 1 10rem;
+}
+.central__bloco {
+  margin-bottom: var(--e-4);
+}
+.central__tabela .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.central__tabela tbody th {
+  font-weight: 600;
+  text-align: left;
+}
+.central__historico .indicadores {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.75rem), 1fr));
+}

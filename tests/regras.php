@@ -1083,6 +1083,33 @@ conferir('Voltando para a loja: a Central mostra e continua com a posição (sem
 $entregas->encerrar($ruiU);
 $fimC = array_values(array_filter($central->agora()['entregadores'], static fn (array $e): bool => $e['id'] === $rui['id']))[0];
 conferir('Rota encerrada: o entregador some do mapa (sem rota, sem posição)', [$fimC['estado'], $fimC['rota'], $fimC['posicao']], ['indisponivel', null, null]);
+
+echo "\nHISTÓRICO DAS ENTREGAS (D152)\n";
+$historicoE = new App\Services\HistoricoEntregasService();
+conferir('O histórico é da tela Central (o entregador não abre)', [Acesso::telasDaRota('GET', '/api/admin/central/historico'), $pode($motoAcesso, 'GET', '/api/admin/central/historico'), $pode($donoAcesso, 'GET', '/api/admin/central/historico')], [['central'], false, true]);
+// Horas conhecidas para conferir as médias: saiu 1 h depois do começo do dia, entregou 12 min depois, voltou 40 min depois.
+$rotaRui = (int) $paradasRui[0]['rota_id'];
+$saidaH = strtotime(App\Core\Relogio::inicioDoDiaDaLoja() . ' UTC') + 3600;
+$pdoE->prepare('UPDATE rotas SET iniciada_em = ?, encerrada_em = ? WHERE id = ?')->execute([gmdate('Y-m-d H:i:s', $saidaH), gmdate('Y-m-d H:i:s', $saidaH + 40 * 60), $rotaRui]);
+$pdoE->prepare('UPDATE rota_paradas SET concluida_em = ? WHERE id = ?')->execute([gmdate('Y-m-d H:i:s', $saidaH + 12 * 60), $paradasRui[0]['id']]);
+$hRui = $historicoE->resumo(['entregador' => (string) $rui['id']]);
+conferir('Números do período (padrão: os últimos 7 dias): rotas, entregas, entregues, ocorrências, tempo por rota e por entrega, km pelo GPS', [
+    $hRui['indicadores']['rotas'], $hRui['indicadores']['entregas'], $hRui['indicadores']['entregues'], $hRui['indicadores']['ocorrencias'],
+    $hRui['indicadores']['min_por_rota'], $hRui['indicadores']['min_por_entrega'], $hRui['indicadores']['km'] !== null && $hRui['indicadores']['km'] > 0,
+    (new DateTimeImmutable($hRui['filtros']['ate']))->diff(new DateTimeImmutable($hRui['filtros']['de']))->days,
+], [1, 2, 1, 1, 40, 12, true, 6]);
+conferir('A rota no histórico: entregador, situação, as paradas (entregue com o tempo, ocorrência com o tipo); a conta interna não sai', [
+    $hRui['rotas'][0]['entregador'], $hRui['rotas'][0]['status'], array_column($hRui['rotas'][0]['paradas'], 'status'), $hRui['rotas'][0]['paradas'][0]['minutos'],
+    $hRui['rotas'][0]['paradas'][1]['ocorrencia']['tipo'], array_key_exists('segundos_entregas', $hRui['rotas'][0]), array_key_exists('telefone', $hRui['rotas'][0]['paradas'][0]),
+], ['Rui Campos', 'encerrada', ['entregue', 'ocorrencia'], 12, 'sem_acesso', false, false]);
+conferir('Desempenho por entregador e a lista do filtro (quem já fez rota)', [count($hRui['entregadores']), $hRui['entregadores'][0]['nome'], $hRui['entregadores'][0]['min_por_entrega'], in_array($rui['id'], array_column($hRui['opcoes']['entregadores'], 'id'), true)], [1, 'Rui Campos', 12, true]);
+conferir('Filtro de situação: na rua (nenhuma), com ocorrência (a do Rui), encerradas', [
+    count($historicoE->resumo(['entregador' => $rui['id'], 'situacao' => 'na_rua'])['rotas']), count($historicoE->resumo(['entregador' => $rui['id'], 'situacao' => 'com_ocorrencia'])['rotas']),
+    count($historicoE->resumo(['entregador' => $rui['id'], 'situacao' => 'encerrada'])['rotas']),
+], [0, 1, 1]);
+$vazioH = $historicoE->resumo(['de' => '2001-01-02', 'ate' => '2001-01-01']);
+conferir('Período sem rotas (datas invertidas são trocadas): sem médias inventadas', [$vazioH['filtros'], $vazioH['rotas'], $vazioH['indicadores']['min_por_rota'], $vazioH['indicadores']['km']], [['de' => '2001-01-01', 'ate' => '2001-01-02', 'entregador' => null, 'situacao' => null], [], null, null]);
+conferir('Situação fora da lista e período maior que 92 dias são recusados', [codigoDoErro(fn () => $historicoE->resumo(['situacao' => 'tudo'])), codigoDoErro(fn () => $historicoE->resumo(['de' => '2026-01-01', 'ate' => '2026-06-01']))], ['422 validacao', '422 validacao']);
 App\Services\LinhaDaRota::$transporte = static fn (string $url): ?string => null;
 $gestao->apagar($rui['id'], $proprietario);
 

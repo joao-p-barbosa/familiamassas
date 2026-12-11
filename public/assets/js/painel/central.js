@@ -1,13 +1,14 @@
 // Central de entregas (D151): a loja acompanha os entregadores na rua. Feita para o computador do balcão (no celular, empilha).
 // Ao vivo: os números do dia, a lista de entregadores (o detalhe abre no próprio cartão) e o mapa com onde cada um está, a rota,
-// os clientes já atendidos e os que faltam. Pedidos: a consulta de cada entrega do dia, com o histórico.
+// os clientes já atendidos e os que faltam. Pedidos: a consulta de cada entrega do dia, com o histórico. Histórico (D152): as
+// rotas de um período, os números (tempo médio, km, ocorrências) e o desempenho de cada entregador.
 // Tempo real por consulta (D5): a cada N segundos a tela pergunta "mudou?" com a versão que já tem; o servidor só monta a
 // resposta inteira quando algo mudou (posição, entrega, ocorrência, rota).
 import { esc, delegar } from '../shared/dom.js';
 import { icone } from '../shared/icones.js';
 import { api } from '../shared/api.js';
 import { abrirFolha } from '../shared/folha.js';
-import { plural, hora } from '../shared/formato.js';
+import { plural, hora, dataHora, duracao } from '../shared/formato.js';
 import { carregarLeaflet, camadasDoMapa } from '../cardapio/mapa.js';
 import { recipienteDaTela, mostrarErro, ajustes } from './casca.js';
 import { pinoHtml } from './pinos.js';
@@ -23,7 +24,7 @@ const ESTADOS = {
 };
 const SITUACOES = { entregue: 'sucesso', ocorrencia: 'alerta', saiu: 'info', na_rota: 'neutro', nao_entregue: 'perigo' };
 
-let aba = 'vivo';            // 'vivo' | 'pedidos'
+let aba = 'vivo';            // 'vivo' | 'pedidos' | 'historico'
 let dados = null;            // a última resposta completa de /api/admin/central
 let versao = null;
 let conectado = true;
@@ -34,6 +35,8 @@ let montada = false;
 let buscando = false;
 let consulta = { dia: '', busca: '' };
 let listaPedidos = null;
+let filtroHistorico = {};
+let historico = null;
 let primeiroEnquadramento = true;
 
 // ---------- Dados ----------
@@ -83,9 +86,10 @@ function desenharEstrutura() {
           <p class="cabecalho-tela__apoio" id="central-apoio" role="status"></p>
         </div>
       </div>
-      <div class="abas" role="tablist" aria-label="Ao vivo e consulta de pedidos">
+      <div class="abas" role="tablist" aria-label="Ao vivo, pedidos e histórico">
         <button type="button" class="chip" role="tab" data-aba="vivo" aria-selected="${aba === 'vivo'}">Ao vivo</button>
         <button type="button" class="chip" role="tab" data-aba="pedidos" aria-selected="${aba === 'pedidos'}">Pedidos</button>
+        <button type="button" class="chip" role="tab" data-aba="historico" aria-selected="${aba === 'historico'}">Histórico</button>
       </div>
       <div id="central-corpo"></div>
     </div>`;
@@ -95,6 +99,7 @@ function desenhar() {
   if (!raiz.querySelector('.central')) desenharEstrutura();
   desenharApoio();
   if (aba === 'pedidos') return desenharPedidos();
+  if (aba === 'historico') return desenharHistorico();
   const corpo = raiz.querySelector('#central-corpo');
   if (!corpo.querySelector('.central__vivo')) {
     corpo.innerHTML = `
@@ -124,6 +129,10 @@ function desenharApoio() {
   if (!apoio) return;
   if (aba === 'pedidos') {
     apoio.innerHTML = 'Cada entrega que passou por uma rota, com o histórico.';
+    return;
+  }
+  if (aba === 'historico') {
+    apoio.innerHTML = 'As rotas que saíram no período, com os números de cada entregador.';
     return;
   }
   apoio.innerHTML = conectado
@@ -461,6 +470,153 @@ async function abrirPedido(id) {
   abrirFolha(dialogo);
 }
 
+// ---------- Histórico (D152) ----------
+
+async function carregarHistorico() {
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(filtroHistorico)) if (v) q.set(k, v);
+  try {
+    historico = await api(`/api/admin/central/historico?${q}`);
+    filtroHistorico = {
+      de: historico.filtros.de,
+      ate: historico.filtros.ate,
+      entregador: historico.filtros.entregador ? String(historico.filtros.entregador) : '',
+      situacao: historico.filtros.situacao ?? '',
+    };
+    desenharHistorico();
+  } catch (erro) {
+    if (!historico) raiz.querySelector('#central-historico-corpo')?.replaceChildren();
+    mostrarErro(erro);
+  }
+}
+
+const tempo = (min) => (min === null || min === undefined ? '—' : duracao(min));
+const km = (v) => (v === null || v === undefined ? '—' : `${String(v).replace('.', ',')} km`);
+
+function desenharHistorico() {
+  const corpo = raiz.querySelector('#central-corpo');
+  if (!corpo.querySelector('.central__historico')) {
+    mapa.map?.remove();
+    mapa.map = null;
+    corpo.innerHTML = `
+      <section class="central__historico" aria-labelledby="central-titulo-historico">
+        <h2 class="so-leitor" id="central-titulo-historico">Histórico</h2>
+        <form class="central__busca bloco central__filtros" id="central-filtros">
+          <label class="campo"><span class="campo__rotulo">De</span><input class="entrada" type="date" name="de"></label>
+          <label class="campo"><span class="campo__rotulo">Até</span><input class="entrada" type="date" name="ate"></label>
+          <label class="campo"><span class="campo__rotulo">Entregador</span><select class="entrada" name="entregador"><option value="">Todos</option></select></label>
+          <label class="campo"><span class="campo__rotulo">Situação</span><select class="entrada" name="situacao"><option value="">Todas</option></select></label>
+          <button type="submit" class="botao botao--secundario">${icone('ajustes', 18)}Filtrar</button>
+        </form>
+        <div id="central-historico-corpo" aria-live="polite"></div>
+      </section>`;
+  }
+  const lugar = raiz.querySelector('#central-historico-corpo');
+  if (!historico) {
+    lugar.innerHTML = '<div class="esqueleto esqueleto--cartao"></div>';
+    return;
+  }
+  const form = raiz.querySelector('#central-filtros');
+  form.de.value = filtroHistorico.de;
+  form.ate.value = filtroHistorico.ate;
+  form.entregador.innerHTML = `<option value="">Todos</option>${historico.opcoes.entregadores.map((e) => `<option value="${e.id}">${esc(e.nome)}</option>`).join('')}`;
+  form.entregador.value = filtroHistorico.entregador;
+  form.situacao.innerHTML = `<option value="">Todas</option>${Object.entries(historico.opcoes.situacoes).map(([v, r]) => `<option value="${esc(v)}">${esc(r)}</option>`).join('')}`;
+  form.situacao.value = filtroHistorico.situacao;
+
+  const i = historico.indicadores;
+  if (!historico.rotas.length) {
+    lugar.innerHTML = `<div class="vazio"><span class="vazio__icone">${icone('moto', 32)}</span><p class="vazio__titulo">Nenhuma rota no período</p><p>Troque as datas ou tire um filtro.</p></div>`;
+    return;
+  }
+  const ind = (rotulo, icon, valor, sub, classe = '') => `
+    <article class="ind ${classe}">
+      <p class="ind__rotulo">${icone(icon, 16)}${rotulo}</p>
+      <p class="ind__valor">${valor}</p>
+      <p class="ind__sub">${sub}</p>
+    </article>`;
+  const taxa = i.entregas ? Math.round((i.entregues / i.entregas) * 100) : 0;
+  lugar.innerHTML = `
+    <section class="indicadores central__indicadores" aria-label="Números do período">
+      ${ind('Rotas', 'moto', i.rotas, plural(i.entregas, 'entrega', 'entregas'))}
+      ${ind('Entregues', 'check', i.entregues, `${taxa}% das entregas`)}
+      ${ind('Ocorrências', 'alerta', i.ocorrencias, i.ocorrencias ? 'não deu para entregar' : 'nenhuma no período', i.ocorrencias ? 'ind--alerta' : '')}
+      ${ind('Tempo por rota', 'relogio', tempo(i.min_por_rota), 'média, da saída à volta')}
+      ${ind('Tempo por entrega', 'relogio', tempo(i.min_por_entrega), 'média, até o cliente')}
+      ${ind('Distância', 'mapa', km(i.km), i.km === null ? 'sem GPS no período' : 'percorrida, pelo GPS')}
+    </section>
+    ${historico.limitado ? `<p class="central-pedido__dica">${icone('info', 16)}<span>Muitas rotas no período: aparecem as 1000 mais novas. Diminua as datas para ver todas.</span></p>` : ''}
+    <section class="bloco central__bloco" aria-labelledby="central-titulo-desempenho">
+      <h3 class="bloco__titulo" id="central-titulo-desempenho">Desempenho por entregador</h3>
+      <div class="tabela-rolagem">
+        <table class="tabela central__tabela">
+          <thead><tr><th scope="col">Entregador</th><th scope="col" class="num">Rotas</th><th scope="col" class="num">Entregues</th><th scope="col" class="num">Ocorrências</th><th scope="col" class="num">Tempo por entrega</th><th scope="col" class="num">Tempo por rota</th><th scope="col" class="num">Distância</th></tr></thead>
+          <tbody>${historico.entregadores.map((e) => `
+            <tr>
+              <th scope="row">${esc(e.nome)}</th>
+              <td class="num">${e.rotas}</td>
+              <td class="num">${e.entregues} de ${e.entregas}</td>
+              <td class="num">${e.ocorrencias}</td>
+              <td class="num">${tempo(e.min_por_entrega)}</td>
+              <td class="num">${tempo(e.min_por_rota)}</td>
+              <td class="num">${km(e.km)}</td>
+            </tr>`).join('')}
+          </tbody>
+        </table>
+      </div>
+    </section>
+    <section class="bloco central__bloco" aria-labelledby="central-titulo-rotas">
+      <h3 class="bloco__titulo" id="central-titulo-rotas">Rotas</h3>
+      <div class="tabela-rolagem">
+        <table class="tabela central__tabela">
+          <thead><tr><th scope="col">Saída</th><th scope="col">Entregador</th><th scope="col" class="num">Entregas</th><th scope="col">Situação</th><th scope="col" class="num">Duração</th><th scope="col" class="num">Distância</th></tr></thead>
+          <tbody>${historico.rotas.map((r) => `
+            <tr>
+              <td><button type="button" class="central__abrir-pedido" data-rota="${r.id}">${esc(dataHora(r.iniciada_em))}<span class="so-leitor">: ver as entregas da rota</span></button></td>
+              <td>${esc(r.entregador || '—')}</td>
+              <td class="num">${r.entregues} de ${r.total}</td>
+              <td>${r.status === 'encerrada'
+                ? (r.ocorrencias ? `<span class="parada__status" data-tom="alerta">${plural(r.ocorrencias, 'ocorrência', 'ocorrências')}</span>` : '<span class="parada__status" data-tom="sucesso">Encerrada</span>')
+                : '<span class="parada__status" data-tom="info">Na rua</span>'}</td>
+              <td class="num">${tempo(r.minutos)}</td>
+              <td class="num">${km(r.km_percorrido)}</td>
+            </tr>`).join('')}
+          </tbody>
+        </table>
+      </div>
+    </section>`;
+}
+
+function abrirRota(id) {
+  const r = historico?.rotas.find((x) => x.id === id);
+  if (!r) return;
+  const dialogo = document.getElementById('folha-dialogo');
+  dialogo.innerHTML = `
+    <header class="folha__topo">
+      <h2 class="folha__titulo" id="folha-dialogo-titulo">Rota de ${esc(dataHora(r.iniciada_em))}</h2>
+      <button type="button" class="botao botao--fantasma botao--icone" data-fechar aria-label="Fechar">${icone('fechar')}</button>
+    </header>
+    <div class="folha__corpo central-pedido">
+      <dl class="central-ent__fatos">
+        <div><dt>Entregador</dt><dd>${esc(r.entregador || '—')}</dd></div>
+        <div><dt>Saída</dt><dd>${esc(hora(r.iniciada_em))}</dd></div>
+        <div><dt>Volta</dt><dd>${r.encerrada_em ? esc(hora(r.encerrada_em)) : 'ainda na rua'}</dd></div>
+        <div><dt>Duração</dt><dd>${tempo(r.minutos)}</dd></div>
+        <div><dt>Distância</dt><dd>${km(r.km_percorrido)}${r.km_previsto !== null ? ` <span class="central-linha__quem">(prevista ${km(r.km_previsto)})</span>` : ''}</dd></div>
+      </dl>
+      <h3 class="central-pedido__titulo">Entregas</h3>
+      <ol class="central-linha">
+        ${r.paradas.map((p) => `
+          <li class="central-linha__item central-linha__item--${p.status === 'entregue' ? 'entregou' : p.status}">
+            <span class="central-linha__hora">${p.concluida_em ? esc(hora(p.concluida_em)) : '—'}</span>
+            <span><button type="button" class="central__abrir-pedido" data-pedido="${p.parada_id}">#${esc(p.numero)}</button> ${esc(p.cliente)}${p.bairro ? ` · ${esc(p.bairro)}` : ''}
+              <br><strong>${p.status === 'entregue' ? `Entregue${p.minutos !== null ? ` em ${tempo(p.minutos)}` : ''}` : p.ocorrencia ? esc(p.ocorrencia.rotulo) : 'Sem conclusão'}</strong></span>
+          </li>`).join('')}
+      </ol>
+    </div>`;
+  abrirFolha(dialogo);
+}
+
 // ---------- Eventos ----------
 
 delegar(raiz, 'click', '[data-aba]', (_e, botao) => {
@@ -471,6 +627,10 @@ delegar(raiz, 'click', '[data-aba]', (_e, botao) => {
     listaPedidos = null;
     desenhar();
     carregarPedidos();
+  } else if (aba === 'historico') {
+    historico = null;
+    desenhar();
+    carregarHistorico();
   } else {
     versao = null;
     desenhar();
@@ -480,6 +640,12 @@ delegar(raiz, 'click', '[data-aba]', (_e, botao) => {
 delegar(raiz, 'click', '[data-abrir]', (_e, botao) => abrir(Number(botao.dataset.abrir)));
 delegar(raiz, 'click', '[data-ver]', (_e, botao) => verNoMapa(Number(botao.dataset.ver)));
 delegar(raiz, 'click', '[data-pedido]', (_e, botao) => abrirPedido(Number(botao.dataset.pedido)));
+delegar(raiz, 'click', '[data-rota]', (_e, botao) => abrirRota(Number(botao.dataset.rota)));
+delegar(raiz, 'submit', '#central-filtros', (e, form) => {
+  e.preventDefault();
+  filtroHistorico = { de: form.de.value, ate: form.ate.value, entregador: form.entregador.value, situacao: form.situacao.value };
+  carregarHistorico();
+});
 delegar(raiz, 'submit', '#central-busca', (e, form) => {
   e.preventDefault();
   consulta = { dia: form.dia.value, busca: form.busca.value.trim() };

@@ -7,6 +7,7 @@ use App\Core\Requisicao;
 use App\Core\Resposta;
 use App\Core\Sessao;
 use App\Services\CentralService;
+use App\Services\HistoricoEntregasService;
 
 /**
  * API da Central de entregas (D151). Só quem abre a tela Central (Acesso::MAPA, "/api/admin/central" → central): a loja vê
@@ -36,5 +37,17 @@ final class CentralController
     {
         Sessao::exigir($req, self::NIVEIS);
         Resposta::json((new CentralService())->pedido((int) $req->parametro('id')));
+    }
+
+    /** GET /api/admin/central/historico?de=&ate=&entregador=&situacao= → {filtros, indicadores, entregadores, rotas, opcoes, limitado} (D152) */
+    public function historico(Requisicao $req): void
+    {
+        Sessao::exigir($req, self::NIVEIS);
+        Resposta::json((new HistoricoEntregasService())->resumo([
+            'de' => $req->consulta('de'),
+            'ate' => $req->consulta('ate'),
+            'entregador' => $req->consulta('entregador'),
+            'situacao' => $req->consulta('situacao'),
+        ]));
     }
 }

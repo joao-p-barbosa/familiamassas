@@ -69,6 +69,7 @@ return static function (Roteador $r): void {
     $r->get('/api/admin/central', $central->agora(...));
     $r->get('/api/admin/central/pedidos', $central->pedidos(...));
     $r->get('/api/admin/central/pedidos/{id}', $central->pedido(...));
+    $r->get('/api/admin/central/historico', $central->historico(...));
 
     // App do entregador (D146): só quem abre a tela Entregas
     $entregador = new EntregadorController();
