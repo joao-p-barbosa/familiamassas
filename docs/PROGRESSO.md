@@ -372,3 +372,11 @@ Como testar (celular do motoboy, localização ligada, rota com 2 ou mais pedido
 
 Limite conhecido: com a tela apagada ou outro app na frente, o celular pode parar o GPS da página. A tela fica acesa durante a rota; o teste em Android e iPhone de verdade continua pendente.
 
+
+## Central de entregas (11/12, D151, etapa 5)
+
+Como testar (painel, como dono ou atendente; um entregador na rua):
+- **Menu Operação → Central de entregas.** Os cinco números do dia no alto; "Com ocorrência" fica laranja quando há alguma.
+- **Entregadores:** cada cartão mostra a próxima entrega, a previsão de chegada pelas ruas e a hora da última posição. Clique para abrir o detalhe; "Ver no mapa" centraliza a moto.
+- **Mapa:** a moto com a sigla, o rastro pontilhado do GPS, a linha prevista e os pinos (✓ entregue, ! ocorrência, número para os que faltam). A tela se atualiza sozinha (a cada 5 s ou o intervalo de Configurações).
+- **Pedidos:** escolha o dia, busque pelo número ou nome e abra a entrega para ver o histórico.

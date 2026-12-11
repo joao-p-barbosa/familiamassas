@@ -19,6 +19,7 @@ import { carregarLeaflet, camadasDoMapa } from '../cardapio/mapa.js';
 import { recipienteDaTela, mostrarErro, confirmar } from './casca.js';
 import { limparConsulta } from './roteador.js';
 import { ligarGps, desligarGps, estadoDoGps, metros } from './rastreio.js';
+import { pinoHtml } from './pinos.js';
 
 const raiz = recipienteDaTela();
 const ATUALIZA_MS = 15000;   // o status de cada pedido (em preparo → pronto) muda na cozinha: a tela confere sozinha
@@ -553,11 +554,7 @@ function desenharVoce() {
 
 // O pino (D148, no lugar da bolinha): a gota com a ponta no endereço e um miolo branco com o número da parada. A cor diz o
 // estado: escuro (falta ir), a cor do mapa (o cliente em foco), cinza com ✓ (entregue); a loja é a gota vermelha da marca.
-const GOTA = 'M16 1C7.7 1 1 7.6 1 15.7c0 10.2 12.6 23.4 14 24.9a1.4 1.4 0 0 0 2 0C18.4 39.1 31 25.9 31 15.7 31 7.6 24.3 1 16 1z';
-
-function pinoHtml(miolo, classe = '') {
-  return `<span class="rota-pino${classe ? ` ${classe}` : ''}"><svg class="rota-pino__gota" viewBox="0 0 32 42" aria-hidden="true"><path d="${GOTA}"/><circle cx="16" cy="15.5" r="10.5"/></svg><span class="rota-pino__miolo">${miolo}</span></span>`;
-}
+// (pinos.js: o mesmo pino da Central de entregas)
 
 function pinoIcone(n, { ativo = false, feito = false, ocorrencia = false } = {}) {
   const classe = ocorrencia ? 'rota-pino--ocorrencia' : feito ? 'rota-pino--feito' : ativo ? 'rota-pino--ativo' : '';

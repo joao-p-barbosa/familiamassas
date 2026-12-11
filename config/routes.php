@@ -10,6 +10,7 @@ use App\Controllers\AdminPedidoController;
 use App\Controllers\AdminPerfilController;
 use App\Controllers\AdminPrivacidadeController;
 use App\Controllers\AdminUsuarioController;
+use App\Controllers\CentralController;
 use App\Controllers\EntregadorController;
 use App\Controllers\FaturamentoController;
 use App\Controllers\IntegracoesController;
@@ -62,6 +63,12 @@ return static function (Roteador $r): void {
     $r->put('/api/admin/pedidos/{id}/entregador', $pedidos->entregador(...));   // D142: quem fez a entrega
     $r->post('/api/admin/pedidos/{id}/impressao', $pedidos->impressao(...));
     $r->get('/api/admin/pedidos/{id}/qr', $pedidos->qr(...));                  // D146: QR do entregador na comanda do navegador
+
+    // Central de entregas (D151): a loja acompanha os entregadores
+    $central = new CentralController();
+    $r->get('/api/admin/central', $central->agora(...));
+    $r->get('/api/admin/central/pedidos', $central->pedidos(...));
+    $r->get('/api/admin/central/pedidos/{id}', $central->pedido(...));
 
     // App do entregador (D146): só quem abre a tela Entregas
     $entregador = new EntregadorController();

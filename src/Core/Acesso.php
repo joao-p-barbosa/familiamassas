@@ -45,6 +45,7 @@ final class Acesso
         '/api/admin/ifood'           => ['ifood'],
         '/api/admin/impressora'      => ['impressora'],
         '/api/entregador'            => ['entregas'],   // D146: o app do entregador
+        '/api/admin/central'         => ['central'],    // D151: a Central de entregas da loja
     ];
 
     /** As telas que dão acesso a esta rota; [] = livre; null = rota sem entrada no mapa. */
