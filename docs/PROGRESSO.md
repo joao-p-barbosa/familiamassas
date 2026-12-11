@@ -326,3 +326,25 @@ Como testar (no celular do motoboy):
 
 Ainda não nesta etapa: ordem otimizada da rota, "Sair para entrega", GPS ao vivo, Central de Entregas e histórico (etapas 3 a 6).
 
+## Tela Entregas com o mapa (11/12, D147): rota no mapa e trocar a sequência
+
+Antes de testar no servidor: o local da loja precisa estar marcado (Configurações › Taxa de entrega pela distância › Local da loja › Marcar no mapa). Opcional: `OSRM_URL` no `.env` (vazio usa o servidor público do OSRM, o mesmo do Gregório).
+
+Como testar (no celular do motoboy):
+- **Mapa:** a tela abre com o mapa em cima: o ícone da loja e um pino numerado por cliente, ligados pela linha da rota pelas ruas (sai da loja e volta). Embaixo, "12 km · 22 min, ida e volta". Os botões Mapa, Satélite e Híbrido trocam as imagens; a escolha fica guardada no celular. O botão de mira mostra a rota inteira.
+- **Cartões:** cada pedido incluído vira um cartão na faixa de baixo. Arrastar a faixa para o lado leva o mapa até o cliente (o pino fica verde). Tocar num pino leva a faixa até o cartão dele. Tocar no cartão abre o pedido inteiro (Abrir no mapa, Ligar, WhatsApp, itens, Remover da rota). O botão com a seta abre a navegação direto.
+- **Reordenar:** com 2 ou mais pedidos, "Reordenar" › segure a alça (⋮⋮) e arraste, ou use as setas › os pinos mudam de número na hora › "Salvar ordem". A linha pelas ruas é refeita na ordem nova. "Cancelar" volta como estava.
+- **Adicionar pedido:** o botão verde embaixo abre o leitor do QR (igual à etapa 2).
+- **Sem internet para o OSRM:** a rota aparece em linha reta tracejada e a tela avisa "o caminho pelas ruas não respondeu agora".
+
+## Sair e concluir a entrega (11/12, D148): o motoboy fecha a rota pelo celular
+
+Como testar (no celular do motoboy, com 2 ou mais pedidos na rota):
+- **Sair para entrega:** embaixo, "+ Adicionar" e "Sair para entrega". Sair pede confirmação; depois os pedidos aparecem em "Saiu para entrega" no quadro da tela Pedidos e o cliente recebe o aviso. A rota não aceita pedido novo até terminar.
+- **Concluir entrega:** o botão verde embaixo vira "Concluir entrega #N" (o próximo da ordem; arrastar a faixa até outro cartão troca o pedido). A confirmação lembra o que cobrar e o troco. O cartão entregue fica cinza com ✓ e "Entregue às 14:32", o pino vira ✓ cinza e o próximo ganha o selo "Próxima". Também dá para concluir pela folha do pedido (tocar no cartão).
+- **Última entrega:** a rota fecha sozinha ("Rota concluída"), os números do dia sobem e a tela volta para montar a próxima.
+- **Cliente:** na página do pedido aparece a moto com a caixa de entrega e "Carlos está levando seu pedido"; depois, "Entregue por Carlos". Só o primeiro nome.
+- **Visual:** o valor a cobrar em verde e o troco em laranja (cartão e folha do pedido); pinos em gota com o número; linha da rota mais fina; Híbrido = satélite + nomes das ruas (de perto, só os nomes; de longe, linhas finas esmaecidas).
+
+Ainda não: GPS ao vivo para a loja e o cliente (etapa 4), Central de Entregas (etapa 5) e histórico (etapa 6).
+

@@ -69,7 +69,10 @@ return static function (Roteador $r): void {
     $r->put('/api/entregador/estado', $entregador->estado(...));
     $r->post('/api/entregador/consultar', $entregador->consultar(...));
     $r->post('/api/entregador/paradas', $entregador->incluir(...));
+    $r->put('/api/entregador/paradas/ordem', $entregador->ordem(...));   // D147: a sequência dos clientes
     $r->delete('/api/entregador/paradas/{id}', $entregador->remover(...));
+    $r->post('/api/entregador/rota/sair', $entregador->sair(...));                   // D148: sair para entrega
+    $r->post('/api/entregador/paradas/{id}/entregue', $entregador->concluir(...));   // D148: concluir a entrega
 
     // Salão: atendimentos (a conta de cada cliente), os pedidos de cada um e o fechamento da conta
     $r->get('/api/admin/atendimentos', $atendimentos->listar(...));

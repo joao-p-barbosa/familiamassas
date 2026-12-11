@@ -16,7 +16,7 @@ final class EntregadorController
 {
     private const NIVEIS = ['admin', 'atendente'];
 
-    /** GET /api/entregador → {entregador, estado, numeros, rota} */
+    /** GET /api/entregador → {entregador, estado, numeros, loja, rota} */
     public function inicio(Requisicao $req): void
     {
         $usuario = Sessao::exigir($req, self::NIVEIS);
@@ -42,6 +42,27 @@ final class EntregadorController
     {
         $usuario = Sessao::exigir($req, self::NIVEIS, true);
         Resposta::json((new EntregaService())->incluir($usuario, $req->json()));
+    }
+
+    /** PUT /api/entregador/paradas/ordem {paradas: [ids na ordem nova]}: só com a rota ainda sendo montada (D147) */
+    public function ordem(Requisicao $req): void
+    {
+        $usuario = Sessao::exigir($req, self::NIVEIS, true);
+        Resposta::json((new EntregaService())->reordenar($usuario, $req->json()));
+    }
+
+    /** POST /api/entregador/rota/sair: a rota sai e os pedidos vão para "Saiu para entrega" (D148) */
+    public function sair(Requisicao $req): void
+    {
+        $usuario = Sessao::exigir($req, self::NIVEIS, true);
+        Resposta::json((new EntregaService())->sair($usuario));
+    }
+
+    /** POST /api/entregador/paradas/{id}/entregue: a entrega foi feita; a última fecha a rota (D148) */
+    public function concluir(Requisicao $req): void
+    {
+        $usuario = Sessao::exigir($req, self::NIVEIS, true);
+        Resposta::json((new EntregaService())->concluir($usuario, (int) $req->parametro('id')));
     }
 
     /** DELETE /api/entregador/paradas/{id}: só com a rota ainda sendo montada */

@@ -34,12 +34,19 @@ const pares = [
   ['texto-2', 'alerta-suave', 4.5, 'texto secundário sobre o cartão amarelo'],
   ['texto', 'perigo-suave', 4.5, 'texto sobre o cartão vermelho (30 min ou mais)'],
   ['texto-2', 'perigo-suave', 4.5, 'texto secundário sobre o cartão vermelho'],
+  ['sucesso', 'superficie-2', 4.5, 'valor a cobrar (verde) na caixa da cobrança'],
+  ['troco', 'superficie', 4.5, 'troco (laranja) sobre cartão'],
+  ['troco', 'superficie-2', 4.5, 'troco (laranja) na caixa da cobrança'],
   ['borda-forte', 'superficie', 3, 'borda de campo sobre cartão'],
   ['borda-forte', 'fundo', 3, 'borda de campo sobre o fundo'],
   ['foco', 'fundo', 3, 'anel de foco sobre o fundo'],
   ['foco', 'superficie', 3, 'anel de foco sobre cartão'],
 ];
-const fixos = [['#ffffff', 'perigo-fundo', 4.5, 'texto do botão de perigo']];
+const fixos = [
+  ['#ffffff', 'perigo-fundo', 4.5, 'texto do botão de perigo'],
+  ['#ffffff', 'mapa', 4.5, 'número do pino em foco no mapa'],
+  ['#ffffff', 'mapa-loja', 4.5, 'ícone do pino da loja no mapa'],
+];
 
 const luminancia = (hex) => {
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)

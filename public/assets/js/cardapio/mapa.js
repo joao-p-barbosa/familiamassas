@@ -52,38 +52,61 @@ const ESRI = 'Imagens © <a href="https://www.esri.com" target="_blank" rel="noo
 const CHAVE_CAMADA = 'fm_mapa_camada';
 
 /**
- * As imagens do mapa com o botão Ruas | Satélite (D119). A escolha fica guardada no aparelho.
- * Também usada pelo mapa do raio de entrega no painel. Devolve a camada de ruas (para avisar quando as imagens não carregam).
+ * As imagens do mapa com o botão de tipo (D119): por padrão Ruas | Satélite (o satélite já vem com as ruas e os nomes por cima).
+ * A escolha fica guardada no aparelho. Também usada pelo mapa do raio de entrega e pelo app do entregador, que mostra
+ * Mapa | Satélite | Híbrido (D147, D148): `imagem` é a foto sozinha; `hibrido` é a foto só com os nomes das ruas;
+ * `satelite` é a foto com as ruas, as divisas e os nomes dos lugares.
+ * Devolve a camada de ruas (para avisar quando as imagens não carregam).
+ * @param {{ tipos?: Array<[('ruas'|'imagem'|'hibrido'|'satelite'), string]>, chave?: string, posicao?: string }} opcoes
  */
-export function camadasDoMapa(L, map) {
+export function camadasDoMapa(L, map, { tipos = [['ruas', 'Ruas'], ['satelite', 'Satélite']], chave = CHAVE_CAMADA, posicao = 'topleft' } = {}) {
   const ruas = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { referrerPolicy: 'origin', maxZoom: 19, attribution: OSM });
   const esri = (servico, opcoes = {}) => L.tileLayer(`https://server.arcgisonline.com/ArcGIS/rest/services/${servico}/MapServer/tile/{z}/{y}/{x}`, { maxZoom: 19, maxNativeZoom: 18, ...opcoes });
-  const satelite = L.layerGroup([
-    esri('World_Imagery', { attribution: ESRI }),
-    esri('Reference/World_Transportation'),
-    esri('Reference/World_Boundaries_and_Places'),
-  ]);
-  let atual = 'ruas';
-  try { atual = localStorage.getItem(CHAVE_CAMADA) === 'satelite' ? 'satelite' : 'ruas'; } catch { /* sem armazenamento: começa em Ruas */ }
-  (atual === 'satelite' ? satelite : ruas).addTo(map);
+  const fabricas = {
+    ruas: () => ruas,
+    imagem: () => esri('World_Imagery', { attribution: ESRI }),
+    satelite: () => L.layerGroup([
+      esri('World_Imagery', { attribution: ESRI }),
+      esri('Reference/World_Transportation'),
+      esri('Reference/World_Boundaries_and_Places'),
+    ]),
+    // Híbrido limpo (D148, pedido do dono): a foto e os nomes das ruas, sem divisas nem nomes de bairro e cidade. De perto
+    // (zoom 16+) a camada de ruas da Esri só tem os nomes; de longe ela traz linhas finas, que ficam esmaecidas.
+    hibrido: () => {
+      const nomes = esri('Reference/World_Transportation');
+      const ajustar = () => nomes.setOpacity(map.getZoom() >= 16 ? 1 : 0.45);
+      map.on('zoomend', ajustar);
+      ajustar();
+      return L.layerGroup([esri('World_Imagery', { attribution: ESRI }), nomes]);
+    },
+  };
+  const camadas = {};
+  const camada = (id) => (camadas[id] ??= fabricas[id]());
+  const ids = tipos.map(([id]) => id);
+  let atual = ids[0];
+  try {
+    const guardada = localStorage.getItem(chave);
+    if (ids.includes(guardada)) atual = guardada;
+  } catch { /* sem armazenamento: começa no primeiro tipo */ }
+  camada(atual).addTo(map);
 
   const Botao = L.Control.extend({
-    options: { position: 'topleft' },
+    options: { position: posicao },
     onAdd() {
       const caixa = L.DomUtil.create('div', 'mapa__camadas');
       caixa.setAttribute('role', 'group');
       caixa.setAttribute('aria-label', 'Tipo de mapa');
-      caixa.innerHTML = [['ruas', 'Ruas'], ['satelite', 'Satélite']]
+      caixa.innerHTML = tipos
         .map(([id, nome]) => `<button type="button" data-camada="${id}" aria-pressed="${id === atual}">${nome}</button>`).join('');
       L.DomEvent.disableClickPropagation(caixa);
       caixa.addEventListener('click', (e) => {
         const botao = e.target.closest('[data-camada]');
         if (!botao || botao.dataset.camada === atual) return;
-        map.removeLayer(atual === 'satelite' ? satelite : ruas);
+        map.removeLayer(camada(atual));
         atual = botao.dataset.camada;
-        (atual === 'satelite' ? satelite : ruas).addTo(map);
+        camada(atual).addTo(map);
         caixa.querySelectorAll('[data-camada]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.camada === atual)));
-        try { localStorage.setItem(CHAVE_CAMADA, atual); } catch { /* sem armazenamento */ }
+        try { localStorage.setItem(chave, atual); } catch { /* sem armazenamento */ }
       });
       return caixa;
     },

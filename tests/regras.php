@@ -787,6 +787,7 @@ conferir('Usuários lê os perfis (para escolher o de cada pessoa), mas só a te
 
 echo "\nAPP DO ENTREGADOR: INÍCIO E INCLUSÃO POR QR (D146)\n";
 $entregas = new App\Services\EntregaService();
+App\Services\LinhaDaRota::$transporte = static fn (string $url): ?string => null;   // sem internet nos testes (D147)
 $rotasRepo = new App\Repositories\RotaRepository();
 $pedidosRepoE = new App\Repositories\PedidoRepository();
 $perfilMoto = $porNome('Entregador');
@@ -851,6 +852,90 @@ $pdoE->prepare('UPDATE rota_paradas SET ativa = 0 WHERE rota_id = ?')->execute([
 $gestao->apagar($ze['id'], $proprietario);
 $gestao->apagar($lu['id'], $proprietario);
 conferir('Apagar o entregador mantém a rota no histórico (sem o nome)', [$rotasRepo->porId($rotaZe['id'])['status'], $rotasRepo->porId($rotaZe['id'])['entregador_id']], ['encerrada', null]);
+
+echo "\nAPP DO ENTREGADOR: MAPA E ORDEM DA ROTA (D147)\n";
+$chamadasOsrm = [];
+App\Services\LinhaDaRota::$transporte = static function (string $url) use (&$chamadasOsrm): ?string {
+    $chamadasOsrm[] = $url;
+    return json_encode(['code' => 'Ok', 'routes' => [['distance' => 7849.6, 'duration' => 1925.0,
+        'geometry' => ['type' => 'LineString', 'coordinates' => [[-46.633301234, -23.55051111], [-46.64, -23.56], [-46.633301234, -23.55051111]]]]]]);
+};
+conferir('Trocar a ordem é do app do entregador', Acesso::telasDaRota('PUT', '/api/entregador/paradas/ordem'), ['entregas']);
+$bia = $gestao->criar(['nome' => 'Bia Rodrigues', 'login' => 'bia.moto', 'perfil_id' => $perfilMoto['id'], 'senha' => 'senha-forte-6']);
+$biaU = $usuariosRepo->porId($bia['id']);
+$noMapa = static fn (float $lat, float $lng): array => ['tipo' => 'entrega', 'endereco' => ['rua' => 'Rua das Flores', 'numero' => '10', 'bairro' => 'Centro', 'lat' => $lat, 'lng' => $lng]] + $base;
+$pM1 = $pedidos->criar($noMapa(-23.5600, -46.6400));
+$pM2 = $pedidos->criar($noMapa(-23.5700, -46.6500));
+$pM3 = $pedidos->criar(['tipo' => 'entrega', 'endereco' => $endE] + $base);   // sem ponto no mapa
+$soUm = $entregas->incluir($biaU, ['codigo' => $pM1['codigo'], 'chave' => 'teste-mapa-0001']);
+conferir('Sem o local da loja marcado: a tela vem sem a loja e um cliente só não faz linha', [$soUm['loja'], $soUm['rota']['linha'], count($chamadasOsrm)], [null, null, 0]);
+(new App\Repositories\ConfigRepository())->salvar(['loja_lat' => '-23.5505', 'loja_lng' => '-46.6333']);
+$entregas->incluir($biaU, ['codigo' => $pM2['codigo'], 'chave' => 'teste-mapa-0002']);
+$comM3 = $entregas->incluir($biaU, ['codigo' => $pM3['codigo'], 'chave' => 'teste-mapa-0003']);
+$ultimaOsrm = (string) end($chamadasOsrm);
+conferir('A linha sai da loja, passa pelos clientes na ordem e volta (o cliente sem ponto fica de fora); só vão coordenadas', [
+    $comM3['loja'],
+    str_contains($ultimaOsrm, '/route/v1/driving/-46.633300,-23.550500;-46.640000,-23.560000;-46.650000,-23.570000;-46.633300,-23.550500?'),
+    str_contains($ultimaOsrm, 'Flores') || str_contains($ultimaOsrm, 'Teste'),
+], [['lat' => -23.5505, 'lng' => -46.6333], true, false]);
+conferir('A linha (com 5 casas), a distância e o tempo previstos vêm com a rota', [$comM3['rota']['linha']['coordinates'][0], $comM3['rota']['km_previsto'], $comM3['rota']['min_previsto']], [[-46.6333, -23.55051], 7.8, 32]);
+$idsM = array_map(static fn (array $p): int => $p['id'], $comM3['rota']['paradas']);
+$reordenada = $entregas->reordenar($biaU, ['paradas' => [$idsM[2], $idsM[1], $idsM[0]]]);
+conferir('Reordenar: a sequência nova vale, a ordem fica "manual" e a linha é refeita nela', [
+    array_map(static fn (array $p): array => [$p['ordem'], $p['pedido']['id']], $reordenada['rota']['paradas']),
+    $reordenada['rota']['ordem_fonte'],
+    str_contains((string) end($chamadasOsrm), '-46.633300,-23.550500;-46.650000,-23.570000;-46.640000,-23.560000;-46.633300,-23.550500?'),
+], [[[1, $pM3['id']], [2, $pM2['id']], [3, $pM1['id']]], 'manual', true]);
+conferir('Lista que não bate com a rota (faltando, sobrando, repetida), id que não é número e pedido sem lista', [
+    codigoDoErro(fn () => $entregas->reordenar($biaU, ['paradas' => [$idsM[0], $idsM[1]]])),
+    codigoDoErro(fn () => $entregas->reordenar($biaU, ['paradas' => [...$idsM, 999999]])),
+    codigoDoErro(fn () => $entregas->reordenar($biaU, ['paradas' => [$idsM[0], $idsM[0], $idsM[1]]])),
+    codigoDoErro(fn () => $entregas->reordenar($biaU, ['paradas' => [(string) $idsM[0], $idsM[1], $idsM[2]]])),
+    codigoDoErro(fn () => $entregas->reordenar($biaU, [])),
+], ['409 ordem_desatualizada', '409 ordem_desatualizada', '409 ordem_desatualizada', '422 validacao', '422 validacao']);
+conferir('Quem não tem rota aberta não mexe na rota de outra pessoa', codigoDoErro(fn () => $entregas->reordenar($usuariosRepo->porId(1), ['paradas' => $idsM])), '404 nao_encontrado');
+App\Services\LinhaDaRota::$transporte = static fn (string $url): ?string => null;
+$semLinha = $entregas->reordenar($biaU, ['paradas' => $idsM]);
+conferir('OSRM fora do ar: a ordem vale mesmo assim e a linha fica vazia (o app liga os pontos em linha reta)', [array_map(static fn (array $p): int => $p['pedido']['id'], $semLinha['rota']['paradas']), $semLinha['rota']['linha'], $semLinha['rota']['km_previsto']], [[$pM1['id'], $pM2['id'], $pM3['id']], null, null]);
+App\Services\LinhaDaRota::$transporte = static fn (string $url): ?string => json_encode(['code' => 'NoRoute', 'message' => 'Impossible route']);
+conferir('Resposta de erro do OSRM e ponto só não viram linha', [App\Services\LinhaDaRota::calcular([['lat' => -23.5, 'lng' => -46.6], ['lat' => -23.6, 'lng' => -46.7]]), App\Services\LinhaDaRota::calcular([['lat' => -23.5, 'lng' => -46.6]])], [null, null]);
+App\Services\LinhaDaRota::$transporte = static fn (string $url): ?string => null;
+$rotaBia = $rotasRepo->abertaDe($bia['id']);
+$pdoE->prepare("UPDATE rotas SET status = 'em_rota', iniciada_em = ? WHERE id = ?")->execute([App\Core\Relogio::agora(), $rotaBia['id']]);
+conferir('Rota que já saiu não muda de ordem', codigoDoErro(fn () => $entregas->reordenar($biaU, ['paradas' => $idsM])), '409 rota_em_andamento');
+$pdoE->prepare("UPDATE rotas SET status = 'encerrada', encerrada_em = ? WHERE id = ?")->execute([App\Core\Relogio::agora(), $rotaBia['id']]);
+$pdoE->prepare('UPDATE rota_paradas SET ativa = 0 WHERE rota_id = ?')->execute([$rotaBia['id']]);
+(new App\Repositories\ConfigRepository())->salvar(['loja_lat' => '', 'loja_lng' => '']);
+$gestao->apagar($bia['id'], $proprietario);
+
+echo "\nAPP DO ENTREGADOR: SAIR E CONCLUIR AS ENTREGAS (D148)\n";
+conferir('Sair e concluir são do app do entregador', [Acesso::telasDaRota('POST', '/api/entregador/rota/sair'), Acesso::telasDaRota('POST', '/api/entregador/paradas/7/entregue')], [['entregas'], ['entregas']]);
+$duda = $gestao->criar(['nome' => 'Duda Souza', 'login' => 'duda.moto', 'perfil_id' => $perfilMoto['id'], 'senha' => 'senha-forte-7']);
+$dudaU = $usuariosRepo->porId($duda['id']);
+conferir('Sem rota aberta: sair e concluir respondem que não há rota', [codigoDoErro(fn () => $entregas->sair($dudaU)), codigoDoErro(fn () => $entregas->concluir($dudaU, 1))], ['404 nao_encontrado', '404 nao_encontrado']);
+$pS1 = $pedidos->criar(['tipo' => 'entrega', 'endereco' => $endE] + $base);
+$pS2 = $pedidos->criar(['tipo' => 'entrega', 'endereco' => $endE] + $base);
+$pS3 = $pedidos->criar(['tipo' => 'entrega', 'endereco' => $endE] + $base);
+$pedidos->mudarStatus($pS2['id'], 'pronto', null, ['id' => 1]);
+$entregas->incluir($dudaU, ['codigo' => $pS1['codigo'], 'chave' => 'teste-sair-0001']);
+$entregas->incluir($dudaU, ['codigo' => $pS2['codigo'], 'chave' => 'teste-sair-0002']);
+$montadaD = $entregas->incluir($dudaU, ['codigo' => $pS3['codigo'], 'chave' => 'teste-sair-0003']);
+conferir('Antes de sair não dá para concluir; o acompanhamento ainda não mostra entregador', [codigoDoErro(fn () => $entregas->concluir($dudaU, $montadaD['rota']['paradas'][0]['id'])), $pedidos->publico($pedidosRepoE->porId($pS2['id']))['entregador']], ['409 rota_nao_saiu', null]);
+$pedidos->mudarStatus($pS1['id'], 'cancelado', 'Cliente desistiu', ['id' => 1]);
+conferir('Pedido cancelado dentro da rota segura a saída (a sacola volta ao balcão antes)', [codigoDoErro(fn () => $entregas->sair($dudaU)), $rotasRepo->abertaDe($duda['id'])['status']], ['409 pedido_cancelado', 'montando']);
+$entregas->remover($dudaU, $montadaD['rota']['paradas'][0]['id']);
+$saiuD = $entregas->sair($dudaU);
+conferir('Sair: a rota fica "em rota", o estado também, e os pedidos vão para "Saiu para entrega" (do "Recebido" e do "Pronto")', [$saiuD['rota']['status'], $saiuD['estado'], $pedidosRepoE->porId($pS2['id'])['status'], $pedidosRepoE->porId($pS3['id'])['status'], $saiuD['rota']['iniciada_em'] !== null], ['em_rota', 'em_rota', 'saiu_entrega', 'saiu_entrega', true]);
+conferir('O mesmo toque de sair repetido não muda nada; rota que saiu não recebe pedido', [$entregas->sair($dudaU)['rota']['status'], codigoDoErro(fn () => $entregas->incluir($dudaU, ['codigo' => $pS1['codigo'], 'chave' => 'teste-sair-0004']))], ['em_rota', '409 pedido_cancelado']);
+conferir('O cliente vê só o primeiro nome de quem está levando o pedido', $pedidos->publico($pedidosRepoE->porId($pS2['id']))['entregador'], ['nome' => 'Duda']);
+$psD = $saiuD['rota']['paradas'];
+$umD = $entregas->concluir($dudaU, $psD[0]['id']);
+conferir('Concluir a primeira: a parada fica entregue (com a hora), o pedido "Concluído" e a rota continua', [$umD['rota']['paradas'][0]['status'], $umD['rota']['paradas'][0]['concluida_em'] !== null, $pedidosRepoE->porId($psD[0]['pedido']['id'])['status'], $umD['rota']['status'], $umD['numeros']['entregues'], $umD['numeros']['pendentes']], ['entregue', true, 'concluido', 'em_rota', 1, 1]);
+conferir('Concluir de novo a mesma entrega não conta duas vezes; parada que não é da rota', [$entregas->concluir($dudaU, $psD[0]['id'])['numeros']['entregues'], codigoDoErro(fn () => $entregas->concluir($dudaU, 999999))], [1, '404 nao_encontrado']);
+$fimD = $entregas->concluir($dudaU, $psD[1]['id']);
+conferir('A última entrega fecha a rota: some da tela, conta como rota feita, o pedido fica livre e a disponibilidade volta a ser a que ele marcou', [$fimD['rota'], $fimD['estado'], $fimD['numeros'], $rotasRepo->paradaAtivaDoPedido($psD[1]['pedido']['id']), $pedidosRepoE->porId($psD[1]['pedido']['id'])['status']], [null, 'indisponivel', ['entregues' => 2, 'pendentes' => 0, 'rotas_concluidas' => 1], null, 'concluido']);
+conferir('Depois de entregue, o acompanhamento ainda diz quem entregou', $pedidos->publico($pedidosRepoE->porId($psD[1]['pedido']['id']))['entregador'], ['nome' => 'Duda']);
+$gestao->apagar($duda['id'], $proprietario);
 
 echo "\nQR DA COMANDA (D146)\n";
 use App\Helpers\QrCode;

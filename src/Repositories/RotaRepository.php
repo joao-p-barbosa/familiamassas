@@ -108,6 +108,61 @@ final class RotaRepository
     }
 
     /**
+     * A ordem que o entregador montou (D147): $paradaIds na sequência nova, já conferidos pelo serviço (são exatamente as
+     * paradas desta rota). A ordem passa a ser "manual".
+     * @param list<int> $paradaIds
+     */
+    public function reordenar(\PDO $pdo, int $rotaId, array $paradaIds): void
+    {
+        $sql = $pdo->prepare('UPDATE rota_paradas SET ordem = ? WHERE id = ? AND rota_id = ?');
+        foreach (array_values($paradaIds) as $i => $id) {
+            $sql->execute([$i + 1, $id, $rotaId]);
+        }
+        $pdo->prepare("UPDATE rotas SET ordem_fonte = 'manual', atualizado_em = ? WHERE id = ?")->execute([Relogio::agora(), $rotaId]);
+    }
+
+    /** A rota sai (D148): de "montando" para "em rota". false = já tinha saído (o mesmo toque chegou duas vezes). */
+    public function iniciar(\PDO $pdo, int $rotaId): bool
+    {
+        $agora = Relogio::agora();
+        $sql = $pdo->prepare("UPDATE rotas SET status = 'em_rota', iniciada_em = ?, atualizado_em = ? WHERE id = ? AND status = 'montando'");
+        $sql->execute([$agora, $agora, $rotaId]);
+        return $sql->rowCount() === 1;
+    }
+
+    /** A entrega da parada foi feita (D148). false = ela já estava concluída. */
+    public function concluirParada(\PDO $pdo, int $paradaId, int $rotaId): bool
+    {
+        $agora = Relogio::agora();
+        $sql = $pdo->prepare("UPDATE rota_paradas SET status = 'entregue', concluida_em = ? WHERE id = ? AND rota_id = ? AND status = 'pendente'");
+        $sql->execute([$agora, $paradaId, $rotaId]);
+        $pdo->prepare('UPDATE rotas SET atualizado_em = ? WHERE id = ?')->execute([$agora, $rotaId]);
+        return $sql->rowCount() === 1;
+    }
+
+    public function contarPendentes(\PDO $pdo, int $rotaId): int
+    {
+        $sql = $pdo->prepare("SELECT COUNT(*) FROM rota_paradas WHERE rota_id = ? AND status = 'pendente'");
+        $sql->execute([$rotaId]);
+        return (int) $sql->fetchColumn();
+    }
+
+    /** Fecha a rota: as paradas deixam de ser "ativas" e os pedidos podem entrar em outra rota (se voltarem a sair). */
+    public function encerrar(\PDO $pdo, int $rotaId): void
+    {
+        $agora = Relogio::agora();
+        $pdo->prepare("UPDATE rotas SET status = 'encerrada', encerrada_em = ?, atualizado_em = ? WHERE id = ?")->execute([$agora, $agora, $rotaId]);
+        $pdo->prepare('UPDATE rota_paradas SET ativa = 0 WHERE rota_id = ?')->execute([$rotaId]);
+    }
+
+    /** A linha da rota pelas ruas (OSRM) com a distância e o tempo previstos; null apaga (o app desenha linhas retas). */
+    public function guardarLinha(int $rotaId, ?array $linha): void
+    {
+        Banco::conexao()->prepare('UPDATE rotas SET linha_geojson = ?, km_previsto = ?, min_previsto = ? WHERE id = ?')
+            ->execute([$linha['geojson'] ?? null, $linha['km'] ?? null, $linha['min'] ?? null, $rotaId]);
+    }
+
+    /**
      * Grava o evento uma vez só: a mesma chave (gerada no celular) repetida não grava de novo e devolve false.
      * @param array<string,mixed> $dados
      */

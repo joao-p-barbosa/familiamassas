@@ -1,5 +1,5 @@
 <?php
-// Serviços externos: WhatsApp, conector por QR code, IA (OpenRouter), iFood e Google Maps.
+// Serviços externos: WhatsApp, conector por QR code, IA (OpenRouter), iFood, Google Maps e OSRM (a linha da rota).
 // Lido por App\Core\Config::get('servicos.<grupo>.<chave>').
 declare(strict_types=1);
 
@@ -32,5 +32,8 @@ return [
     ],
     'google_maps' => [
         'api_key' => Env::get('GOOGLE_MAPS_API_KEY'),         // vazio: busca de endereço pelo OpenStreetMap
+    ],
+    'osrm' => [
+        'url' => Env::get('OSRM_URL'),                        // vazio: https://router.project-osrm.org (D147, a linha da rota)
     ],
 ];
