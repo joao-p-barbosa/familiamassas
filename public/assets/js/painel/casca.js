@@ -46,14 +46,15 @@ $('#botao-sair')?.addEventListener('click', async () => {
  * Devolve uma Promise: true se confirmou, false se desistiu.
  * @param {{ titulo: string, texto?: string, confirmar: string, perigo?: boolean }} opcoes
  */
-export function confirmar({ titulo, texto = '', confirmar: rotulo, perigo = false }) {
+/** lista: linhas numeradas abaixo do texto (a sequência da rota antes de sair, D149). Só texto; o esc() é aqui. */
+export function confirmar({ titulo, texto = '', lista = [], confirmar: rotulo, perigo = false }) {
   const dialogo = $('#folha-dialogo');
   dialogo.innerHTML = `
     <header class="folha__topo">
       <h2 class="folha__titulo" id="folha-dialogo-titulo">${esc(titulo)}</h2>
       <button type="button" class="botao botao--fantasma botao--icone" data-fechar aria-label="Fechar">${icone('fechar')}</button>
     </header>
-    ${texto ? `<div class="folha__corpo"><p>${esc(texto)}</p></div>` : ''}
+    ${texto || lista.length ? `<div class="folha__corpo">${texto ? `<p>${esc(texto)}</p>` : ''}${lista.length ? `<ol class="folha__lista">${lista.map((l) => `<li>${esc(l)}</li>`).join('')}</ol>` : ''}</div>` : ''}
     <footer class="folha__rodape folha__rodape--acoes">
       <button type="button" class="botao botao--secundario" data-fechar>Voltar</button>
       <button type="button" class="botao ${perigo ? 'botao--perigo' : ''}" id="dialogo-confirmar">${esc(rotulo)}</button>

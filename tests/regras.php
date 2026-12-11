@@ -788,6 +788,7 @@ conferir('Usuários lê os perfis (para escolher o de cada pessoa), mas só a te
 echo "\nAPP DO ENTREGADOR: INÍCIO E INCLUSÃO POR QR (D146)\n";
 $entregas = new App\Services\EntregaService();
 App\Services\LinhaDaRota::$transporte = static fn (string $url): ?string => null;   // sem internet nos testes (D147)
+App\Services\Geocodificador::$transporte = static fn (string $url, ?string $corpo = null): ?string => null;   // nem para achar o ponto pelo endereço (D149)
 $rotasRepo = new App\Repositories\RotaRepository();
 $pedidosRepoE = new App\Repositories\PedidoRepository();
 $perfilMoto = $porNome('Entregador');
@@ -936,6 +937,81 @@ $fimD = $entregas->concluir($dudaU, $psD[1]['id']);
 conferir('A última entrega fecha a rota: some da tela, conta como rota feita, o pedido fica livre e a disponibilidade volta a ser a que ele marcou', [$fimD['rota'], $fimD['estado'], $fimD['numeros'], $rotasRepo->paradaAtivaDoPedido($psD[1]['pedido']['id']), $pedidosRepoE->porId($psD[1]['pedido']['id'])['status']], [null, 'indisponivel', ['entregues' => 2, 'pendentes' => 0, 'rotas_concluidas' => 1], null, 'concluido']);
 conferir('Depois de entregue, o acompanhamento ainda diz quem entregou', $pedidos->publico($pedidosRepoE->porId($psD[1]['pedido']['id']))['entregador'], ['nome' => 'Duda']);
 $gestao->apagar($duda['id'], $proprietario);
+
+echo "\nAPP DO ENTREGADOR: ORDEM SUGERIDA E PONTO PELO ENDEREÇO (D149)\n";
+use App\Services\SequenciaDaRota;
+App\Services\LinhaDaRota::$transporte = static fn (string $url): ?string => null;
+$lojaS = ['lat' => -23.5505, 'lng' => -46.6333];
+// Na mesma rua que a loja: A e C a leste (1 e 2 km), B e D a oeste (1,1 e 2,2 km). Pela distância de cada um até a loja a
+// ordem seria A, B, C, D: vai e volta de um lado para o outro. A boa passa por um lado e depois pelo outro.
+$ladoS = static fn (array $ids, array $leste): string => implode('', array_map(static fn (int $id): string => in_array($id, $leste, true) ? 'L' : 'O', $ids));
+$trocasDeLado = static fn (string $lados): int => count(array_filter(range(1, max(1, strlen($lados) - 1)), static fn (int $i): bool => $i < strlen($lados) && $lados[$i] !== $lados[$i - 1]));
+$retaS = SequenciaDaRota::sugerir([
+    ['id' => 1, 'lat' => -23.5505, 'lng' => -46.6233], ['id' => 2, 'lat' => -23.5505, 'lng' => -46.6443],
+    ['id' => 3, 'lat' => -23.5505, 'lng' => -46.6133], ['id' => 4, 'lat' => -23.5505, 'lng' => -46.6553],
+], $lojaS);
+conferir('Sem o OSRM, em linha reta: passa por um lado da loja e depois pelo outro (não pela distância de cada um até a loja)', [$retaS['fonte'], $trocasDeLado($ladoS($retaS['ids'], [1, 3])), count($retaS['ids'])], ['linha_reta', 1, 4]);
+$tabelaS = [];
+App\Services\LinhaDaRota::$transporte = static function (string $url) use (&$tabelaS): ?string {
+    $tabelaS[] = $url;
+    // Tempos de carro (s): a mão única faz ir de 3 para 1 ser rápido e de 1 para 3 demorar; o melhor é loja → 3 → 1 → 2 → loja.
+    return str_contains($url, '/table/') ? json_encode(['code' => 'Ok', 'durations' => [
+        [0, 300, 300, 100], [300, 0, 100, 900], [100, 900, 0, 900], [900, 900, 300, 0],
+    ]]) : null;
+};
+$osrmS = SequenciaDaRota::sugerir([['id' => 11, 'lat' => -23.56, 'lng' => -46.64], ['id' => 12, 'lat' => -23.57, 'lng' => -46.65], ['id' => 13, 'lat' => -23.58, 'lng' => -46.66]], $lojaS);
+conferir('Com o OSRM: usa o tempo de carro de verdade (mão única incluída), um pedido só, só com coordenadas', [$osrmS['ids'], $osrmS['fonte'], count($tabelaS), str_contains($tabelaS[0], '/table/v1/driving/-46.633300,-23.550500;-46.640000,-23.560000;')], [[13, 11, 12], 'osrm', 1, true]);
+App\Services\LinhaDaRota::$transporte = static fn (string $url): ?string => json_encode(['code' => 'Ok', 'durations' => [[0, null], [null, 0]]]);
+conferir('Ponto que não cai numa rua (tempo vazio): volta para a conta em linha reta', SequenciaDaRota::sugerir([['id' => 1, 'lat' => -23.56, 'lng' => -46.64], ['id' => 2, 'lat' => -23.57, 'lng' => -46.65]], $lojaS)['fonte'], 'linha_reta');
+App\Services\LinhaDaRota::$transporte = static fn (string $url): ?string => null;
+$linhaS = [];
+foreach ([7, 2, 10, 4, 1, 9, 3, 6, 8, 5] as $k) {
+    $linhaS[] = ['id' => $k, 'lat' => -23.5505, 'lng' => -46.6333 + $k * 0.004];   // 10 clientes enfileirados a leste da loja
+}
+$muitosS = SequenciaDaRota::sugerir($linhaS, $lojaS);
+conferir('Mais de 8 clientes (vizinho mais próximo + 2-opt): enfileirados, vai até o último e volta sem idas e vindas', in_array($muitosS['ids'], [range(1, 10), range(10, 1)], true), true);
+conferir('Um cliente só (ou nenhum) não pergunta nada ao OSRM', [SequenciaDaRota::sugerir([['id' => 5, 'lat' => -23.56, 'lng' => -46.64]], $lojaS)['ids'], SequenciaDaRota::sugerir([], $lojaS)['ids']], [[5], []]);
+
+conferir('Voltar à ordem sugerida é do app do entregador', Acesso::telasDaRota('POST', '/api/entregador/rota/sugerir'), ['entregas']);
+(new App\Repositories\ConfigRepository())->salvar(['loja_lat' => '-23.5505', 'loja_lng' => '-46.6333']);
+$teo = $gestao->criar(['nome' => 'Teo Lima', 'login' => 'teo.moto', 'perfil_id' => $perfilMoto['id'], 'senha' => 'senha-forte-8']);
+$teoU = $usuariosRepo->porId($teo['id']);
+conferir('Sem rota aberta não há ordem para sugerir', codigoDoErro(fn () => $entregas->sugerir($teoU)), '404 nao_encontrado');
+$naRua = static fn (float $lng): array => ['tipo' => 'entrega', 'endereco' => ['rua' => 'Rua Reta', 'numero' => '1', 'bairro' => 'Centro', 'lat' => -23.5505, 'lng' => $lng]] + $base;
+$pA = $pedidos->criar($naRua(-46.6233));
+$pB = $pedidos->criar($naRua(-46.6443));
+$pC = $pedidos->criar($naRua(-46.6133));
+$pD = $pedidos->criar($naRua(-46.6553));
+foreach ([$pA, $pB, $pC, $pD] as $i => $p) {
+    $rotaT = $entregas->incluir($teoU, ['codigo' => $p['codigo'], 'chave' => 'teste-sugerir-000' . $i]);
+}
+$idsDoPedido = static fn (array $tela): array => array_map(static fn (array $p): int => $p['pedido']['id'], $tela['rota']['paradas']);
+conferir('Incluir na ordem A, B, C, D: a rota já vem na ordem sugerida (um lado, depois o outro) e diz de onde ela veio', [$trocasDeLado($ladoS($idsDoPedido($rotaT), [$pA['id'], $pC['id']])), $rotaT['rota']['ordem_fonte']], [1, 'linha_reta']);
+$sugeridaT = $idsDoPedido($rotaT);
+$paradasT = array_map(static fn (array $p): int => $p['id'], $rotaT['rota']['paradas']);
+$manualT = $entregas->reordenar($teoU, ['paradas' => array_reverse($paradasT)]);
+App\Services\Geocodificador::$transporte = static fn (string $url, ?string $corpo = null): ?string => str_contains($url, '/search') ? json_encode([['lat' => '-23.5505', 'lon' => '-46.6400']]) : null;
+$pE = $pedidos->criar(['tipo' => 'entrega', 'endereco' => ['rua' => 'Rua Sem Pin', 'numero' => '50', 'bairro' => 'Centro']] + $base);
+conferir('Pedido sem ponto no mapa (endereço digitado)', $pedidosRepoE->porId($pE['id'])['entrega_lat'], null);
+$comE = $entregas->incluir($teoU, ['codigo' => $pE['codigo'], 'chave' => 'teste-sugerir-0010']);
+conferir('Depois que o entregador mexeu, a ordem dele fica: o pedido novo entra no fim', [$idsDoPedido($comE), $comE['rota']['ordem_fonte']], [[...array_reverse($sugeridaT), $pE['id']], 'manual']);
+conferir('Geocodificação: o pedido sem ponto ganha o ponto pelo endereço escrito ao entrar na rota', [$pedidosRepoE->porId($pE['id'])['entrega_lat'], $pedidosRepoE->porId($pE['id'])['entrega_lng'], $comE['rota']['paradas'][4]['pedido']['ponto']], [-23.5505, -46.64, ['lat' => -23.5505, 'lng' => -46.64]]);
+conferir('O pin que o cliente mandou nunca é trocado', [$pedidosRepoE->preencherPonto($pA['id'], -1.0, -1.0), $pedidosRepoE->porId($pA['id'])['entrega_lat']], [false, -23.5505]);
+$voltaT = $entregas->sugerir($teoU);
+conferir('"Usar a ordem sugerida": volta para a do sistema (com o pedido novo no lugar dele) e registra o pedido', [$trocasDeLado($ladoS(array_slice($idsDoPedido($voltaT), 0), [$pA['id'], $pC['id']])), count($voltaT['rota']['paradas']), $voltaT['rota']['ordem_fonte'], $rotasRepo->eventoExiste('sugeriu-' . $voltaT['rota']['id'] . '-x')], [1, 5, 'linha_reta', false]);
+$eventosT = $pdoE->prepare("SELECT COUNT(*) FROM entrega_eventos WHERE rota_id = ? AND tipo = 'sugeriu'");
+$eventosT->execute([$voltaT['rota']['id']]);
+$sugeriuT = (int) $eventosT->fetchColumn();
+$eventosT->closeCursor();   // leitura aberta no SQLite segura a trava e os testes de concorrência lá embaixo esperam
+conferir('O pedido de ordem sugerida fica no histórico da rota', $sugeriuT, 1);
+App\Services\Geocodificador::$transporte = static fn (string $url, ?string $corpo = null): ?string => null;
+$entregas->sair($teoU);
+conferir('Rota que já saiu não volta para a ordem sugerida (a escolhida vale até o fim)', codigoDoErro(fn () => $entregas->sugerir($teoU)), '409 rota_em_andamento');
+$rotaTeo = $rotasRepo->abertaDe($teo['id']);
+$pdoE->prepare("UPDATE rotas SET status = 'encerrada', encerrada_em = ? WHERE id = ?")->execute([App\Core\Relogio::agora(), $rotaTeo['id']]);
+$pdoE->prepare('UPDATE rota_paradas SET ativa = 0 WHERE rota_id = ?')->execute([$rotaTeo['id']]);
+(new App\Repositories\ConfigRepository())->salvar(['loja_lat' => '', 'loja_lng' => '']);
+$gestao->apagar($teo['id'], $proprietario);
 
 echo "\nQR DA COMANDA (D146)\n";
 use App\Helpers\QrCode;

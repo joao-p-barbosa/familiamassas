@@ -95,7 +95,27 @@ final class EntregaService
             $this->conferirSePodeEntrar($this->pedidos->porId((int) $pedido['id']) ?? $pedido, $entregadorId);
             throw new ErroHttp(409, 'em_outra_rota', 'Outra pessoa acabou de incluir este pedido.');
         }
-        $this->refazerLinha($entregadorId);
+        $this->darPontoPeloEndereco($pedido);
+        $this->organizar($entregadorId);
+        return $this->inicio($usuario);
+    }
+
+    /**
+     * Volta para a ordem sugerida pelo sistema (D149): o entregador mexeu na sequência e quer a do sistema de novo. Só antes de
+     * sair; a mesma conta da inclusão (menor tempo total, da loja e de volta).
+     */
+    public function sugerir(array $usuario): array
+    {
+        $entregadorId = (int) $usuario['id'];
+        $rota = $this->rotas->abertaDe($entregadorId);
+        if ($rota === null) {
+            throw ErroHttp::naoEncontrado('Você não tem rota aberta.');
+        }
+        if ($rota['status'] !== 'montando') {
+            throw self::rotaComecou('Sua rota já começou: a ordem fica como está.');
+        }
+        $this->organizar($entregadorId, true);
+        Banco::transacao(fn (\PDO $pdo): bool => $this->rotas->registrarEvento($pdo, 'sugeriu-' . $rota['id'] . '-' . bin2hex(random_bytes(6)), 'sugeriu', $entregadorId, (int) $rota['id'], null));
         return $this->inicio($usuario);
     }
 
@@ -128,7 +148,7 @@ final class EntregaService
             $this->rotas->reordenar($pdo, (int) $rota['id'], $ids);
             $this->rotas->registrarEvento($pdo, 'ordem-' . $rota['id'] . '-' . bin2hex(random_bytes(6)), 'reordenou', $entregadorId, (int) $rota['id'], null, ['paradas' => $ids]);
         });
-        $this->refazerLinha($entregadorId);
+        $this->refazerLinha((int) $rota['id'], $this->paradasComPonto((int) $rota['id']));
         return $this->inicio($usuario);
     }
 
@@ -148,7 +168,7 @@ final class EntregaService
             throw ErroHttp::naoEncontrado('Este pedido não está na sua rota.');
         }
         Banco::transacao(fn (\PDO $pdo): bool => $this->rotas->registrarEvento($pdo, 'tirou-' . $paradaId . '-' . bin2hex(random_bytes(4)), 'tirou', $entregadorId, (int) $rota['id'], $removido));
-        $this->refazerLinha($entregadorId);
+        $this->organizar($entregadorId);
         return $this->inicio($usuario);
     }
 
@@ -271,24 +291,72 @@ final class EntregaService
      * Refaz a linha da rota aberta: sai da loja, passa pelos clientes na ordem e volta (D147). Cliente sem ponto no mapa fica
      * de fora da linha. Sem resposta do OSRM, a linha fica vazia e o app liga os pontos em linha reta.
      */
-    private function refazerLinha(int $entregadorId): void
+    /**
+     * Arruma a rota que está sendo montada depois de incluir ou tirar (D149): enquanto o entregador não mexeu na ordem, ela é a
+     * sugerida (SequenciaDaRota); depois que ele mexeu ("manual"), a dele fica e o pedido novo entra no fim. $forcar: o botão
+     * "Usar a ordem sugerida". Cliente sem ponto no mapa vai para o fim, na ordem em que estava. Por último, a linha pelas ruas.
+     */
+    private function organizar(int $entregadorId, bool $forcar = false): void
     {
         $rota = $this->rotas->abertaDe($entregadorId);
         if ($rota === null) {
             return;
         }
-        $pontos = [];
-        foreach ($this->rotas->paradas((int) $rota['id']) as $p) {
+        $paradas = $this->paradasComPonto((int) $rota['id']);
+        if ($rota['status'] === 'montando' && ($forcar || $rota['ordem_fonte'] !== 'manual')) {
+            $comPonto = array_values(array_filter($paradas, static fn (array $p): bool => $p['lat'] !== null));
+            $semPonto = array_values(array_filter($paradas, static fn (array $p): bool => $p['lat'] === null));
+            $sugestao = SequenciaDaRota::sugerir($comPonto, $this->pontoDaLoja());
+            $ids = [...$sugestao['ids'], ...array_column($semPonto, 'id')];
+            Banco::transacao(fn (\PDO $pdo) => $this->rotas->reordenar($pdo, (int) $rota['id'], $ids, $sugestao['fonte']));
+            $porId = array_column($paradas, null, 'id');
+            $paradas = array_map(static fn (int $id): array => $porId[$id], $ids);
+        }
+        $this->refazerLinha((int) $rota['id'], $paradas);
+    }
+
+    /** @return list<array{id: int, lat: ?float, lng: ?float}> as paradas da rota, na ordem, com o ponto do pedido no mapa */
+    private function paradasComPonto(int $rotaId): array
+    {
+        $lista = [];
+        foreach ($this->rotas->paradas($rotaId) as $p) {
             $pedido = $this->pedidos->porId($p['pedido_id']);
-            if ($pedido !== null && $pedido['entrega_lat'] !== null && $pedido['entrega_lng'] !== null) {
-                $pontos[] = ['lat' => (float) $pedido['entrega_lat'], 'lng' => (float) $pedido['entrega_lng']];
+            $tem = $pedido !== null && $pedido['entrega_lat'] !== null && $pedido['entrega_lng'] !== null;
+            $lista[] = ['id' => $p['id'], 'lat' => $tem ? (float) $pedido['entrega_lat'] : null, 'lng' => $tem ? (float) $pedido['entrega_lng'] : null];
+        }
+        return $lista;
+    }
+
+    /**
+     * Geocodificação (D149): o pedido que entra na rota sem ponto no mapa (endereço digitado, mapa que não achou na hora do
+     * pedido) ganha o ponto pelo endereço escrito, com a mesma busca da taxa por distância (D115: na cidade da loja, nada a
+     * mais de 60 km). Só preenche o vazio; não achou, o cartão continua avisando "Sem ponto no mapa".
+     */
+    private function darPontoPeloEndereco(array $pedido): void
+    {
+        if ($pedido['entrega_lat'] !== null || trim((string) $pedido['endereco_rua']) === '') {
+            return;
+        }
+        $ponto = (new TaxaDeEntrega())->pontoDoEndereco((string) $pedido['endereco_rua'], (string) $pedido['endereco_numero'], (string) $pedido['endereco_bairro']);
+        if ($ponto !== null) {
+            $this->pedidos->preencherPonto((int) $pedido['id'], $ponto['lat'], $ponto['lng']);
+        }
+    }
+
+    /** A linha pelas ruas: loja → clientes com ponto, na ordem → loja. */
+    private function refazerLinha(int $rotaId, array $paradas): void
+    {
+        $pontos = [];
+        foreach ($paradas as $p) {
+            if ($p['lat'] !== null) {
+                $pontos[] = ['lat' => $p['lat'], 'lng' => $p['lng']];
             }
         }
         $loja = $this->pontoDaLoja();
         if ($loja !== null && $pontos !== []) {
             $pontos = [$loja, ...$pontos, $loja];
         }
-        $this->rotas->guardarLinha((int) $rota['id'], LinhaDaRota::calcular($pontos));
+        $this->rotas->guardarLinha($rotaId, LinhaDaRota::calcular($pontos));
     }
 
     // ---------- Regras ----------

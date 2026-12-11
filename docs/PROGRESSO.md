@@ -348,3 +348,14 @@ Como testar (no celular do motoboy, com 2 ou mais pedidos na rota):
 
 Ainda não: GPS ao vivo para a loja e o cliente (etapa 4), Central de Entregas (etapa 5) e histórico (etapa 6).
 
+## Ordem sugerida da rota (11/12, D149, etapa 3): o sistema monta a sequência
+
+Como testar (motoboy, rota montando, loja marcada no mapa nas Configurações):
+- **Sugestão:** inclua 3 ou mais pedidos em bairros de lados diferentes da loja. A ordem que aparece passa por um lado e depois pelo outro (não vai e volta), e a linha embaixo diz "… km · … min, ida e volta · ordem sugerida".
+- **Sua ordem:** em Reordenar, mude e salve: a linha passa a dizer "· sua ordem". Um pedido incluído depois entra no fim, sem bagunçar a sequência.
+- **Voltar:** em Reordenar, "Usar a sugerida" refaz a ordem do sistema.
+- **Endereço digitado:** um pedido sem pin (cliente não marcou no mapa) ganha o ponto pelo endereço ao entrar na rota; se não achar, continua "Sem ponto no mapa" e fica por último.
+- **Sair:** a confirmação mostra o trajeto (km e minutos) e a lista numerada na ordem final. Depois de sair, não dá mais para reordenar.
+
+Ainda não: GPS ao vivo (etapa 4), Central de Entregas (etapa 5) e histórico (etapa 6).
+

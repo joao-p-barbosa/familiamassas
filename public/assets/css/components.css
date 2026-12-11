@@ -711,6 +711,19 @@ dialog.folha[data-arrastando] {
   overscroll-behavior: contain;
   padding: var(--e-5);
 }
+/* Lista numerada numa confirmação (a sequência da rota antes de sair, D149). */
+.folha__lista {
+  display: grid;
+  gap: var(--e-2);
+  margin-top: var(--e-4);
+  padding-left: 1.75rem;
+  list-style: decimal;
+  font-variant-numeric: tabular-nums;
+}
+.folha__lista li::marker {
+  color: var(--cor-texto-2);
+  font-weight: 600;
+}
 /* Folha sem rodapé (a sacola): o último botão não fica embaixo da barra de gestos do iPhone. */
 .folha__corpo:last-child {
   padding-bottom: calc(var(--e-5) + env(safe-area-inset-bottom));

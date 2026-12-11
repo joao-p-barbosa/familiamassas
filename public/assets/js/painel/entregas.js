@@ -236,6 +236,7 @@ function desenharFolhaRota() {
           <h2 class="folha-rota__titulo" id="titulo-rota">Nova ordem</h2>
           <p class="folha-rota__previsao" role="status">${n ? `${plural(n, 'pedido mudou', 'pedidos mudaram')} de lugar` : 'Nada mudou ainda'}</p>
         </div>
+        ${dados.rota?.ordem_fonte === 'manual' ? `<button type="button" class="botao botao--fantasma botao--p" data-acao="sugerir-ordem">${icone('ordem', 18)}<span>Usar a sugerida</span></button>` : ''}
       </div>
       <div class="folha-rota__acoes">
         <button type="button" class="botao botao--secundario" data-acao="cancelar-ordem">Cancelar</button>
@@ -281,7 +282,30 @@ function previsaoHtml(ps) {
   } else if (ps.some((p) => p.pedido.ponto)) {
     texto = 'Linha reta no mapa: o caminho pelas ruas não respondeu agora.';
   }
+  if (texto && r && montando() && ps.length > 1) texto += r.ordem_fonte === 'manual' ? ' · sua ordem' : ' · ordem sugerida';
   return texto ? `<p class="folha-rota__previsao">${esc(texto)}</p>` : '';
+}
+
+/** "Usar a sugerida" (D149): o servidor refaz a sequência pela loja e pelos clientes e a ordem do entregador é deixada de lado. */
+async function sugerirOrdem(botao) {
+  botao.setAttribute('aria-busy', 'true');
+  try {
+    const novos = await api('/api/entregador/rota/sugerir', { metodo: 'POST' });
+    edicao = null;
+    desenhado = '';
+    aplicar(novos);
+    avisar('Voltou para a ordem sugerida.');
+  } catch (erro) {
+    botao.removeAttribute('aria-busy');
+    if (erro?.codigo === 'rede') {
+      avisar(erro.message, { tipo: 'erro' });
+      return;
+    }
+    edicao = null;
+    mostrarErro(erro);
+    desenhado = '';
+    carregar();
+  }
 }
 
 /**
@@ -816,6 +840,7 @@ delegar(raiz, 'click', '[data-acao="centralizar"]', () => enquadrarRota());
 delegar(raiz, 'click', '[data-acao="reordenar"]', () => entrarEmEdicao());
 delegar(raiz, 'click', '[data-acao="cancelar-ordem"]', () => sairDaEdicao());
 delegar(raiz, 'click', '[data-acao="salvar-ordem"]', (_e, botao) => salvarOrdem(botao));
+delegar(raiz, 'click', '[data-acao="sugerir-ordem"]', (_e, botao) => sugerirOrdem(botao));
 delegar(raiz, 'click', '[data-mover]', (_e, botao) => mover(Number(botao.closest('.ordem__item').dataset.parada), Number(botao.dataset.mover)));
 delegar(raiz, 'click', '[data-detalhe]', (_e, botao) => abrirDetalhe(Number(botao.dataset.detalhe)));
 delegar(raiz, 'click', '[data-acao="sair"]', (_e, botao) => sair(botao));
@@ -823,10 +848,13 @@ delegar(raiz, 'click', '[data-concluir]', (_e, botao) => concluir(Number(botao.d
 
 /** Sair para entrega (D148): a rota começa, os pedidos vão para "Saiu para entrega" e a lista não muda mais. */
 async function sair(botao) {
-  const n = paradas().length;
+  const ps = paradas();
+  const r = dados.rota;
+  const trajeto = r && r.km_previsto !== null ? `${String(r.km_previsto).replace('.', ',')} km e uns ${r.min_previsto} min, ida e volta. ` : '';
   const ok = await confirmar({
-    titulo: `Sair para entrega com ${plural(n, 'pedido', 'pedidos')}?`,
-    texto: 'Os pedidos passam para “Saiu para entrega” e os clientes recebem o aviso. Depois de sair, a rota não muda mais: um pedido novo fica para a próxima.',
+    titulo: `Sair para entrega com ${plural(ps.length, 'pedido', 'pedidos')}?`,
+    texto: `${trajeto}Os clientes recebem o aviso de “Saiu para entrega” e, depois de sair, a rota não muda mais. Nesta ordem:`,
+    lista: ps.map((p) => [`#${p.pedido.numero} ${p.pedido.cliente.nome}`, p.pedido.endereco?.bairro].filter(Boolean).join(' · ')),
     confirmar: 'Sair agora',
   });
   if (!ok) return;

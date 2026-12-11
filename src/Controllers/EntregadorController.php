@@ -51,6 +51,13 @@ final class EntregadorController
         Resposta::json((new EntregaService())->reordenar($usuario, $req->json()));
     }
 
+    /** POST /api/entregador/rota/sugerir: volta para a ordem sugerida pelo sistema, antes de sair (D149) */
+    public function sugerir(Requisicao $req): void
+    {
+        $usuario = Sessao::exigir($req, self::NIVEIS, true);
+        Resposta::json((new EntregaService())->sugerir($usuario));
+    }
+
     /** POST /api/entregador/rota/sair: a rota sai e os pedidos vão para "Saiu para entrega" (D148) */
     public function sair(Requisicao $req): void
     {

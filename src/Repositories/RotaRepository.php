@@ -108,17 +108,18 @@ final class RotaRepository
     }
 
     /**
-     * A ordem que o entregador montou (D147): $paradaIds na sequência nova, já conferidos pelo serviço (são exatamente as
-     * paradas desta rota). A ordem passa a ser "manual".
+     * Grava a ordem das paradas: $paradaIds na sequência nova, já conferidos pelo serviço (são exatamente as paradas desta
+     * rota). $fonte diz de onde ela veio: "manual" quando o entregador montou (D147); "osrm" ou "linha_reta" quando é a
+     * sugerida pelo sistema (D149).
      * @param list<int> $paradaIds
      */
-    public function reordenar(\PDO $pdo, int $rotaId, array $paradaIds): void
+    public function reordenar(\PDO $pdo, int $rotaId, array $paradaIds, string $fonte = 'manual'): void
     {
         $sql = $pdo->prepare('UPDATE rota_paradas SET ordem = ? WHERE id = ? AND rota_id = ?');
         foreach (array_values($paradaIds) as $i => $id) {
             $sql->execute([$i + 1, $id, $rotaId]);
         }
-        $pdo->prepare("UPDATE rotas SET ordem_fonte = 'manual', atualizado_em = ? WHERE id = ?")->execute([Relogio::agora(), $rotaId]);
+        $pdo->prepare('UPDATE rotas SET ordem_fonte = ?, atualizado_em = ? WHERE id = ?')->execute([$fonte, Relogio::agora(), $rotaId]);
     }
 
     /** A rota sai (D148): de "montando" para "em rota". false = já tinha saído (o mesmo toque chegou duas vezes). */
