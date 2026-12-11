@@ -131,13 +131,36 @@ final class RotaRepository
         return $sql->rowCount() === 1;
     }
 
-    /** A entrega da parada foi feita (D148). false = ela já estava concluída. */
-    public function concluirParada(\PDO $pdo, int $paradaId, int $rotaId): bool
+    /**
+     * A entrega da parada foi feita (D148). Vale também para a que teve ocorrência (o cliente apareceu depois, D150). $quando:
+     * a hora em que o entregador tocou (pode chegar depois, sem sinal). false = ela já estava entregue.
+     */
+    public function concluirParada(\PDO $pdo, int $paradaId, int $rotaId, ?string $quando = null, ?string $observacao = null): bool
     {
         $agora = Relogio::agora();
-        $sql = $pdo->prepare("UPDATE rota_paradas SET status = 'entregue', concluida_em = ? WHERE id = ? AND rota_id = ? AND status = 'pendente'");
-        $sql->execute([$agora, $paradaId, $rotaId]);
+        $sql = $pdo->prepare("UPDATE rota_paradas SET status = 'entregue', concluida_em = ?, observacao = COALESCE(?, observacao)
+                              WHERE id = ? AND rota_id = ? AND status IN ('pendente', 'ocorrencia')");
+        $sql->execute([$quando ?? $agora, $observacao, $paradaId, $rotaId]);
         $pdo->prepare('UPDATE rotas SET atualizado_em = ? WHERE id = ?')->execute([$agora, $rotaId]);
+        return $sql->rowCount() === 1;
+    }
+
+    /** Não deu para entregar (D150): a parada fica "ocorrencia" com o tipo e a observação; o pedido não vira entregue. */
+    public function registrarOcorrencia(\PDO $pdo, int $paradaId, int $rotaId, string $tipo, ?string $observacao, string $quando): bool
+    {
+        $sql = $pdo->prepare("UPDATE rota_paradas SET status = 'ocorrencia', ocorrencia = ?, observacao = ?, concluida_em = ?
+                              WHERE id = ? AND rota_id = ? AND status = 'pendente'");
+        $sql->execute([$tipo, $observacao, $quando, $paradaId, $rotaId]);
+        $pdo->prepare('UPDATE rotas SET atualizado_em = ? WHERE id = ?')->execute([Relogio::agora(), $rotaId]);
+        return $sql->rowCount() === 1;
+    }
+
+    /** Todas as entregas resolvidas: o entregador volta para a loja (D150). false = já estava voltando. */
+    public function iniciarRetorno(\PDO $pdo, int $rotaId): bool
+    {
+        $agora = Relogio::agora();
+        $sql = $pdo->prepare("UPDATE rotas SET status = 'retornando', retorno_em = ?, atualizado_em = ? WHERE id = ? AND status = 'em_rota'");
+        $sql->execute([$agora, $agora, $rotaId]);
         return $sql->rowCount() === 1;
     }
 
@@ -148,12 +171,96 @@ final class RotaRepository
         return (int) $sql->fetchColumn();
     }
 
-    /** Fecha a rota: as paradas deixam de ser "ativas" e os pedidos podem entrar em outra rota (se voltarem a sair). */
-    public function encerrar(\PDO $pdo, int $rotaId): void
+    /**
+     * Fecha a rota: as paradas deixam de ser "ativas" e os pedidos podem entrar em outra rota (se voltarem a sair). Guarda a
+     * distância andada pelo GPS (D150): as posições somem em 7 dias, o número fica para o histórico. false = já estava fechada.
+     */
+    public function encerrar(\PDO $pdo, int $rotaId): bool
     {
         $agora = Relogio::agora();
-        $pdo->prepare("UPDATE rotas SET status = 'encerrada', encerrada_em = ?, atualizado_em = ? WHERE id = ?")->execute([$agora, $agora, $rotaId]);
+        $sql = $pdo->prepare("UPDATE rotas SET status = 'encerrada', encerrada_em = ?, atualizado_em = ?, km_percorrido = ?
+                              WHERE id = ? AND status IN ('montando', 'em_rota', 'retornando')");
+        $sql->execute([$agora, $agora, $this->kmPercorrido($pdo, $rotaId), $rotaId]);
         $pdo->prepare('UPDATE rota_paradas SET ativa = 0 WHERE rota_id = ?')->execute([$rotaId]);
+        return $sql->rowCount() === 1;
+    }
+
+    /**
+     * A distância pelo rastro do GPS, em km (uma casa), ou null sem rastro. Ignora posição imprecisa (mais de 100 m) e salto
+     * impossível (mais de 150 km/h entre duas posições): o GPS do celular às vezes pula de quarteirão.
+     */
+    public function kmPercorrido(\PDO $pdo, int $rotaId): ?float
+    {
+        $sql = $pdo->prepare('SELECT lat, lng, precisao_m, registrada_em FROM entregador_posicoes WHERE rota_id = ? ORDER BY registrada_em, id');
+        $sql->execute([$rotaId]);
+        $metros = 0.0;
+        $anterior = null;
+        foreach ($sql->fetchAll() as $p) {
+            if ($p['precisao_m'] !== null && (float) $p['precisao_m'] > 100) {
+                continue;
+            }
+            $atual = ['lat' => (float) $p['lat'], 'lng' => (float) $p['lng'], 't' => strtotime($p['registrada_em'] . ' UTC')];
+            if ($anterior !== null) {
+                $trecho = self::metros($anterior, $atual);
+                $segundos = max(1, $atual['t'] - $anterior['t']);
+                if ($trecho / $segundos > 150 / 3.6) {
+                    continue;   // pulo do GPS: fica com a posição anterior
+                }
+                $metros += $trecho;
+            }
+            $anterior = $atual;
+        }
+        return $anterior === null ? null : round($metros / 1000, 1);
+    }
+
+    /** Distância em metros entre dois pontos (haversine). */
+    public static function metros(array $a, array $b): float
+    {
+        $r = 6371000.0;
+        $dLat = deg2rad($b['lat'] - $a['lat']);
+        $dLng = deg2rad($b['lng'] - $a['lng']);
+        $h = sin($dLat / 2) ** 2 + cos(deg2rad($a['lat'])) * cos(deg2rad($b['lat'])) * sin($dLng / 2) ** 2;
+        return 2 * $r * asin(min(1.0, sqrt($h)));
+    }
+
+    // ---------- GPS (D150) ----------
+
+    /**
+     * As rotas que já saíram deste entregador nas últimas 24 h: o celular manda as posições guardadas sem sinal e cada uma vai
+     * para a rota em que ele estava naquela hora.
+     * @return list<array{id:int, inicio:string, fim:?string}>
+     */
+    public function rotasNaRuaDe(int $entregadorId): array
+    {
+        $sql = Banco::conexao()->prepare("SELECT id, iniciada_em, encerrada_em FROM rotas WHERE entregador_id = ? AND iniciada_em IS NOT NULL
+                                          AND iniciada_em >= ? AND status IN ('em_rota', 'retornando', 'encerrada') ORDER BY iniciada_em");
+        $sql->execute([$entregadorId, gmdate('Y-m-d H:i:s', time() - 86400)]);
+        return array_map(static fn (array $r): array => ['id' => (int) $r['id'], 'inicio' => (string) $r['iniciada_em'], 'fim' => $r['encerrada_em']], $sql->fetchAll());
+    }
+
+    /** A hora (do banco) da última posição guardada do entregador, ou null. */
+    public function ultimaPosicaoEm(int $entregadorId): ?string
+    {
+        $sql = Banco::conexao()->prepare('SELECT MAX(registrada_em) FROM entregador_posicoes WHERE entregador_id = ?');
+        $sql->execute([$entregadorId]);
+        $em = $sql->fetchColumn();
+        return $em === false || $em === null ? null : (string) $em;
+    }
+
+    /** @param list<array{rota_id:int, lat:float, lng:float, precisao_m:?float, velocidade:?float, registrada_em:string}> $pontos */
+    public function gravarPosicoes(int $entregadorId, array $pontos): void
+    {
+        if ($pontos === []) {
+            return;
+        }
+        Banco::transacao(function (\PDO $pdo) use ($entregadorId, $pontos): void {
+            $agora = Relogio::agora();
+            $sql = $pdo->prepare('INSERT INTO entregador_posicoes (entregador_id, rota_id, lat, lng, precisao_m, velocidade, registrada_em, recebida_em)
+                                  VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+            foreach ($pontos as $p) {
+                $sql->execute([$entregadorId, $p['rota_id'], $p['lat'], $p['lng'], $p['precisao_m'], $p['velocidade'], $p['registrada_em'], $agora]);
+            }
+        });
     }
 
     /** A linha da rota pelas ruas (OSRM) com a distância e o tempo previstos; null apaga (o app desenha linhas retas). */
@@ -236,6 +343,7 @@ final class RotaRepository
             $r[$c] = $r[$c] === null ? null : (int) $r[$c];
         }
         $r['km_previsto'] = $r['km_previsto'] === null ? null : (float) $r['km_previsto'];
+        $r['km_percorrido'] = ($r['km_percorrido'] ?? null) === null ? null : (float) $r['km_percorrido'];
         foreach (['criada_em', 'iniciada_em', 'retorno_em', 'encerrada_em', 'atualizado_em'] as $c) {
             $r[$c] = Relogio::iso($r[$c]);
         }
@@ -253,6 +361,7 @@ final class RotaRepository
             'incluida_em' => Relogio::iso($p['incluida_em']),
             'concluida_em' => Relogio::iso($p['concluida_em']),
             'observacao' => $p['observacao'] ?? null,
+            'ocorrencia' => $p['ocorrencia'] ?? null,
         ];
     }
 }

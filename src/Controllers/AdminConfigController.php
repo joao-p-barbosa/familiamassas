@@ -35,6 +35,7 @@ final class AdminConfigController
             'aceita_retirada' => $c->get('aceita_retirada', '1') === '1',
             'aceita_mesa' => $c->get('aceita_mesa', '1') === '1',
             'polling_segundos' => $c->inteiro('polling_segundos', 5),
+            'gps_intervalo_segundos' => \App\Services\EntregaService::intervaloDoGps(),
             'entrega_raio' => (new TaxaDeEntrega($c))->regras(),
             'estado_agora' => (new LojaService())->estado(),
         ]);
@@ -112,6 +113,9 @@ final class AdminConfigController
             'aceita_mesa' => $aceita['mesa'] ? '1' : '0',
             'polling_segundos' => (string) $numero('polling_segundos', 3, 60, 'Informe de 3 a 60 segundos.'),
         ];
+        if (array_key_exists('gps_intervalo_segundos', $d)) {   // D150: de quanto em quanto tempo o celular do entregador manda a posição
+            $valores['gps_intervalo_segundos'] = (string) $numero('gps_intervalo_segundos', 10, 60, 'Informe de 10 a 60 segundos.');
+        }
         if (is_array($d['entrega_raio'] ?? null)) {
             $valores += $this->validarRaio($d['entrega_raio'], $erros);
         }

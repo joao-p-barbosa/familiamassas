@@ -359,3 +359,16 @@ Como testar (motoboy, rota montando, loja marcada no mapa nas Configurações):
 
 Ainda não: GPS ao vivo (etapa 4), Central de Entregas (etapa 5) e histórico (etapa 6).
 
+## A rota na rua (11/12, D150, etapa 4): GPS, ocorrência e volta para a loja
+
+Como testar (celular do motoboy, localização ligada, rota com 2 ou mais pedidos):
+- **Sair:** o GPS liga sozinho. Embaixo do nome aparece "Loja vê você · 14:32" (a hora da última posição que chegou) e, no mapa, o ponto azul. A linha da rota diz "#12 Maria está a 1,2 km de você · faltam 2".
+- **Navegar:** "Ir até lá" abre o Google Maps; no detalhe do pedido também há "Abrir no Waze".
+- **Concluir:** a confirmação lembra o que cobrar e aceita uma observação (opcional).
+- **Não deu para entregar:** abaixo do botão verde. Escolha o que aconteceu (em "Outro", escreva). O cartão fica laranja com "!", o pedido continua "Saiu para entrega" no quadro. Se o cliente aparecer, abra o pedido e toque "O cliente apareceu: entreguei".
+- **Sem sinal:** em modo avião, conclua uma entrega: o cartão fica "Aguardando sinal" e, quando a internet volta, ela vai sozinha (com a hora do toque). As posições do GPS também esperam.
+- **Fim:** com tudo resolvido, "Entregas feitas" mostra o resumo e o que levar de volta; "Voltar para a loja" e, chegando, "Cheguei na loja" encerra (o GPS desliga). Na tela aparecem as entregas, as ocorrências e os km andados.
+- **Configurações:** "GPS do entregador a cada (s)", de 10 a 60 (padrão 15).
+
+Limite conhecido: com a tela apagada ou outro app na frente, o celular pode parar o GPS da página. A tela fica acesa durante a rota; o teste em Android e iPhone de verdade continua pendente.
+

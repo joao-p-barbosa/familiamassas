@@ -74,6 +74,10 @@ return static function (Roteador $r): void {
     $r->post('/api/entregador/rota/sugerir', $entregador->sugerir(...));             // D149: voltar à ordem sugerida
     $r->post('/api/entregador/rota/sair', $entregador->sair(...));                   // D148: sair para entrega
     $r->post('/api/entregador/paradas/{id}/entregue', $entregador->concluir(...));   // D148: concluir a entrega
+    $r->post('/api/entregador/paradas/{id}/ocorrencia', $entregador->ocorrencia(...)); // D150: não deu para entregar
+    $r->post('/api/entregador/rota/voltar', $entregador->voltar(...));               // D150: voltando para a loja
+    $r->post('/api/entregador/rota/encerrar', $entregador->encerrar(...));           // D150: chegou na loja
+    $r->post('/api/entregador/posicoes', $entregador->posicoes(...));                // D150: o GPS durante a rota
 
     // Salão: atendimentos (a conta de cada cliente), os pedidos de cada um e o fechamento da conta
     $r->get('/api/admin/atendimentos', $atendimentos->listar(...));

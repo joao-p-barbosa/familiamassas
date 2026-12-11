@@ -934,9 +934,98 @@ $umD = $entregas->concluir($dudaU, $psD[0]['id']);
 conferir('Concluir a primeira: a parada fica entregue (com a hora), o pedido "Concluído" e a rota continua', [$umD['rota']['paradas'][0]['status'], $umD['rota']['paradas'][0]['concluida_em'] !== null, $pedidosRepoE->porId($psD[0]['pedido']['id'])['status'], $umD['rota']['status'], $umD['numeros']['entregues'], $umD['numeros']['pendentes']], ['entregue', true, 'concluido', 'em_rota', 1, 1]);
 conferir('Concluir de novo a mesma entrega não conta duas vezes; parada que não é da rota', [$entregas->concluir($dudaU, $psD[0]['id'])['numeros']['entregues'], codigoDoErro(fn () => $entregas->concluir($dudaU, 999999))], [1, '404 nao_encontrado']);
 $fimD = $entregas->concluir($dudaU, $psD[1]['id']);
-conferir('A última entrega fecha a rota: some da tela, conta como rota feita, o pedido fica livre e a disponibilidade volta a ser a que ele marcou', [$fimD['rota'], $fimD['estado'], $fimD['numeros'], $rotasRepo->paradaAtivaDoPedido($psD[1]['pedido']['id']), $pedidosRepoE->porId($psD[1]['pedido']['id'])['status']], [null, 'indisponivel', ['entregues' => 2, 'pendentes' => 0, 'rotas_concluidas' => 1], null, 'concluido']);
+conferir('A última entrega não fecha a rota sozinha (D150): tudo resolvido, ela espera o "Voltar para a loja"', [$fimD['rota']['status'], $fimD['numeros']['pendentes'], $pedidosRepoE->porId($psD[1]['pedido']['id'])['status']], ['em_rota', 0, 'concluido']);
+$entregas->voltar($dudaU);
+$fimD = $entregas->encerrar($dudaU);
+conferir('Encerrada na loja: some da tela, conta como rota feita, o pedido fica livre e a disponibilidade volta a ser a que ele marcou', [$fimD['rota'], $fimD['estado'], $fimD['numeros'], $rotasRepo->paradaAtivaDoPedido($psD[1]['pedido']['id']), $fimD['encerrada']['entregues']], [null, 'indisponivel', ['entregues' => 2, 'pendentes' => 0, 'rotas_concluidas' => 1], null, 2]);
 conferir('Depois de entregue, o acompanhamento ainda diz quem entregou', $pedidos->publico($pedidosRepoE->porId($psD[1]['pedido']['id']))['entregador'], ['nome' => 'Duda']);
 $gestao->apagar($duda['id'], $proprietario);
+
+echo "\nAPP DO ENTREGADOR: NA RUA, OCORRÊNCIA, VOLTA E GPS (D150)\n";
+$isoS = static fn (int $segundos): string => gmdate('Y-m-d\TH:i:s\Z', time() + $segundos);
+$lia = $gestao->criar(['nome' => 'Lia Prado', 'login' => 'lia.moto', 'perfil_id' => $perfilMoto['id'], 'senha' => 'senha-forte-8']);
+$liaU = $usuariosRepo->porId($lia['id']);
+$noEndereco = ['tipo' => 'entrega', 'endereco' => ['rua' => 'Rua das Flores', 'numero' => '120', 'bairro' => 'Centro']] + $base;
+$pL = [$pedidos->criar($noEndereco), $pedidos->criar($noEndereco), $pedidos->criar($noEndereco)];
+foreach ($pL as $i => $p) {
+    $rotaL = $entregas->incluir($liaU, ['codigo' => $p['codigo'], 'chave' => 'teste-rua-000' . $i]);
+}
+$psL = $rotaL['rota']['paradas'];
+conferir('Antes de sair: nada de ocorrência, de volta nem de encerrar', [
+    codigoDoErro(fn () => $entregas->ocorrencia($liaU, $psL[0]['id'], ['tipo' => 'cliente_ausente'])),
+    codigoDoErro(fn () => $entregas->voltar($liaU)), codigoDoErro(fn () => $entregas->encerrar($liaU)),
+], ['409 rota_nao_saiu', '409 rota_nao_saiu', '409 rota_nao_saiu']);
+conferir('GPS antes de sair não é guardado (a loja só acompanha quem está na rua)', $entregas->posicoes($liaU, ['pontos' => [['lat' => -23.55, 'lng' => -46.63, 'em' => $isoS(0)]]]), ['gravadas' => 0, 'ativa' => false, 'intervalo_segundos' => 15]);
+$entregas->sair($liaU);
+conferir('Ocorrência: tipo que não existe e "Outro" sem contar o que foi são recusados', [
+    codigoDoErro(fn () => $entregas->ocorrencia($liaU, $psL[0]['id'], ['tipo' => 'chuva'])),
+    codigoDoErro(fn () => $entregas->ocorrencia($liaU, $psL[0]['id'], ['tipo' => 'outro', 'observacao' => '  '])),
+    codigoDoErro(fn () => $entregas->ocorrencia($liaU, 999999, ['tipo' => 'cliente_ausente'])),
+], ['422 validacao', '422 validacao', '404 nao_encontrado']);
+$ocL = $entregas->ocorrencia($liaU, $psL[0]['id'], ['tipo' => 'cliente_ausente', 'observacao' => 'Toquei 3 vezes, ninguém atendeu']);
+$paradaOc = $ocL['rota']['paradas'][0];
+conferir('Cliente ausente: a parada sai das pendentes com o tipo e a observação, e o pedido NÃO vira entregue', [$paradaOc['status'], $paradaOc['ocorrencia'], $paradaOc['observacao'], $pedidosRepoE->porId($pL[0]['id'])['status'], $ocL['numeros']['pendentes']], ['ocorrencia', ['tipo' => 'cliente_ausente', 'rotulo' => 'Cliente ausente'], 'Toquei 3 vezes, ninguém atendeu', 'saiu_entrega', 2]);
+$entregas->ocorrencia($liaU, $psL[0]['id'], ['tipo' => 'recusou']);
+$evOc = $pdoE->prepare("SELECT COUNT(*) FROM entrega_eventos WHERE rota_id = ? AND tipo = 'ocorrencia'");
+$evOc->execute([$ocL['rota']['id']]);
+$quantasOc = (int) $evOc->fetchColumn();
+$evOc->closeCursor();
+conferir('A mesma ocorrência reenviada não grava de novo nem troca o tipo', [$quantasOc, $rotasRepo->paradas($ocL['rota']['id'])[0]['ocorrencia']], [1, 'cliente_ausente']);
+conferir('Com entrega faltando, não dá para voltar nem encerrar', [codigoDoErro(fn () => $entregas->voltar($liaU)), codigoDoErro(fn () => $entregas->encerrar($liaU))], ['409 entregas_pendentes', '409 entregas_pendentes']);
+$antesL = $isoS(-300);
+$doisL = $entregas->concluir($liaU, $psL[1]['id'], ['observacao' => 'Deixei com o porteiro', 'em' => $antesL]);
+conferir('Concluir com observação e a hora do toque (chegou depois, sem sinal)', [$doisL['rota']['paradas'][1]['status'], $doisL['rota']['paradas'][1]['observacao']], ['entregue', 'Deixei com o porteiro']);
+conferir('A hora nunca fica antes da saída nem no futuro', $doisL['rota']['paradas'][1]['concluida_em'] >= $doisL['rota']['iniciada_em'] && $doisL['rota']['paradas'][1]['concluida_em'] <= $isoS(1), true);
+$voltouCliente = $entregas->concluir($liaU, $psL[0]['id']);
+conferir('O cliente ausente apareceu: a parada com ocorrência ainda pode ser entregue', [$voltouCliente['rota']['paradas'][0]['status'], $pedidosRepoE->porId($pL[0]['id'])['status']], ['entregue', 'concluido']);
+$entregas->ocorrencia($liaU, $psL[2]['id'], ['tipo' => 'endereco_incorreto']);
+
+// GPS: a posição da vez e as guardadas sem sinal; inválidas, do futuro e muito juntas não entram.
+$lat0 = -23.5505;
+$gpsL = $entregas->posicoes($liaU, ['pontos' => [
+    ['lat' => $lat0, 'lng' => -46.6333, 'precisao' => 8, 'velocidade' => 9.5, 'em' => $isoS(-50)],
+    ['lat' => $lat0 + 0.0001, 'lng' => -46.6333, 'em' => $isoS(-47)],           // 3 s depois: vira uma só
+    ['lat' => $lat0 + 0.0009, 'lng' => -46.6333, 'em' => $isoS(-40)],
+    ['lat' => 120, 'lng' => -46.6333, 'em' => $isoS(-35)],                        // latitude impossível
+    ['lat' => $lat0 + 0.0018, 'lng' => -46.6333, 'em' => $isoS(-30)],
+    ['lat' => $lat0 + 0.05, 'lng' => -46.6333, 'em' => $isoS(-25)],               // pulo do GPS (5 km em 5 s)
+    ['lat' => $lat0, 'lng' => -46.6333, 'em' => $isoS(600)],                      // do futuro
+    'lixo',
+]]);
+conferir('GPS na rua: guarda as válidas, junta as de 3 s e diz ao celular de quanto em quanto tempo mandar', $gpsL, ['gravadas' => 4, 'ativa' => true, 'intervalo_segundos' => 15]);
+conferir('GPS: lista vazia ou grande demais é recusada', [codigoDoErro(fn () => $entregas->posicoes($liaU, ['pontos' => []])), codigoDoErro(fn () => $entregas->posicoes($liaU, ['pontos' => array_fill(0, 201, ['lat' => 1.0, 'lng' => 1.0, 'em' => $isoS(0)])]))], ['422 validacao', '422 validacao']);
+$volta = $entregas->voltar($liaU);
+conferir('Tudo resolvido (2 entregues, 1 ocorrência): "Voltar para a loja" deixa a rota voltando, com a hora', [$volta['rota']['status'], $volta['rota']['retorno_em'] !== null, $volta['estado'], $entregas->voltar($liaU)['rota']['status']], ['retornando', true, 'em_rota', 'retornando']);
+conferir('Voltando, o GPS continua', $entregas->posicoes($liaU, ['pontos' => [['lat' => $lat0 + 0.0018, 'lng' => -46.6333, 'em' => $isoS(-15)]]])['gravadas'], 1);
+$rotaIdL = $volta['rota']['id'];
+$fimL = $entregas->encerrar($liaU);
+conferir('Encerrar na loja: rota fechada com resumo e a distância andada pelo GPS (sem o pulo)', [$fimL['rota'], $fimL['encerrada']['entregues'], $fimL['encerrada']['ocorrencias'], $fimL['encerrada']['km'], $rotasRepo->porId($rotaIdL)['status'], $rotasRepo->porId($rotaIdL)['encerrada_em'] !== null], [null, 2, 1, 0.2, 'encerrada', true]);
+conferir('O pedido da ocorrência continua "Saiu para entrega" para a loja decidir, e fica livre para outra rota', [$pedidosRepoE->porId($pL[2]['id'])['status'], $rotasRepo->paradaAtivaDoPedido($pL[2]['id'])], ['saiu_entrega', null]);
+$tarde = $entregas->posicoes($liaU, ['pontos' => [['lat' => $lat0, 'lng' => -46.64, 'em' => $isoS(-8)], ['lat' => $lat0, 'lng' => -46.65, 'em' => $isoS(-2)]]]);
+conferir('Sem sinal até depois de encerrar: a posição de quando estava na rota entra; o celular é avisado para parar', [$tarde['ativa'], $tarde['gravadas']], [false, 2]);
+$posL = $pdoE->prepare('SELECT COUNT(*) FROM entregador_posicoes WHERE rota_id = ?');
+$posL->execute([$rotaIdL]);
+$quantasPos = (int) $posL->fetchColumn();
+$posL->closeCursor();
+conferir('Todas as posições ficaram ligadas à rota certa', $quantasPos, 5 + $tarde['gravadas']);
+conferir('Encerrar de novo: não há rota aberta', codigoDoErro(fn () => $entregas->encerrar($liaU)), '404 nao_encontrado');
+// LGPD: posição com mais de 7 dias some na guarda diária; a distância fica na rota.
+$pdoE->prepare('INSERT INTO entregador_posicoes (entregador_id, rota_id, lat, lng, registrada_em, recebida_em) VALUES (?, ?, 1, 1, ?, ?)')
+    ->execute([$lia['id'], $rotaIdL, gmdate('Y-m-d H:i:s', time() - 8 * 86400), gmdate('Y-m-d H:i:s', time() - 8 * 86400)]);
+$guarda = (new App\Services\Privacidade())->aplicarRetencao();
+$posL->execute([$rotaIdL]);
+$depoisDaGuarda = (int) $posL->fetchColumn();
+$posL->closeCursor();
+conferir('LGPD: a guarda diária apaga GPS de mais de 7 dias e mantém o recente e a distância da rota', [$guarda['gps'], $depoisDaGuarda, $rotasRepo->porId($rotaIdL)['km_percorrido']], [1, $quantasPos, 0.2]);
+$configL = new App\Repositories\ConfigRepository();
+$configL->salvar(['gps_intervalo_segundos' => '5']);
+$intervaloBaixo = App\Services\EntregaService::intervaloDoGps();
+$configL->salvar(['gps_intervalo_segundos' => '30']);
+$intervaloAjustado = App\Services\EntregaService::intervaloDoGps();
+$configL->salvar(['gps_intervalo_segundos' => '15']);
+conferir('A frequência do GPS é ajustável (Configurações), nunca abaixo de 10 s', [$intervaloBaixo, $intervaloAjustado], [10, 30]);
+conferir('Os novos endereços do entregador são da tela Entregas', [Acesso::telasDaRota('POST', '/api/entregador/posicoes'), Acesso::telasDaRota('POST', '/api/entregador/rota/encerrar')], [['entregas'], ['entregas']]);
+$gestao->apagar($lia['id'], $proprietario);
 
 echo "\nAPP DO ENTREGADOR: ORDEM SUGERIDA E PONTO PELO ENDEREÇO (D149)\n";
 use App\Services\SequenciaDaRota;
@@ -2842,7 +2931,7 @@ foreach ([['A1', 'Mesa 5', 'local', '5', 'pix', 'concluido', 'balcao'], ['A2', '
 }
 
 $aplicadas = App\Core\Banco::migrar($antigo, $arquivoAntigo);
-conferir('Banco da versão 1 recebe as migrações 002 a 022', $aplicadas, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22]);
+conferir('Banco da versão 1 recebe as migrações 002 a 023', $aplicadas, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23]);
 // D142 (migração 020): nascem os 3 perfis e todo usuário existente ganha o perfil do seu nível.
 conferir('Banco antigo: 3 perfis criados e nenhum usuário sem perfil', [(int) $antigo->query('SELECT COUNT(*) FROM perfis')->fetchColumn(), (int) $antigo->query('SELECT COUNT(*) FROM usuarios WHERE perfil_id IS NULL')->fetchColumn(), (int) $antigo->query("SELECT COUNT(*) FROM usuarios u JOIN perfis p ON p.id = u.perfil_id WHERE p.nivel = u.perfil")->fetchColumn() === (int) $antigo->query('SELECT COUNT(*) FROM usuarios')->fetchColumn()], [3, 0, true]);
 // D146 (migração 022): as tabelas das rotas existem e quem faz entregas abre a tela Entregas.

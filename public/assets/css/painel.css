@@ -2976,6 +2976,43 @@ label.comanda-forma {
 .rota-pino--loja {
   --pino-cor: var(--cor-mapa-loja);
 }
+.rota-pino--ocorrencia {
+  --pino-cor: var(--cor-mapa-alerta);
+}
+.rota-pino--ocorrencia .rota-pino__miolo {
+  font-weight: 800;
+}
+/* Você (D150): o ponto do GPS, com um anel que pulsa devagar (parado quando a pessoa pediu menos movimento). */
+.rota-voce-caixa {
+  background: none;
+  border: 0;
+}
+.rota-voce {
+  position: relative;
+  display: block;
+  width: 22px;
+  height: 22px;
+  border: 3px solid #ffffff;
+  border-radius: 50%;
+  background: var(--cor-mapa-voce);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.45);
+}
+.rota-voce::after {
+  content: "";
+  position: absolute;
+  inset: -8px;
+  border-radius: 50%;
+  border: 2px solid var(--cor-mapa-voce);
+  opacity: 0;
+  animation: rota-voce 2.4s var(--curva-saida, ease-out) infinite;
+}
+@keyframes rota-voce {
+  from { transform: scale(0.6); opacity: 0.7; }
+  to { transform: scale(1.4); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rota-voce::after { animation: none; }
+}
 
 /* Por cima do mapa, embaixo: enquadrar, a faixa de cartões e a folha da rota. O espaço vazio entre eles deixa o mapa ser arrastado. */
 .entregas__baixo {
@@ -3161,6 +3198,14 @@ label.comanda-forma {
   background: var(--cor-sucesso-suave);
   color: var(--cor-sucesso);
 }
+.cartao-parada--ocorrencia .cartao-parada__ordem {
+  background: var(--cor-alerta-suave);
+  color: var(--cor-alerta);
+  font-weight: 800;
+}
+.cartao-parada--ocorrencia .cartao-parada__cobrar,
+.cartao-parada--ocorrencia .cartao-parada__valor,
+.cartao-parada--ocorrencia .cartao-parada__troco,
 .cartao-parada--entregue .cartao-parada__nome,
 .cartao-parada--entregue .cartao-parada__cobrar,
 .cartao-parada--entregue .cartao-parada__valor,
@@ -3707,6 +3752,110 @@ label.comanda-forma {
 .parada__obs {
   margin-top: var(--e-1);
   font-size: var(--texto-3);
+}
+
+/* Ocorrência (D150): o que aconteceu, no detalhe do pedido. */
+.parada__ocorrencia {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--e-2);
+  padding: var(--e-3);
+  border-radius: var(--raio-1);
+  background: var(--cor-alerta-suave);
+  color: var(--cor-alerta);
+  font-size: var(--texto-3);
+}
+.parada__ocorrencia svg {
+  flex: none;
+  margin-top: 0.125rem;
+}
+.parada__ocorrer {
+  color: var(--cor-texto-2);
+}
+
+/* Na rua (D150): "Não deu para entregar" fica abaixo da ação principal, discreto mas com área de toque inteira. */
+.folha-rota__ocorrencia {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--e-1);
+  width: 100%;
+  min-height: var(--toque);
+  margin-top: calc(var(--e-2) * -1);
+  border: 0;
+  border-radius: var(--raio-1);
+  background: none;
+  color: var(--cor-texto-2);
+  font: inherit;
+  font-size: var(--texto-3);
+  font-weight: 600;
+  cursor: pointer;
+}
+.folha-rota__ocorrencia:hover {
+  color: var(--cor-texto);
+}
+.folha-rota__ocorrencia:focus-visible {
+  outline: 2px solid var(--cor-foco);
+  outline-offset: -2px;
+}
+.folha-rota__volta {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--e-1);
+  margin-top: var(--e-1);
+  font-size: var(--texto-2);
+  font-weight: 600;
+  color: var(--cor-alerta);
+}
+.folha-rota__volta svg {
+  flex: none;
+  margin-top: 0.15rem;
+}
+
+/* As perguntas da rua (D150): concluir com observação e registrar ocorrência. */
+.entregas-acao__form {
+  display: contents;
+}
+.entregas-acao .folha__corpo {
+  display: grid;
+  gap: var(--e-4);
+}
+.ocorrencia__dica {
+  color: var(--cor-texto-2);
+  font-size: var(--texto-3);
+}
+.ocorrencia__tipos {
+  display: grid;
+  gap: var(--e-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.ocorrencia__tipo {
+  display: flex;
+  align-items: center;
+  gap: var(--e-3);
+  min-height: 3rem;
+  padding: 0 var(--e-4);
+  border: 1px solid var(--cor-borda-forte);
+  border-radius: var(--raio-1);
+  background: var(--cor-superficie);
+  font-weight: 600;
+  cursor: pointer;
+}
+.ocorrencia__tipo input {
+  width: 1.25rem;
+  height: 1.25rem;
+  margin: 0;
+  accent-color: var(--cor-acento);
+}
+.ocorrencia__tipo:has(input:checked) {
+  border-color: var(--cor-acento);
+  box-shadow: inset 0 0 0 1px var(--cor-acento);
+}
+.ocorrencia__tipo:has(input:focus-visible) {
+  outline: 2px solid var(--cor-foco);
+  outline-offset: 1px;
 }
 
 /* Ações: contato lado a lado, a navegação embaixo (a principal), remover discreto. */

@@ -192,6 +192,7 @@ function desenhar() {
         <h2 class="bloco__titulo">Atualização do painel</h2>
         <div class="bloco__grade">
           ${campo('polling_segundos', 'Atualizar o painel a cada (s)', c.polling_segundos, { extra: 'inputmode="numeric"', ajuda: 'De 3 a 60 segundos.' })}
+          ${campo('gps_intervalo_segundos', 'GPS do entregador a cada (s)', c.gps_intervalo_segundos, { extra: 'inputmode="numeric"', ajuda: 'De 10 a 60 segundos. Menos = mapa mais preciso, mais bateria.' })}
         </div>
         <p class="bloco__nota">${icone('impressora', 16)}<span>Impressora, papel e comanda ficam na tela <a href="/painel/impressora">Impressora</a>.</span></p>
       </section>
@@ -345,6 +346,7 @@ conteudo.addEventListener('submit', async (e) => {
         cozinha_capacidade: form.cozinha_capacidade.value,
         tema: form.tema.value,
         polling_segundos: form.polling_segundos.value,
+        gps_intervalo_segundos: form.gps_intervalo_segundos.value,
         entrega_raio: raio.raio,
       },
     });
