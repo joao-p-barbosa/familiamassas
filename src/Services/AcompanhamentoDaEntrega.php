@@ -42,7 +42,7 @@ final class AcompanhamentoDaEntrega
             return null;
         }
         if ($parada['status'] === 'ocorrencia') {
-            return ['situacao' => 'ocorrencia', 'antes' => 0, 'posicao' => null, 'previsao' => null];
+            return ['situacao' => 'ocorrencia', 'antes' => 0, 'posicao' => null, 'previsao' => null, 'destino' => null];
         }
         if ($parada['status'] !== 'pendente') {
             return null;
@@ -52,7 +52,7 @@ final class AcompanhamentoDaEntrega
         $antes = (int) $q->fetchColumn();
         $q->closeCursor();
         if ($antes > 0) {
-            return ['situacao' => 'a_caminho', 'antes' => $antes, 'posicao' => null, 'previsao' => null];
+            return ['situacao' => 'a_caminho', 'antes' => $antes, 'posicao' => null, 'previsao' => null, 'destino' => null];
         }
 
         $posicao = null;
@@ -69,6 +69,9 @@ final class AcompanhamentoDaEntrega
             'antes' => 0,
             'posicao' => $posicao,
             'previsao' => $posicao !== null && $destino !== null ? $this->previsao((int) $parada['id'], $posicao, $destino) : null,
+            // D158: a ponta da linha fina da moto até o cliente, no mapa. Só junto com a posição (enquanto o mapa aparece) e
+            // arredondada em 4 casas (uns 10 m): é o ponto que o próprio cliente marcou, sem o endereço escrito.
+            'destino' => $posicao !== null && $destino !== null ? ['lat' => round($destino['lat'], 4), 'lng' => round($destino['lng'], 4)] : null,
         ];
     }
 

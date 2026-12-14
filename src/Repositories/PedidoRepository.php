@@ -95,14 +95,15 @@ final class PedidoRepository
     /**
      * Pedido editado no painel (D125): troca os itens e grava os valores novos, numa transação.
      * Só vale enquanto o pedido está no status que a tela viu ($status): concluído, cancelado ou movido no meio do caminho
-     * devolve false e nada muda. Se o pedido ainda está na cozinha, a comanda volta para a fila de impressão (sai de novo).
+     * devolve false e nada muda. Se o pedido ainda está na cozinha e quem editou pediu ($imprimir), a comanda volta para a fila
+     * de impressão (sai de novo); sem pedir, a via que já saiu continua valendo (D157).
      * @param array{subtotal_centavos:int, total_centavos:int, pagamento:string, troco_para_centavos:?int} $valores
      */
-    public function editar(int $id, string $status, array $valores, array $itens): bool
+    public function editar(int $id, string $status, array $valores, array $itens, bool $imprimir = true): bool
     {
-        return Banco::transacao(static function (\PDO $pdo) use ($id, $status, $valores, $itens): bool {
+        return Banco::transacao(static function (\PDO $pdo) use ($id, $status, $valores, $itens, $imprimir): bool {
             $agora = Relogio::agora();
-            $reimprime = in_array($status, TempoDePreparo::CONTADOS, true);
+            $reimprime = $imprimir && in_array($status, TempoDePreparo::CONTADOS, true);
             $sql = $pdo->prepare('UPDATE pedidos SET subtotal_centavos = ?, total_centavos = ?, pagamento = ?, troco_para_centavos = ?, cartao_tipo = ?, editado_em = ?, atualizado_em = ?'
                 . ($reimprime ? ', impresso_em = NULL, impresso_por = NULL' : '') . " WHERE id = ? AND status = ? AND status NOT IN ('concluido', 'cancelado')");
             $sql->execute([$valores['subtotal_centavos'], $valores['total_centavos'], $valores['pagamento'], $valores['troco_para_centavos'], $valores['cartao_tipo'] ?? null, $agora, $agora, $id, $status]);

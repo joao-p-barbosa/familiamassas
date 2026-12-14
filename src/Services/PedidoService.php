@@ -402,7 +402,9 @@ final class PedidoService
         $this->conferirTotal($dados, $total);
 
         $valores = ['subtotal_centavos' => $subtotal, 'total_centavos' => $total, 'pagamento' => $forma, 'troco_para_centavos' => $trocoPara, 'cartao_tipo' => $cartaoTipo ?: null];
-        if (!$this->pedidos->editar($id, $pedido['status'], $valores, $itens)) {
+        // D157: o painel pergunta se sai uma via nova; sem o campo (chamadas antigas), imprime como antes.
+        $imprimir = !array_key_exists('imprimir', $dados) || $dados['imprimir'] !== false;
+        if (!$this->pedidos->editar($id, $pedido['status'], $valores, $itens, $imprimir)) {
             throw new ErroHttp(409, 'conflito', 'O pedido mudou enquanto você editava (outra pessoa moveu ou encerrou). Confira e tente de novo.');
         }
         try {

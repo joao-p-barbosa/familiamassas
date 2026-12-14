@@ -1882,7 +1882,7 @@ details.bloco[open] > summary svg {
   width: min(100%, 9.5rem);
 }
 .palco__mapa {
-  height: clamp(11rem, 30vh, 16rem);
+  height: clamp(13rem, 34vh, 18rem);
 }
 .linha-etapas {
   display: grid;

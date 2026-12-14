@@ -13,7 +13,7 @@ import { avisar } from '../shared/avisos.js';
 import { estado, totaisDoCarrinho, esvaziarCarrinho, recarregarCardapio } from '../cardapio/estado.js';
 import { rotuloDaModalidade } from '../shared/atendimento.js';
 import { PAGAMENTOS, PAGAMENTOS_DO_CLIENTE, TIPOS_DE_CARTAO, rotuloDoTipo } from '../shared/pedido.js';
-import { mostrarErro } from './casca.js';
+import { mostrarErro, confirmar } from './casca.js';
 import { navegar } from './roteador.js';
 import { CHAVE_RASCUNHO } from './salao-novo.js';
 
@@ -121,6 +121,15 @@ async function salvarEdicao() {
     corpo.pagamento = { forma, troco_para_centavos: troco, cartao_tipo: cartaoTipo };
   }
   enviando = true;
+  // D157: a comanda já saiu e o pedido está na cozinha: quem editou escolhe se imprime uma via nova (antes saía sempre).
+  if (p.impresso_em && ['novo', 'em_preparo'].includes(p.status)) {
+    corpo.imprimir = await confirmar({
+      titulo: 'Gostaria de imprimir uma nova via?',
+      texto: `A comanda do pedido #${p.numero_dia || p.id} já foi impressa. A via nova sai com "PEDIDO ALTERADO".`,
+      confirmar: 'Imprimir nova via',
+      cancelar: 'Não imprimir',
+    });
+  }
   const botao = $('#confirmar-envio');
   botao.setAttribute('aria-busy', 'true');
   try {
