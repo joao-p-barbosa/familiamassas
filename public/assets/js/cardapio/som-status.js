@@ -1,24 +1,47 @@
 // Som de aviso do cliente quando o status do pedido muda (D94). Cada etapa tem a sua melodia, para a pessoa saber
 // o que aconteceu sem olhar a tela: preparo começou, está pronto, saiu para entrega, pode buscar, concluído, cancelado.
-// O navegador só toca som depois de um toque na página, por isso existe o botão "Avisar com som" (o toque nele libera o áudio).
-// Depois de recarregar a página, o primeiro toque em qualquer lugar libera de novo.
+// Vem ligado (pedido do dono, 14/12: o botão fica no fim da página e ninguém lembraria de ligar); o botão do fim desliga.
+// O navegador só toca som depois de um toque na página: o primeiro toque em qualquer lugar libera o áudio, e até lá a
+// página mostra "Toque para ativar o som dos avisos" no topo (avisoLiberarSomHtml).
 import { guardado } from '../shared/dom.js';
 import { icone } from '../shared/icones.js';
 
 const CHAVE = 'fm_som_status_v1';
 let contexto = null;
 
-export const somDeStatusLigado = () => guardado.ler(CHAVE, false) === true;
+export const somDeStatusLigado = () => guardado.ler(CHAVE, true) !== false;
+
+/** O navegador já deixou tocar (houve um toque nesta página). */
+export const somLiberado = () => contexto?.state === 'running';
+
+let avisado = false;
+/** Avisa a página uma vez, quando o áudio fica livre (o convite do topo some). */
+function avisarSeLiberado() {
+  if (avisado || !somLiberado()) return;
+  avisado = true;
+  // Depois que o toque termina: tirar o convite no meio de um toque faria o clique cair em outro lugar.
+  setTimeout(() => {
+    document.querySelectorAll('[data-liberar-som]').forEach((el) => el.remove());
+    document.dispatchEvent(new Event('som-liberado'));
+  }, 350);
+}
 
 function prepararAudio() {
   try {
+    // Criado dentro de um toque, o contexto já nasce "running"; criado antes, nasce "suspended" e o resume() libera.
     contexto ??= new (window.AudioContext || window.webkitAudioContext)();
-    if (contexto.state === 'suspended') contexto.resume();
+    if (contexto.state === 'suspended') contexto.resume().then(avisarSeLiberado).catch(() => {});
+    else setTimeout(avisarSeLiberado, 0);
   } catch {
     contexto = null;
   }
 }
-document.addEventListener('pointerdown', () => somDeStatusLigado() && prepararAudio(), { once: true });
+// Qualquer toque libera o áudio (no iPhone vale o "touchend" e o "click"; o "pointerdown" sozinho não basta).
+for (const evento of ['touchend', 'click', 'keydown']) {
+  document.addEventListener(evento, () => {
+    if (somDeStatusLigado() && !somLiberado()) prepararAudio();
+  }, { passive: true });
+}
 
 /**
  * Notas: [quando (s), frequência (Hz)]. Cada melodia tem um desenho que se distingue de olhos fechados:
@@ -71,6 +94,21 @@ export function alternarSomDeStatus() {
   return ligado;
 }
 
+/**
+ * Com o aviso ligado e o áudio ainda preso pelo navegador: o convite para um toque, no topo da página. Some depois do
+ * primeiro toque (evento "som-liberado"). O clique é tratado por quem desenha a página (atributo data-liberar-som).
+ */
+export function avisoLiberarSomHtml() {
+  if (!somDeStatusLigado() || somLiberado()) return '';
+  return `<button type="button" class="botao botao--suave botao--p aviso-som__liberar" data-liberar-som>${icone('som', 18)}<span>Toque para ativar o som dos avisos</span></button>`;
+}
+
+/** Depois do toque no convite: uma amostra curta, para a pessoa saber que o som funciona (o convite sai sozinho). */
+export function liberarSom() {
+  prepararAudio();
+  setTimeout(() => tocarStatus('em_preparo'), 120);
+}
+
 /** O botão que liga o aviso sonoro. O clique é tratado por quem desenha a página (atributo data-som-status). */
 export function botaoSomHtml() {
   const ligado = somDeStatusLigado();
@@ -79,6 +117,6 @@ export function botaoSomHtml() {
       <button type="button" class="botao botao--secundario botao--p" data-som-status aria-pressed="${ligado}">
         ${icone(ligado ? 'som' : 'som-mudo', 18)}<span>${ligado ? 'Aviso com som ligado' : 'Avisar com som quando o status mudar'}</span>
       </button>
-      <p class="campo__ajuda">Cada etapa do pedido toca um som diferente. Deixe esta página aberta.</p>
+      <p class="campo__ajuda">${ligado ? 'Cada etapa do pedido toca um som diferente. Deixe esta página aberta. Toque no botão para desligar.' : 'Cada etapa do pedido toca um som diferente. Deixe esta página aberta.'}</p>
     </div>`;
 }

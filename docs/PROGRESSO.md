@@ -401,3 +401,9 @@ Como testar (rota com 3 pedidos, o motoboy com o GPS ligado, e o link de cada pe
 - **Próximo:** o mapa toma o lugar da animação, com a moto; "Seu pedido é o próximo" e "Chega em cerca de 7 min · 3,5 km pelas ruas". A cada posição nova a moto anda no mapa (o mapa não pisca). Se o GPS parar por mais de 2 min, o mapa sai e volta a animação.
 - **Ocorrência:** "Carlos tentou entregar seu pedido" com o aviso para falar com a loja.
 - **Cartão no app do motoboy:** pedido com Cartão de crédito mostra "Cobrar R$ … no cartão de crédito (leve a maquininha)".
+
+## Aviso com som ligado por padrão (14/12, D155)
+
+- Abra o link de um pedido em andamento num celular onde nunca mexeu no som: o botão do fim já diz "Aviso com som ligado", e o palco mostra "Toque para ativar o som dos avisos".
+- Toque em qualquer lugar (ou no convite, que toca uma amostra): o convite some. Quando o status mudar, toca a melodia da etapa.
+- Para desligar: o botão do fim da página. A escolha fica guardada no aparelho.

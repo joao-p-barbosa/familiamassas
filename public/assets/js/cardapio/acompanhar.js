@@ -7,7 +7,7 @@ import { api } from '../shared/api.js';
 import { STATUS, TIPOS, rotuloDoPagamento, encerrado, linhasMontagem, linkComoChegar } from '../shared/pedido.js';
 import { animacaoStatus } from './animacao-status.js';
 import { previsaoDoPedido, trilhaHtml, posicaoDoPedido } from './status-pedido.js';
-import { botaoSomHtml, alternarSomDeStatus, somDeStatusLigado, tocarStatus } from './som-status.js';
+import { botaoSomHtml, alternarSomDeStatus, somDeStatusLigado, tocarStatus, avisoLiberarSomHtml, liberarSom } from './som-status.js';
 
 const INTERVALO = 10_000;
 const raiz = $('#acompanhar');
@@ -182,6 +182,7 @@ function desenhar() {
         ? `<p class="acompanhar__cancelado">${pedido.motivo_cancelamento ? `Motivo: ${esc(pedido.motivo_cancelamento)}` : 'A loja cancelou este pedido.'}</p>`
         : `<div class="palco__progresso">
              ${trilhaHtml(pedido)}
+             ${encerrado(atual) ? '' : avisoLiberarSomHtml()}
              ${posicao ? `<p class="palco__etapa"><strong>Etapa ${posicao.atual} de ${posicao.total}</strong>${posicao.faltam > 0 ? ` · faltam ${posicao.faltam}` : ' · tudo certo'}</p>` : ''}
            </div>`}
     </section>
@@ -259,6 +260,8 @@ async function consultar() {
     }
   }
 }
+
+delegar(raiz, 'click', '[data-liberar-som]', () => liberarSom());
 
 delegar(raiz, 'click', '[data-som-status]', () => {
   alternarSomDeStatus();

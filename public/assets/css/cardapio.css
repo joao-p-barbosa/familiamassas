@@ -1862,3 +1862,13 @@ details.bloco[open] > summary svg {
     transition: none;
   }
 }
+
+/* Convite para liberar o som dos avisos (o navegador só toca depois de um toque na página) */
+.aviso-som__liberar {
+  justify-self: center;
+}
+.pedidos-vivos > .aviso-som__liberar,
+#acompanhamento > .aviso-som__liberar {
+  width: 100%;
+  margin-bottom: var(--e-3);
+}
