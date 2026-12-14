@@ -396,8 +396,8 @@ Como testar (painel → Central de entregas → Histórico):
 
 ## O cliente acompanha a entrega (14/12, D154, etapa 7)
 
-Como testar (rota com 2 pedidos, o motoboy com o GPS ligado, e o link do pedido aberto no celular do cliente):
-- **Segundo da rota:** o bloco do entregador diz "1 entrega antes da sua".
-- **Próximo:** "Sua entrega é a próxima: Carlos chega em cerca de 7 min (3,5 km pelas ruas)" e o mapa pequeno com a moto (some se o GPS parar por mais de 2 min).
+Como testar (rota com 3 pedidos, o motoboy com o GPS ligado, e o link de cada pedido aberto num celular):
+- **Terceiro da rota:** no topo, a animação da moto e "Carlos está fazendo outras entregas na região. Faltam 2 entregas antes da sua. O mapa aparece quando for a vez do seu pedido." Sem mapa.
+- **Próximo:** o mapa toma o lugar da animação, com a moto; "Seu pedido é o próximo" e "Chega em cerca de 7 min · 3,5 km pelas ruas". A cada posição nova a moto anda no mapa (o mapa não pisca). Se o GPS parar por mais de 2 min, o mapa sai e volta a animação.
 - **Ocorrência:** "Carlos tentou entregar seu pedido" com o aviso para falar com a loja.
 - **Cartão no app do motoboy:** pedido com Cartão de crédito mostra "Cobrar R$ … no cartão de crédito (leve a maquininha)".

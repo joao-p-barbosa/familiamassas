@@ -1803,7 +1803,7 @@ details.bloco[open] > summary svg {
   gap: var(--e-3);
 }
 
-/* Acompanhamento da entrega (D154): a fila, a previsão e o entregador no mapa quando o pedido é o próximo */
+/* Acompanhamento da entrega (D154): no palco, o mapa com a moto quando o pedido é o próximo; antes disso, quantas faltam */
 .entregador {
   display: grid;
   gap: var(--e-3);
@@ -1813,40 +1813,52 @@ details.bloco[open] > summary svg {
   align-items: center;
   gap: var(--e-4);
 }
-.entregador__fila {
+.palco__mapa {
+  height: clamp(15rem, 45vh, 22rem);
+  margin-inline: calc(var(--e-5) * -1);
+  margin-top: calc(var(--e-5) * -1);
+  border-bottom: 1px solid var(--cor-borda);
+  border-radius: var(--raio-3) var(--raio-3) 0 0;
+  overflow: hidden;
+  background: var(--cor-superficie-forte);
+}
+.palco__moto {
+  background: none;
+  border: 0;
+  transition: transform 1.2s linear;
+}
+.leaflet-zoom-anim .palco__moto {
+  transition: none;
+}
+.palco__moto .entregador__arte {
+  width: 3rem;
+  height: 3rem;
+  filter: drop-shadow(0 2px 3px rgb(0 0 0 / 0.35));
+}
+.acompanhar__destaque {
   color: var(--cor-texto);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
-.entregador__detalhe--alerta {
-  display: flex;
+.acompanhar__nota {
+  margin: 0;
+  font-size: var(--texto-3);
+  color: var(--cor-texto-2);
+}
+.acompanhar__previsao--alerta {
+  display: inline-flex;
+  justify-content: center;
   align-items: flex-start;
   gap: var(--e-2);
   color: var(--cor-alerta);
   font-weight: 600;
 }
-.entregador__detalhe--alerta svg {
+.acompanhar__previsao--alerta svg {
   flex: none;
   margin-top: 0.15em;
 }
-.entregador__mapa {
-  height: 11rem;
-  border: 1px solid var(--cor-borda);
-  border-radius: var(--raio-2);
-  overflow: hidden;
-  background: var(--cor-superficie-forte);
-}
-.entregador__hora {
-  margin: 0;
-  font-size: var(--texto-3);
-  color: var(--cor-texto-2);
-}
-.entregador__marca {
-  background: none;
-  border: 0;
-}
-.entregador__marca .entregador__arte {
-  width: 2.5rem;
-  height: 2.5rem;
-  filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.35));
+@media (prefers-reduced-motion: reduce) {
+  .palco__moto {
+    transition: none;
+  }
 }

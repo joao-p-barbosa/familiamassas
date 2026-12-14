@@ -47,7 +47,7 @@ const fixos = [
   ['#ffffff', 'mapa', 4.5, 'número do pino em foco no mapa'],
   ['#ffffff', 'mapa-loja', 4.5, 'ícone do pino da loja no mapa'],
   ['#ffffff', 'mapa-alerta', 4.5, '"!" do pino de ocorrência no mapa (D151)'],
-  ['alerta', 'superficie', 4.5, 'aviso de ocorrência na página de acompanhamento (D154)'],
+  ['alerta', 'superficie', 4.5, 'aviso de ocorrência no topo da página de acompanhamento (D154)'],
 ];
 
 const luminancia = (hex) => {
