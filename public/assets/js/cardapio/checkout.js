@@ -5,7 +5,7 @@ import { icone } from '../shared/icones.js';
 import { reais, telefone as formatarTelefone, centavosDeTexto, textoDeCentavos, plural } from '../shared/formato.js';
 import { api } from '../shared/api.js';
 import { avisar } from '../shared/avisos.js';
-import { PAGAMENTOS, PAGAMENTOS_DO_CLIENTE, linhasMontagem, linkComoChegar } from '../shared/pedido.js';
+import { PAGAMENTOS, PAGAMENTOS_DO_CLIENTE, TIPOS_DE_CARTAO, rotuloDoPagamento, linhasMontagem, linkComoChegar } from '../shared/pedido.js';
 import { estado, totaisDoCarrinho as totaisSemLocal, esvaziarCarrinho, recarregarCardapio, adicionarAoCarrinho, removerLinha } from './estado.js';
 import { taxaDeEntrega, kmTexto } from '../shared/taxa.js';
 import { escolherNoMapa } from './mapa.js';
@@ -20,7 +20,7 @@ const barra = $('#barra-carrinho');
 // (menos o que é só deste pedido: observação e o ponto marcado no mapa).
 let dados = {
   tipo: null, nome: '', telefone: '', rua: '', numero: '', bairro: '', complemento: '', referencia: '',
-  pagamento: null, troco: '', precisa_troco: null, observacoes: '', lat: null, lng: null,
+  pagamento: null, cartao_tipo: null, troco: '', precisa_troco: null, observacoes: '', lat: null, lng: null,
   ...(guardado.ler(CHAVE_CLIENTE) ?? {}),
 };
 dados.observacoes = '';
@@ -145,6 +145,18 @@ function formularioHtml() {
               </label>`).join('')}
           </fieldset>
           <span class="campo__erro" id="erro-pagamento" hidden></span>
+          <div id="campo-cartao" ${dados.pagamento === 'cartao' ? '' : 'hidden'}>
+            <fieldset class="grupo-opcoes grupo-opcoes--duas">
+              <legend class="campo__rotulo">Crédito ou débito?</legend>
+              ${Object.entries(TIPOS_DE_CARTAO).map(([valor, rotulo]) => `
+                <label class="opcao">
+                  <input class="opcao__entrada" type="radio" name="cartao_tipo" value="${valor}" ${dados.cartao_tipo === valor ? 'checked' : ''}>
+                  <span class="opcao__marca">${icone('check', 14)}</span>
+                  <span class="opcao__corpo"><span class="opcao__titulo">${rotulo}</span></span>
+                </label>`).join('')}
+            </fieldset>
+            <span class="campo__erro" id="erro-cartao_tipo" hidden></span>
+          </div>
           <div id="campo-troco" ${dados.pagamento === 'dinheiro' ? '' : 'hidden'}>
             <fieldset class="grupo-opcoes grupo-opcoes--duas">
               <legend class="campo__rotulo">Precisa de troco?</legend>
@@ -327,6 +339,7 @@ function validar() {
     if (!dados.bairro) erros.bairro = 'Informe o bairro.';
   }
   if (!naMesa() && !dados.pagamento) erros.pagamento = 'Escolha a forma de pagamento.';
+  if (!naMesa() && dados.pagamento === 'cartao' && !TIPOS_DE_CARTAO[dados.cartao_tipo]) erros.cartao_tipo = 'Diga se o cartão é de crédito ou de débito.';
   if (!naMesa() && dados.pagamento === 'dinheiro' && !dados.precisa_troco) erros.precisa_troco = 'Diga se precisa de troco.';
   if (!naMesa() && dados.pagamento === 'dinheiro' && dados.precisa_troco === 'sim') {
     const troco = centavosDeTexto(dados.troco);
@@ -394,7 +407,7 @@ function revisaoHtml() {
         <dl class="resumo-dados">
           <div><dt>${ROTULO_TIPO[dados.tipo]}</dt><dd>${onde}<br><span class="resumo-dados__leve">Fica pronto a partir de ${loja.preparo_min} min</span></dd></div>
           <div><dt>Quem pede</dt><dd>${esc(dados.nome)}${naMesa() ? '' : `<br>${esc(formatarTelefone(dados.telefone))}`}</dd></div>
-          ${naMesa() ? '' : `<div><dt>Pagamento</dt><dd>${PAGAMENTOS[dados.pagamento]}${troco ? `, troco para ${reais(troco)}` : dados.pagamento === 'dinheiro' ? ', sem troco' : ''}</dd></div>`}
+          ${naMesa() ? '' : `<div><dt>Pagamento</dt><dd>${rotuloDoPagamento(dados.pagamento, dados.cartao_tipo)}${troco ? `, troco para ${reais(troco)}` : dados.pagamento === 'dinheiro' ? ', sem troco' : ''}</dd></div>`}
           ${dados.tipo === 'entrega' && dados.observacoes ? `<div><dt>Observações</dt><dd>${esc(dados.observacoes)}</dd></div>` : ''}
         </dl>
       </section>
@@ -475,7 +488,7 @@ async function confirmar(botao) {
         tipo: dados.tipo,
         cliente: { nome: dados.nome, telefone: naMesa() ? '' : dados.telefone },
         endereco: { rua: dados.rua, numero: dados.numero, bairro: dados.bairro, complemento: dados.complemento, referencia: dados.referencia, lat: dados.lat, lng: dados.lng },
-        pagamento: naMesa() ? {} : { forma: dados.pagamento, troco_para_centavos: troco },
+        pagamento: naMesa() ? {} : { forma: dados.pagamento, troco_para_centavos: troco, cartao_tipo: dados.pagamento === 'cartao' ? dados.cartao_tipo : null },
         observacoes: dados.tipo === 'entrega' ? dados.observacoes : '',
         itens: estado.carrinho.map(({ uid, ...linha }) => linha),
         total_esperado_centavos: t.total,
@@ -627,6 +640,7 @@ delegar(visaoCheckout, 'click', '[data-acao="corrigir-endereco"]', () => {
 });
 delegar(visaoCheckout, 'change', 'input[name="pagamento"]', (e, entrada) => {
   $('#campo-troco').hidden = entrada.value !== 'dinheiro';
+  $('#campo-cartao').hidden = entrada.value !== 'cartao';
 });
 delegar(visaoCheckout, 'change', 'input[name="precisa_troco"]', (e, entrada) => {
   $('#campo-troco-valor').hidden = entrada.value !== 'sim';

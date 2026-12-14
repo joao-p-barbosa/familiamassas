@@ -214,7 +214,8 @@ CREATE TABLE pedidos (
   numero_dia           INTEGER NOT NULL DEFAULT 0,             -- número do pedido no dia (zera à meia-noite da loja, D139); o id é o número geral
   entrega_km           REAL,                                   -- distância estimada da entrega (linha reta, D141)
   entregador_id        INTEGER REFERENCES usuarios (id) ON DELETE SET NULL,  -- quem entregou (D142)
-  participante_id      INTEGER REFERENCES participantes (id)                 -- D143: a pessoa da comanda que fez o pedido (salão pelo cardápio)
+  participante_id      INTEGER REFERENCES participantes (id),                -- D143: a pessoa da comanda que fez o pedido (salão pelo cardápio)
+  cartao_tipo          TEXT CHECK (cartao_tipo IN ('credito', 'debito'))   -- pago no cartão: crédito ou débito (vazio = não informado)
 );
 CREATE INDEX idx_pedidos_atualizado ON pedidos (atualizado_em);
 CREATE INDEX idx_pedidos_status ON pedidos (status);
@@ -272,7 +273,8 @@ CREATE TABLE recebimento_formas (
   id             INTEGER PRIMARY KEY AUTOINCREMENT,
   recebimento_id INTEGER NOT NULL REFERENCES recebimentos (id) ON DELETE CASCADE,
   forma          TEXT NOT NULL CHECK (forma IN ('pix', 'cartao', 'dinheiro')),
-  valor_centavos INTEGER NOT NULL CHECK (valor_centavos > 0)
+  valor_centavos INTEGER NOT NULL CHECK (valor_centavos > 0),
+  cartao_tipo    TEXT CHECK (cartao_tipo IN ('credito', 'debito'))   -- forma cartão: crédito ou débito
 );
 CREATE INDEX idx_recebimento_formas ON recebimento_formas (recebimento_id);
 CREATE TABLE recebimento_itens (

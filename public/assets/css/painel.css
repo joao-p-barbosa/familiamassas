@@ -2800,6 +2800,10 @@ button.dia:active {
 .comanda-forma > span {
   font-weight: 600;
 }
+/* Cartão: "Crédito ou débito?" na linha de baixo, embaixo da forma (não aperta a linha no celular). */
+.comanda-forma__cartao {
+  grid-column: 1 / 2;
+}
 label.comanda-forma {
   grid-template-columns: 1fr minmax(6rem, 9rem);
 }

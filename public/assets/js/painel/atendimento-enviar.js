@@ -12,7 +12,7 @@ import { abrirFolha, fecharFolha } from '../shared/folha.js';
 import { avisar } from '../shared/avisos.js';
 import { estado, totaisDoCarrinho, esvaziarCarrinho, recarregarCardapio } from '../cardapio/estado.js';
 import { rotuloDaModalidade } from '../shared/atendimento.js';
-import { PAGAMENTOS, PAGAMENTOS_DO_CLIENTE, rotuloDoTipo } from '../shared/pedido.js';
+import { PAGAMENTOS, PAGAMENTOS_DO_CLIENTE, TIPOS_DE_CARTAO, rotuloDoTipo } from '../shared/pedido.js';
 import { mostrarErro } from './casca.js';
 import { navegar } from './roteador.js';
 import { CHAVE_RASCUNHO } from './salao-novo.js';
@@ -72,6 +72,15 @@ function abrirEdicao() {
             <span class="opcao__corpo"><span class="opcao__titulo">${PAGAMENTOS[forma]}</span></span>
           </label>`).join('')}
       </fieldset>
+      <fieldset class="grupo-opcoes grupo-opcoes--duas" id="campo-cartao-edicao" ${p.pagamento === 'cartao' ? '' : 'hidden'}>
+        <legend class="campo__rotulo">Crédito ou débito?</legend>
+        ${Object.entries(TIPOS_DE_CARTAO).map(([valor, rotulo]) => `
+          <label class="opcao">
+            <input class="opcao__entrada" type="radio" name="cartao_tipo" value="${valor}" ${p.cartao_tipo === valor ? 'checked' : ''}>
+            <span class="opcao__marca">${icone('check', 14)}</span>
+            <span class="opcao__corpo"><span class="opcao__titulo">${rotulo}</span></span>
+          </label>`).join('')}
+      </fieldset>
       <label class="campo" id="campo-troco-edicao" ${p.pagamento === 'dinheiro' ? '' : 'hidden'}>
         <span class="campo__rotulo">Troco para quanto? (vazio = sem troco)</span>
         <input class="entrada" name="troco" value="${esc(trocoAtual)}" inputmode="decimal" placeholder="Ex.: 100,00" autocomplete="off">
@@ -104,7 +113,12 @@ async function salvarEdicao() {
       mostrarErroDoEnvio(`O troco precisa ser um valor maior que o novo total (${reais(t.total)}).`);
       return;
     }
-    corpo.pagamento = { forma, troco_para_centavos: troco };
+    const cartaoTipo = forma === 'cartao' ? form.cartao_tipo.value : null;
+    if (forma === 'cartao' && !TIPOS_DE_CARTAO[cartaoTipo]) {
+      mostrarErroDoEnvio('Diga se o cartão é de crédito ou de débito.');
+      return;
+    }
+    corpo.pagamento = { forma, troco_para_centavos: troco, cartao_tipo: cartaoTipo };
   }
   enviando = true;
   const botao = $('#confirmar-envio');
@@ -221,4 +235,6 @@ dialogo.addEventListener('submit', (e) => {
 delegar(dialogo, 'change', 'input[name="pagamento"]', (e, entrada) => {
   const troco = $('#campo-troco-edicao');
   if (troco) troco.hidden = entrada.value !== 'dinheiro';
+  const cartao = $('#campo-cartao-edicao');
+  if (cartao) cartao.hidden = entrada.value !== 'cartao';
 });

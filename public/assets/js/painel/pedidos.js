@@ -11,7 +11,7 @@ import { icone } from '../shared/icones.js';
 import { reais, minutosDesde, duracao, plural, hora } from '../shared/formato.js';
 import { api } from '../shared/api.js';
 import { avisar } from '../shared/avisos.js';
-import { FLUXOS, STATUS, ACAO_PARA, TIPOS, ORIGENS, PAGAMENTOS, encerrado, proximaEtapa, resumoMontagem, rotuloDoTipo, podeEditar } from '../shared/pedido.js';
+import { FLUXOS, STATUS, ACAO_PARA, TIPOS, ORIGENS, PAGAMENTOS, rotuloDoPagamento, encerrado, proximaEtapa, resumoMontagem, rotuloDoTipo, podeEditar } from '../shared/pedido.js';
 import { segundosDeProducao, minutosDe, faixaDeTempo, emProducao } from '../shared/tempo.js';
 import { ehAdmin, recipienteDaTela } from './casca.js';
 import { fonte, ouvir, recemChegados, imprimirPendentes } from './servicos.js';
@@ -266,7 +266,7 @@ function cartaoHtml(p) {
         <span class="cartao-pedido__itens">${linhasDeItens(p)}</span>
       </button>
       <div class="cartao-pedido__rodape">
-        <span>${p.ifood ? (p.ifood.pago_online ? 'Pago no iFood' : `iFood: cobrar (${PAGAMENTOS[p.pagamento]})`) : PAGAMENTOS[p.pagamento]}${preparo}</span>
+        <span>${p.ifood ? (p.ifood.pago_online ? 'Pago no iFood' : `iFood: cobrar (${PAGAMENTOS[p.pagamento]})`) : rotuloDoPagamento(p.pagamento, p.cartao_tipo)}${preparo}</span>
         <span class="cartao-pedido__total">${reais(p.total_centavos)}</span>
       </div>
       ${proxima ? `<button type="button" class="botao botao--bloco cartao-pedido__avancar" data-avancar="${proxima}">${ACAO_PARA[proxima]}${icone('seta-dir', 18)}</button>` : ''}

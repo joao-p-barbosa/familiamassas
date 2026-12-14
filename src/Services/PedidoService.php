@@ -134,6 +134,10 @@ final class PedidoService
         if (!$naMesa && !in_array($forma, ['pix', 'cartao', 'dinheiro'], true)) {
             $erros['pagamento'] = 'Escolha a forma de pagamento.';
         }
+        $cartaoTipo = self::cartaoTipo($forma, $pagamento);
+        if ($cartaoTipo === false) {
+            $erros['cartao_tipo'] = 'Diga se o cartão é de crédito ou de débito.';
+        }
 
         // ---- Itens ----
         ['itens' => $itens, 'subtotal' => $subtotal] = $this->validarItens($dados);
@@ -200,6 +204,7 @@ final class PedidoService
             'entrega_km' => $tipo === 'entrega' ? (new TaxaDeEntrega($this->config))->distanciaKm($lat, $lng) : null,   // D141: extrato das taxas
             'pagamento' => $forma,
             'troco_para_centavos' => $trocoPara,
+            'cartao_tipo' => $cartaoTipo ?: null,
             // Observação do pedido só existe na entrega (ponto de referência, interfone...). Na retirada não há campo.
             'observacoes' => $tipo === 'entrega' ? trim(($taxaAConfirmar ? self::TAXA_A_CONFIRMAR . ' ' : '') . self::texto($dados['observacoes'] ?? '', 300)) : '',
             'subtotal_centavos' => $subtotal,
@@ -373,6 +378,7 @@ final class PedidoService
         // Pagamento: só entrega e retirada escolhem (o salão paga no fechamento da conta). Sem o campo, fica o que era.
         $forma = $pedido['pagamento'];
         $trocoPara = $pedido['troco_para_centavos'];
+        $cartaoTipo = $pedido['cartao_tipo'] ?? null;
         $pagamento = is_array($dados['pagamento'] ?? null) ? $dados['pagamento'] : null;
         if ($pedido['atendimento_id'] === null && $pagamento !== null) {
             $forma = self::texto($pagamento['forma'] ?? '', 20);
@@ -380,6 +386,13 @@ final class PedidoService
                 throw ErroHttp::validacao(['pagamento' => 'Escolha a forma de pagamento.']);
             }
             $trocoPara = isset($pagamento['troco_para_centavos']) && $pagamento['troco_para_centavos'] !== null ? (int) $pagamento['troco_para_centavos'] : null;
+            $cartaoTipo = self::cartaoTipo($forma, $pagamento);
+            if ($cartaoTipo === false) {
+                throw ErroHttp::validacao(['cartao_tipo' => 'Diga se o cartão é de crédito ou de débito.']);
+            }
+        }
+        if ($forma !== 'cartao') {
+            $cartaoTipo = null;
         }
         if ($forma !== 'dinheiro') {
             $trocoPara = null;
@@ -388,7 +401,7 @@ final class PedidoService
         }
         $this->conferirTotal($dados, $total);
 
-        $valores = ['subtotal_centavos' => $subtotal, 'total_centavos' => $total, 'pagamento' => $forma, 'troco_para_centavos' => $trocoPara];
+        $valores = ['subtotal_centavos' => $subtotal, 'total_centavos' => $total, 'pagamento' => $forma, 'troco_para_centavos' => $trocoPara, 'cartao_tipo' => $cartaoTipo ?: null];
         if (!$this->pedidos->editar($id, $pedido['status'], $valores, $itens)) {
             throw new ErroHttp(409, 'conflito', 'O pedido mudou enquanto você editava (outra pessoa moveu ou encerrou). Confira e tente de novo.');
         }
@@ -438,6 +451,7 @@ final class PedidoService
             'previsao_minutos' => $minutos,
             'itens' => $pedido['itens'],
             'pagamento' => $pedido['pagamento'],
+            'cartao_tipo' => $pedido['cartao_tipo'] ?? null,
             'subtotal_centavos' => $pedido['subtotal_centavos'],
             'taxa_entrega_centavos' => $pedido['taxa_entrega_centavos'],
             'total_centavos' => $pedido['total_centavos'],
@@ -486,6 +500,23 @@ final class PedidoService
             return [null, null];
         }
         return [round((float) $lat, 6), round((float) $lng, 6)];
+    }
+
+    /**
+     * Crédito ou débito do pagamento no cartão. Devolve null quando não se aplica (outra forma) ou não foi informado
+     * (o bot do WhatsApp ainda não pergunta), e false quando veio um valor que não é "credito" nem "debito".
+     * O cardápio e o painel exigem a escolha antes de enviar.
+     */
+    public static function cartaoTipo(string $forma, array $pagamento): string|false|null
+    {
+        if ($forma !== 'cartao') {
+            return null;
+        }
+        $tipo = $pagamento['cartao_tipo'] ?? null;
+        if ($tipo === null || $tipo === '') {
+            return null;
+        }
+        return in_array($tipo, ['credito', 'debito'], true) ? $tipo : false;
     }
 
     private static function texto(mixed $valor, int $max): string

@@ -11,7 +11,7 @@ import { reais, hora, plural, centavosDeTexto, textoDeCentavos } from '../shared
 import { api } from '../shared/api.js';
 import { abrirFolha, fecharFolha } from '../shared/folha.js';
 import { avisar } from '../shared/avisos.js';
-import { STATUS, ACAO_PARA, proximaEtapa, linhasMontagem } from '../shared/pedido.js';
+import { STATUS, ACAO_PARA, TIPOS_DE_CARTAO, proximaEtapa, linhasMontagem, rotuloDoPagamento } from '../shared/pedido.js';
 import { MODALIDADES, FORMAS_DE_PAGAMENTO, FASES, rotuloDaModalidade } from '../shared/atendimento.js';
 import { mostrarErro } from './casca.js';
 import { navegar } from './roteador.js';
@@ -29,7 +29,7 @@ let tela = null;             // o que o diálogo mostra: { modo: 'fechar' | 'div
 const aberta = () => dados?.atendimento.status === 'aberto';
 const nomeDe = (id) => (id === null ? 'Sem pessoa' : dados.atendimento.participantes.find((p) => p.id === id)?.nome ?? 'Pessoa');
 const SELO_FASE = { cozinha: 'selo--alerta', pronto: 'selo--info', conta: 'selo--sucesso', encerrado: '' };
-const novaTelaDeFechar = () => ({ modo: 'fechar', sel: new Set(), formas: [{ forma: 'pix', valor: '' }], erro: '', enviando: false });
+const novaTelaDeFechar = () => ({ modo: 'fechar', sel: new Set(), formas: [{ forma: 'pix', valor: '', cartao: '' }], erro: '', enviando: false });
 
 // ---------- Carregar ----------
 async function carregar(id) {
@@ -127,7 +127,7 @@ function pedidoHtml(p) {
 }
 
 function recebimentoHtml(r) {
-  const formas = r.formas.map((f) => `${FORMAS_DE_PAGAMENTO[f.forma]} ${reais(f.valor_centavos)}`).join(' + ');
+  const formas = r.formas.map((f) => `${rotuloDoPagamento(f.forma, f.cartao_tipo)} ${reais(f.valor_centavos)}`).join(' + ');
   return `<li ${r.desfeito_em ? 'class="comanda-desfeito"' : ''}>${hora(r.criado_em)} · ${esc(formas)} <span class="campo__ajuda">(${plural(r.qtd_itens, 'item', 'itens')}${r.criado_por ? `, ${esc(r.criado_por)}` : ''})</span>${r.desfeito_em ? ' <span class="selo">Desfeito</span>' : ''}</li>`;
 }
 
@@ -302,6 +302,25 @@ export async function abrirFechamento(id, { aoMudar } = {}) {
 
 const valorSelecionado = () => dados.cobraveis.filter((c) => tela.sel.has(c.chave)).reduce((s, c) => s + c.valor_centavos, 0);
 
+/**
+ * A conta das formas de pagamento da tela "Fechar mesa".
+ *   unica: uma forma só, sem valor digitado (vale o valor todo);
+ *   falta: o que ainda falta (negativo = passou do valor marcado);
+ *   troco: o que passou, quando o dinheiro cobre a diferença (o cliente deu uma nota maior: a atendente devolve o troco);
+ *   semCartao: alguma forma "Cartão" ainda sem crédito ou débito.
+ */
+function contaDasFormas() {
+  const selecionado = valorSelecionado();
+  const unica = tela.formas.length === 1 && tela.formas[0].valor.trim() === '';
+  const valorDe = (f) => centavosDeTexto(f.valor) ?? 0;
+  const soma = tela.formas.reduce((s, f) => s + valorDe(f), 0);
+  const falta = selecionado - soma;
+  const dinheiro = tela.formas.filter((f) => f.forma === 'dinheiro').reduce((s, f) => s + valorDe(f), 0);
+  const troco = !unica && falta < 0 && dinheiro >= -falta ? -falta : 0;
+  const semCartao = tela.formas.some((f) => f.forma === 'cartao' && !TIPOS_DE_CARTAO[f.cartao]);
+  return { selecionado, unica, falta, troco, semCartao, fecha: (unica || falta === 0 || troco > 0) && !semCartao };
+}
+
 function cobravelHtml(c) {
   const paga = c.recebimento_id !== null;
   const podeMarcar = !paga && c.participante_id !== null;
@@ -317,10 +336,12 @@ function cobravelHtml(c) {
 function desenharFechar() {
   if (!dados || tela?.modo !== 'fechar') return;
   const t = dados.totais;
-  const selecionado = valorSelecionado();
-  const unica = tela.formas.length === 1 && tela.formas[0].valor.trim() === '';
-  const soma = tela.formas.reduce((s, f) => s + (centavosDeTexto(f.valor) ?? 0), 0);
-  const falta = selecionado - soma;
+  const { selecionado, unica, falta, troco, semCartao, fecha } = contaDasFormas();
+  const situacao = semCartao ? 'Diga se o cartão é crédito ou débito'
+    : unica ? 'Uma forma: vale o valor todo'
+    : falta === 0 ? 'Fecha certinho'
+    : troco > 0 ? `Troco: ${reais(troco)}`
+    : falta > 0 ? `Faltam ${reais(falta)}` : `Passou ${reais(-falta)}`;
   const grupos = [...pessoasAtivas().map((p) => [p.id, p.nome]), [null, 'Sem pessoa']]
     .map(([id, nome]) => [nome, dados.cobraveis.filter((c) => c.participante_id === id)])
     .filter(([, lista]) => lista.length > 0);
@@ -350,13 +371,18 @@ function desenharFechar() {
             <select class="entrada" data-forma="${i}" aria-label="Forma de pagamento">${Object.entries(FORMAS_DE_PAGAMENTO).map(([v, r]) => `<option value="${v}" ${f.forma === v ? 'selected' : ''}>${r}</option>`).join('')}</select>
             <input class="entrada" inputmode="decimal" data-valor-forma="${i}" value="${esc(f.valor)}" placeholder="${unica ? textoDeCentavos(selecionado) : 'valor'}" aria-label="Valor desta forma">
             <button type="button" class="botao botao--secundario botao--p botao--icone" data-tela="tirar-forma" data-i="${i}" ${tela.formas.length > 1 ? '' : 'disabled'} aria-label="Tirar esta forma">${icone('fechar', 14)}</button>
+            ${f.forma === 'cartao' ? `
+            <select class="entrada comanda-forma__cartao" data-cartao-forma="${i}" aria-label="Crédito ou débito">
+              <option value="" ${TIPOS_DE_CARTAO[f.cartao] ? '' : 'selected'} disabled>Crédito ou débito?</option>
+              ${Object.entries(TIPOS_DE_CARTAO).map(([v, r]) => `<option value="${v}" ${f.cartao === v ? 'selected' : ''}>${r}</option>`).join('')}
+            </select>` : ''}
           </div>`).join('')}
         <div class="comanda-barra">
           <button type="button" class="botao botao--secundario botao--p" data-tela="mais-forma">${icone('mais', 14)}Outra forma de pagamento</button>
-          <span class="${unica || falta === 0 ? 'comanda-ok' : 'comanda-falta'}">${unica ? 'Uma forma: vale o valor todo' : falta === 0 ? 'Fecha certinho' : falta > 0 ? `Faltam ${reais(falta)}` : `Passou ${reais(-falta)}`}</span>
+          <span class="${fecha ? 'comanda-ok' : 'comanda-falta'}">${situacao}</span>
         </div>
         ${erroHtml(tela.erro)}
-        <button type="button" class="botao botao--bloco" data-tela="receber" ${tela.enviando || !(unica || falta === 0) ? 'disabled' : ''}>Receber ${reais(selecionado)}</button>
+        <button type="button" class="botao botao--bloco" data-tela="receber" ${tela.enviando || !fecha ? 'disabled' : ''}>Receber ${reais(selecionado)}</button>
       </section>` : (tela.erro ? erroHtml(tela.erro) : '<p class="campo__ajuda comanda-dica">Marque um ou mais itens para receber.</p>')}
 
       ${dados.recebimentos.length ? `
@@ -364,7 +390,7 @@ function desenharFechar() {
         <h3 class="detalhe__titulo">Recebimentos</h3>
         <ul class="lista-simples">${dados.recebimentos.map((r) => `
           <li class="comanda-historico__linha ${r.desfeito_em ? 'comanda-desfeito' : ''}">
-            <span>${hora(r.criado_em)} · ${esc(r.formas.map((f) => `${FORMAS_DE_PAGAMENTO[f.forma]} ${reais(f.valor_centavos)}`).join(' + '))} <span class="campo__ajuda">(${plural(r.qtd_itens, 'item', 'itens')})</span></span>
+            <span>${hora(r.criado_em)} · ${esc(r.formas.map((f) => `${rotuloDoPagamento(f.forma, f.cartao_tipo)} ${reais(f.valor_centavos)}`).join(' + '))} <span class="campo__ajuda">(${plural(r.qtd_itens, 'item', 'itens')})</span></span>
             ${r.desfeito_em ? '<span class="selo">Desfeito</span>' : `<button type="button" class="botao botao--fantasma botao--p" data-tela="desfazer" data-recebimento="${r.id}">Desfazer</button>`}
           </li>`).join('')}</ul>
       </section>` : ''}
@@ -385,13 +411,13 @@ delegar(dialogo, 'click', '[data-tela]', async (e, botao) => {
       break;
     case 'selecionar-tudo':
       for (const c of dados.cobraveis) if (c.recebimento_id === null && c.participante_id !== null) tela.sel.add(c.chave);
-      tela.formas = [{ forma: tela.formas[0]?.forma ?? 'pix', valor: '' }];
+      tela.formas = [{ forma: tela.formas[0]?.forma ?? 'pix', valor: '', cartao: tela.formas[0]?.cartao ?? '' }];
       desenharFechar();
       break;
     case 'mais-forma': {
       if (tela.formas.length === 1 && tela.formas[0].valor.trim() === '') tela.formas[0].valor = textoDeCentavos(valorSelecionado());
       const resto = valorSelecionado() - tela.formas.reduce((s, f) => s + (centavosDeTexto(f.valor) ?? 0), 0);
-      tela.formas.push({ forma: tela.formas.at(-1).forma === 'pix' ? 'cartao' : 'pix', valor: resto > 0 ? textoDeCentavos(resto) : '' });
+      tela.formas.push({ forma: tela.formas.at(-1).forma === 'pix' ? 'cartao' : 'pix', valor: resto > 0 ? textoDeCentavos(resto) : '', cartao: '' });
       desenharFechar();
       break;
     }
@@ -400,15 +426,23 @@ delegar(dialogo, 'click', '[data-tela]', async (e, botao) => {
       desenharFechar();
       break;
     case 'receber': {
-      const selecionado = valorSelecionado();
-      const unica = tela.formas.length === 1 && tela.formas[0].valor.trim() === '';
-      const formas = tela.formas.map((f) => ({ forma: f.forma, valor_centavos: unica ? selecionado : centavosDeTexto(f.valor) ?? 0 }));
+      const { selecionado, unica, troco, fecha } = contaDasFormas();
+      if (!fecha) break;
+      const formas = tela.formas.map((f) => ({ forma: f.forma, valor_centavos: unica ? selecionado : centavosDeTexto(f.valor) ?? 0, cartao_tipo: f.forma === 'cartao' ? f.cartao : null }));
+      // Troco: o dinheiro entra pelo valor da conta (a nota maior volta em troco), começando pela última forma em dinheiro.
+      let devolver = troco;
+      for (let i = formas.length - 1; i >= 0 && devolver > 0; i--) {
+        if (formas[i].forma !== 'dinheiro') continue;
+        const tira = Math.min(devolver, formas[i].valor_centavos);
+        formas[i].valor_centavos -= tira;
+        devolver -= tira;
+      }
       const itens = dados.cobraveis.filter((c) => tela.sel.has(c.chave)).map((c) => ({ item_pedido_id: c.item_pedido_id, unidade: c.unidade, divisao_id: c.divisao_id }));
       tela.erro = '';
       botao.setAttribute('aria-busy', 'true');
-      const r = await acao(api(`/api/admin/atendimentos/${id}/recebimentos`, { metodo: 'POST', corpo: { itens, formas } }));
+      const r = await acao(api(`/api/admin/atendimentos/${id}/recebimentos`, { metodo: 'POST', corpo: { itens, formas: formas.filter((f) => f.valor_centavos > 0) } }));
       if (r) {
-        avisar(`Recebido ${reais(selecionado)}`);
+        avisar(troco > 0 ? `Recebido ${reais(selecionado)} · troco ${reais(troco)}` : `Recebido ${reais(selecionado)}`);
         tela = novaTelaDeFechar();
         aplicar(r);
       }
@@ -450,12 +484,17 @@ delegar(dialogo, 'change', '[data-cobravel]', (e, caixa) => {
   if (tela?.modo !== 'fechar') return;
   if (caixa.checked) tela.sel.add(caixa.dataset.cobravel);
   else tela.sel.delete(caixa.dataset.cobravel);
-  tela.formas = [{ forma: tela.formas[0]?.forma ?? 'pix', valor: '' }];
+  tela.formas = [{ forma: tela.formas[0]?.forma ?? 'pix', valor: '', cartao: tela.formas[0]?.cartao ?? '' }];
   tela.erro = '';
   desenharFechar();
 });
 delegar(dialogo, 'change', '[data-forma]', (e, campo) => {
   tela.formas[Number(campo.dataset.forma)].forma = campo.value;
+  desenharFechar();   // Cartão mostra "Crédito ou débito?"; Dinheiro pode virar troco
+});
+delegar(dialogo, 'change', '[data-cartao-forma]', (e, campo) => {
+  tela.formas[Number(campo.dataset.cartaoForma)].cartao = campo.value;
+  desenharFechar();
 });
 delegar(dialogo, 'change', '[data-valor-forma]', (e, campo) => {
   const indice = Number(campo.dataset.valorForma);

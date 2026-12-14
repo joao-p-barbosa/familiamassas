@@ -5,7 +5,7 @@ import { reais, hora, telefone } from '../shared/formato.js';
 import { api } from '../shared/api.js';
 import { abrirFolha, fecharFolha } from '../shared/folha.js';
 import { avisar } from '../shared/avisos.js';
-import { FLUXOS, STATUS, ACAO_PARA, TIPOS, ORIGENS, PAGAMENTOS, encerrado, proximaEtapa, etapaAnterior, linhasMontagem, rotuloDoTipo, linkDoPonto, podeEditar } from '../shared/pedido.js';
+import { FLUXOS, STATUS, ACAO_PARA, TIPOS, ORIGENS, rotuloDoPagamento, encerrado, proximaEtapa, etapaAnterior, linhasMontagem, rotuloDoTipo, linkDoPonto, podeEditar } from '../shared/pedido.js';
 import { mostrarErro } from './casca.js';
 import { reimprimir } from './impressao.js';
 import { navegar } from './roteador.js';
@@ -112,7 +112,7 @@ function desenhar() {
           ${p.ifood?.telefone ? `<div><dt>Telefone (iFood)</dt><dd>${esc(p.ifood.telefone)}${p.ifood.localizador ? `, localizador ${esc(p.ifood.localizador)}` : ''}</dd></div>` : ''}
           ${p.ifood?.codigo_coleta ? `<div><dt>Código de coleta</dt><dd>${esc(p.ifood.codigo_coleta)}</dd></div>` : ''}
           ${p.ifood?.documento ? `<div><dt>CPF/CNPJ na nota</dt><dd>${esc(p.ifood.documento)}</dd></div>` : ''}
-          ${p.ifood ? `<div><dt>Pagamento</dt><dd>${esc(p.ifood.pagamento_texto)}<br><strong>${p.ifood.pago_online ? 'Não cobrar: já pago no iFood' : `Cobrar ${reais(p.ifood.a_cobrar_centavos ?? p.total_centavos)}`}</strong></dd></div>` : `<div><dt>Pagamento</dt><dd>${PAGAMENTOS[p.pagamento]}${p.troco_para_centavos ? `, troco para ${reais(p.troco_para_centavos)} (levar ${reais(p.troco_para_centavos - p.total_centavos)})` : ''}</dd></div>`}
+          ${p.ifood ? `<div><dt>Pagamento</dt><dd>${esc(p.ifood.pagamento_texto)}<br><strong>${p.ifood.pago_online ? 'Não cobrar: já pago no iFood' : `Cobrar ${reais(p.ifood.a_cobrar_centavos ?? p.total_centavos)}`}</strong></dd></div>` : `<div><dt>Pagamento</dt><dd>${rotuloDoPagamento(p.pagamento, p.cartao_tipo)}${p.troco_para_centavos ? `, troco para ${reais(p.troco_para_centavos)} (levar ${reais(p.troco_para_centavos - p.total_centavos)})` : ''}</dd></div>`}
         </dl>
       </section>
 

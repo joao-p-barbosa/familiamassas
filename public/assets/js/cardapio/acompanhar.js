@@ -4,7 +4,7 @@ import { $, esc, dadosDaPagina, delegar } from '../shared/dom.js';
 import { icone } from '../shared/icones.js';
 import { reais, hora } from '../shared/formato.js';
 import { api } from '../shared/api.js';
-import { STATUS, TIPOS, PAGAMENTOS, encerrado, linhasMontagem, linkComoChegar } from '../shared/pedido.js';
+import { STATUS, TIPOS, rotuloDoPagamento, encerrado, linhasMontagem, linkComoChegar } from '../shared/pedido.js';
 import { animacaoStatus } from './animacao-status.js';
 import { previsaoDoPedido, trilhaHtml, posicaoDoPedido } from './status-pedido.js';
 import { botaoSomHtml, alternarSomDeStatus, somDeStatusLigado, tocarStatus } from './som-status.js';
@@ -109,7 +109,7 @@ function desenhar() {
       <dl class="totais">
         <div><dt>Subtotal</dt><dd class="numero">${reais(pedido.subtotal_centavos)}</dd></div>
         ${pedido.tipo === 'entrega' ? `<div><dt>Taxa de entrega</dt><dd class="numero">${pedido.taxa_entrega_centavos ? reais(pedido.taxa_entrega_centavos) : 'Grátis'}</dd></div>` : ''}
-        <div class="totais__total"><dt>Total · ${PAGAMENTOS[pedido.pagamento]}</dt><dd class="numero">${reais(pedido.total_centavos)}</dd></div>
+        <div class="totais__total"><dt>Total · ${rotuloDoPagamento(pedido.pagamento, pedido.cartao_tipo)}</dt><dd class="numero">${reais(pedido.total_centavos)}</dd></div>
       </dl>
     </details>
 
