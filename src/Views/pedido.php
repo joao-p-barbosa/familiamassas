@@ -17,7 +17,8 @@ $estilos = ['cardapio'];
 </head>
 <body>
 <header class="topo">
-  <div class="topo__dentro">
+  <div class="topo__dentro topo__dentro--voltar">
+    <a class="voltar" href="/"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m15 5-7 7 7 7"/></svg>Cardápio</a>
     <a class="marca" href="/"><?= e($loja['nome']) ?></a>
   </div>
 </header>

@@ -401,3 +401,13 @@ Como testar (rota com 3 pedidos, o motoboy com o GPS ligado, e o link de cada pe
 - **Próximo:** o mapa toma o lugar da animação, com a moto; "Seu pedido é o próximo" e "Chega em cerca de 7 min · 3,5 km pelas ruas". A cada posição nova a moto anda no mapa (o mapa não pisca). Se o GPS parar por mais de 2 min, o mapa sai e volta a animação.
 - **Ocorrência:** "Carlos tentou entregar seu pedido" com o aviso para falar com a loja.
 - **Cartão no app do motoboy:** pedido com Cartão de crédito mostra "Cobrar R$ … no cartão de crédito (leve a maquininha)".
+
+## Aviso com som sempre ligado (14/12, D155)
+
+- Abra o link de um pedido em andamento: não há botão de som nem convite. Toque em qualquer lugar da página uma vez; quando o status mudar, toca a melodia da etapa.
+
+## Acompanhamento do pedido enxuto (14/12, D156)
+
+- Abra o link de um pedido num celular: um cartão com a imagem (ou o mapa, quando o pedido é o próximo), o título, a previsão e as etapas numa linha com a hora de cada uma.
+- Embaixo, "N itens · pagamento · total ›": toque para ver os itens. O botão redondo com o logo do WhatsApp abre a conversa com a loja, como antes.
+- No topo, "‹ Cardápio" volta para o cardápio.

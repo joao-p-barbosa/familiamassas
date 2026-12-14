@@ -1,24 +1,39 @@
 // Som de aviso do cliente quando o status do pedido muda (D94). Cada etapa tem a sua melodia, para a pessoa saber
 // o que aconteceu sem olhar a tela: preparo começou, está pronto, saiu para entrega, pode buscar, concluído, cancelado.
-// O navegador só toca som depois de um toque na página, por isso existe o botão "Avisar com som" (o toque nele libera o áudio).
-// Depois de recarregar a página, o primeiro toque em qualquer lugar libera de novo.
-import { guardado } from '../shared/dom.js';
-import { icone } from '../shared/icones.js';
-
-const CHAVE = 'fm_som_status_v1';
+// Sempre ligado, sem botão (pedido do dono, 14/12: a tela fica mais limpa). O navegador só toca som depois de um toque
+// na página: o primeiro toque em qualquer lugar libera o áudio, em silêncio. Sem toque nenhum, a mudança de status só vibra
+// (onde o aparelho deixa) e aparece na tela.
 let contexto = null;
 
-export const somDeStatusLigado = () => guardado.ler(CHAVE, false) === true;
+export const somDeStatusLigado = () => true;
+
+/** O navegador já deixou tocar (houve um toque nesta página). */
+export const somLiberado = () => contexto?.state === 'running';
+
+let avisado = false;
+/** Avisa a página uma vez, quando o áudio fica livre (o convite do topo some). */
+function avisarSeLiberado() {
+  if (avisado || !somLiberado()) return;
+  avisado = true;
+  document.dispatchEvent(new Event('som-liberado'));
+}
 
 function prepararAudio() {
   try {
+    // Criado dentro de um toque, o contexto já nasce "running"; criado antes, nasce "suspended" e o resume() libera.
     contexto ??= new (window.AudioContext || window.webkitAudioContext)();
-    if (contexto.state === 'suspended') contexto.resume();
+    if (contexto.state === 'suspended') contexto.resume().then(avisarSeLiberado).catch(() => {});
+    else setTimeout(avisarSeLiberado, 0);
   } catch {
     contexto = null;
   }
 }
-document.addEventListener('pointerdown', () => somDeStatusLigado() && prepararAudio(), { once: true });
+// Qualquer toque libera o áudio (no iPhone vale o "touchend" e o "click"; o "pointerdown" sozinho não basta).
+for (const evento of ['touchend', 'click', 'keydown']) {
+  document.addEventListener(evento, () => {
+    if (somDeStatusLigado() && !somLiberado()) prepararAudio();
+  }, { passive: true });
+}
 
 /**
  * Notas: [quando (s), frequência (Hz)]. Cada melodia tem um desenho que se distingue de olhos fechados:
@@ -58,27 +73,4 @@ export function tocarStatus(status) {
     oscilador.stop(agora + inicio + m.duracao + 0.05);
   }
   return true;
-}
-
-/** Liga ou desliga. Precisa ser chamado dentro de um toque (é o que libera o áudio). Ao ligar, toca o "pronto" de amostra. */
-export function alternarSomDeStatus() {
-  const ligado = !somDeStatusLigado();
-  guardado.gravar(CHAVE, ligado);
-  if (ligado) {
-    prepararAudio();
-    tocarStatus('pronto');
-  }
-  return ligado;
-}
-
-/** O botão que liga o aviso sonoro. O clique é tratado por quem desenha a página (atributo data-som-status). */
-export function botaoSomHtml() {
-  const ligado = somDeStatusLigado();
-  return `
-    <div class="aviso-som">
-      <button type="button" class="botao botao--secundario botao--p" data-som-status aria-pressed="${ligado}">
-        ${icone(ligado ? 'som' : 'som-mudo', 18)}<span>${ligado ? 'Aviso com som ligado' : 'Avisar com som quando o status mudar'}</span>
-      </button>
-      <p class="campo__ajuda">Cada etapa do pedido toca um som diferente. Deixe esta página aberta.</p>
-    </div>`;
 }

@@ -6,8 +6,8 @@ import { reais, hora } from '../shared/formato.js';
 import { api } from '../shared/api.js';
 import { STATUS, TIPOS, rotuloDoPagamento, encerrado, linhasMontagem, linkComoChegar } from '../shared/pedido.js';
 import { animacaoStatus } from './animacao-status.js';
-import { previsaoDoPedido, trilhaHtml, posicaoDoPedido } from './status-pedido.js';
-import { botaoSomHtml, alternarSomDeStatus, somDeStatusLigado, tocarStatus } from './som-status.js';
+import { previsaoDoPedido } from './status-pedido.js';
+import { somDeStatusLigado, tocarStatus } from './som-status.js';
 
 const INTERVALO = 10_000;
 const raiz = $('#acompanhar');
@@ -59,38 +59,59 @@ function naRua() {
   if (e.situacao === 'a_caminho') {
     return {
       titulo: 'Seu pedido saiu para entrega',
-      apoio: `<p class="acompanhar__previsao">${esc(nome)} está fazendo outras entregas na região. <strong class="acompanhar__destaque">${e.antes === 1 ? 'Falta 1 entrega' : `Faltam ${e.antes} entregas`}</strong> antes da sua.</p>
-              <p class="acompanhar__nota">O mapa aparece quando for a vez do seu pedido.</p>`,
+      apoio: `<p class="acompanhar__previsao">${esc(nome)} está fazendo outras entregas na região. <strong class="acompanhar__destaque">${e.antes === 1 ? 'Falta 1 entrega' : `Faltam ${e.antes} entregas`}</strong> antes da sua.</p>`,
       mapa: false,
     };
   }
   const chegada = e.previsao
-    ? `<p class="acompanhar__previsao">Chega em cerca de <strong class="acompanhar__destaque">${e.previsao.min} min</strong> · ${String(e.previsao.km).replace('.', ',')} km pelas ruas</p>`
+    ? `<p class="acompanhar__previsao">Chega em cerca de <strong class="acompanhar__destaque">${e.previsao.min} min</strong> · ${String(e.previsao.km).replace('.', ',')} km</p>`
     : `<p class="acompanhar__previsao">${esc(nome)} já está indo até você.</p>`;
   return {
     titulo: 'Seu pedido é o próximo',
-    apoio: chegada + (e.posicao ? `<p class="acompanhar__nota">Posição de ${esc(nome)} às ${esc(hora(e.posicao.em))}</p>` : ''),
+    apoio: chegada,
     mapa: !!e.posicao,
   };
 }
 
-/** Quem está levando o pedido: só o primeiro nome, e só depois que o pedido saiu com um entregador da loja. */
+/** Quem está levando o pedido: só o primeiro nome, numa linha dentro do cartão, depois que saiu com um entregador da loja. */
 function entregadorHtml() {
   const e = pedido.entregador;
   if (!e?.nome || pedido.tipo !== 'entrega') return '';
   const chegou = pedido.status === 'concluido';
   const saiu = pedido.etapas.find((etapa) => etapa.status === 'saiu_entrega')?.em;
   return `
-    <section class="bloco entregador" aria-label="Entregador">
-      <div class="entregador__linha">
-        ${ARTE_ENTREGADOR}
-        <div class="entregador__texto">
-          <p class="entregador__titulo">${chegou ? `Entregue por ${esc(e.nome)}` : `${esc(e.nome)} está levando seu pedido`}</p>
-          <p class="entregador__detalhe">${chegou ? 'Bom apetite!' : saiu ? `Saiu da loja às ${esc(hora(saiu))}.` : 'O pedido saiu da loja e está a caminho.'}</p>
-        </div>
+    <div class="entregador__linha palco__entregador">
+      ${ARTE_ENTREGADOR}
+      <div class="entregador__texto">
+        <p class="entregador__titulo">${chegou ? `Entregue por ${esc(e.nome)}` : `${esc(e.nome)} está levando seu pedido`}</p>
+        ${!chegou && saiu ? `<p class="entregador__detalhe">Saiu da loja às ${esc(hora(saiu))}</p>` : ''}
       </div>
-    </section>`;
+    </div>`;
 }
+
+/** As etapas numa linha só (D156): marca, nome curto e a hora de cada uma. */
+const ROTULO_CURTO = { novo: 'Recebido', em_preparo: 'Preparo', pronto: 'Pronto', saiu_entrega: 'Saiu', aguardando_retirada: 'No balcão' };
+function passosHtml() {
+  const atual = pedido.status;
+  const curto = (etapa) => etapa.status === 'concluido'
+    ? (pedido.tipo === 'entrega' ? 'Entregue' : pedido.tipo === 'retirada' ? 'Retirado' : 'Concluído')
+    : ROTULO_CURTO[etapa.status] ?? etapa.rotulo;
+  return `
+    <ol class="linha-etapas" style="--etapas: ${pedido.etapas.length}" aria-label="Etapas do pedido">
+      ${pedido.etapas.map((etapa) => {
+        const agora = etapa.status === atual && atual !== 'concluido';
+        return `
+        <li class="linha-etapas__item" ${etapa.feita && !agora ? 'data-feita' : ''} ${agora ? 'data-atual aria-current="step"' : ''}>
+          <span class="linha-etapas__marca">${etapa.feita && !agora ? icone('check', 14) : ''}</span>
+          <span class="linha-etapas__rotulo">${esc(curto(etapa))}</span>
+          <span class="linha-etapas__hora numero">${etapa.em ? hora(etapa.em) : ''}</span>
+        </li>`;
+      }).join('')}
+    </ol>`;
+}
+
+// O logo do WhatsApp (Simple Icons, CC0): o atalho para falar com a loja fica reconhecível de cara.
+const LOGO_WHATSAPP = '<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 0 1-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 0 1-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 0 1 2.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0 0 12.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 0 0 5.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 0 0-3.48-8.413Z"/></svg>';
 
 /**
  * O Leaflet, carregado só quando há posição para mostrar. Não usa o de ./mapa.js: aquele módulo liga a folha de escolher o
@@ -160,13 +181,14 @@ async function desenharMapa() {
 function desenhar() {
   const cancelado = pedido.status === 'cancelado';
   const atual = pedido.status;
-  const posicao = posicaoDoPedido(pedido);
   const previsao = previsaoDoPedido(pedido);
   const zap = loja.whatsapp
     ? `https://wa.me/${encodeURIComponent(loja.whatsapp)}?text=${encodeURIComponent(`Olá! É sobre o pedido #${pedido.numero}.`)}`
     : null;
   const comoChegar = pedido.tipo === 'retirada' && !encerrado(atual) && loja.endereco;
   const rua = naRua();
+
+  const qtd = pedido.itens.reduce((n, item) => n + item.quantidade, 0);
 
   raiz.innerHTML = `
     <section class="palco" aria-label="Situação do pedido">
@@ -180,53 +202,40 @@ function desenhar() {
       </div>
       ${cancelado
         ? `<p class="acompanhar__cancelado">${pedido.motivo_cancelamento ? `Motivo: ${esc(pedido.motivo_cancelamento)}` : 'A loja cancelou este pedido.'}</p>`
-        : `<div class="palco__progresso">
-             ${trilhaHtml(pedido)}
-             ${posicao ? `<p class="palco__etapa"><strong>Etapa ${posicao.atual} de ${posicao.total}</strong>${posicao.faltam > 0 ? ` · faltam ${posicao.faltam}` : ' · tudo certo'}</p>` : ''}
-           </div>`}
+        : passosHtml() + entregadorHtml()}
     </section>
 
-    ${cancelado ? '' : entregadorHtml()}
+    <section class="bloco resumo-pedido" aria-label="Seu pedido">
+      <details ${itensAbertos ? 'open' : ''}>
+        <summary>
+          <span>${qtd === 1 ? '1 item' : `${qtd} itens`} · ${rotuloDoPagamento(pedido.pagamento, pedido.cartao_tipo)}</span>
+          <span class="resumo-pedido__total"><span class="numero">${reais(pedido.total_centavos)}</span>${icone('divisa-dir', 18)}</span>
+        </summary>
+        <ul class="revisao-itens">
+          ${pedido.itens.map((item) => `
+            <li class="revisao-itens__item">
+              <div class="revisao-itens__topo">
+                <p><span class="numero">${item.quantidade}×</span> ${esc(item.nome)}</p>
+                <p class="numero">${reais(item.preco_unit_centavos * item.quantidade)}</p>
+              </div>
+              ${item.montagem ? `<ul class="montagem">${linhasMontagem(item.montagem)}</ul>` : ''}
+              ${item.observacoes ? `<p class="revisao-itens__obs">Obs.: ${esc(item.observacoes)}</p>` : ''}
+            </li>`).join('')}
+        </ul>
+        <dl class="totais">
+          <div><dt>Subtotal</dt><dd class="numero">${reais(pedido.subtotal_centavos)}</dd></div>
+          ${pedido.tipo === 'entrega' ? `<div><dt>Taxa de entrega</dt><dd class="numero">${pedido.taxa_entrega_centavos ? reais(pedido.taxa_entrega_centavos) : 'Grátis'}</dd></div>` : ''}
+          <div class="totais__total"><dt>Total · ${rotuloDoPagamento(pedido.pagamento, pedido.cartao_tipo)}</dt><dd class="numero">${reais(pedido.total_centavos)}</dd></div>
+        </dl>
+      </details>
+      ${zap ? `<a class="botao botao--secundario botao--icone resumo-pedido__zap" href="${esc(zap)}" target="_blank" rel="noopener" aria-label="Falar com a loja no WhatsApp" title="Falar com a loja no WhatsApp">${LOGO_WHATSAPP}</a>` : ''}
+    </section>
 
-    ${cancelado ? '' : `
-    <section class="bloco" aria-label="Etapas do pedido">
-      <ol class="etapas">
-        ${pedido.etapas.map((etapa) => `
-          <li class="etapas__item" ${etapa.feita ? 'data-feita' : ''} ${etapa.status === atual ? 'data-atual aria-current="step"' : ''}>
-            <span class="etapas__marca">${icone('check', 14)}</span>
-            <span class="etapas__rotulo">${esc(etapa.rotulo)}</span>
-            <span class="etapas__hora numero">${etapa.em ? hora(etapa.em) : ''}</span>
-          </li>`).join('')}
-      </ol>
-    </section>`}
-
-    <details class="bloco" ${itensAbertos ? 'open' : ''}>
-      <summary><span>Itens do pedido · <span class="numero">${reais(pedido.total_centavos)}</span></span>${icone('divisa-dir', 20)}</summary>
-      <ul class="revisao-itens">
-        ${pedido.itens.map((item) => `
-          <li class="revisao-itens__item">
-            <div class="revisao-itens__topo">
-              <p><span class="numero">${item.quantidade}×</span> ${esc(item.nome)}</p>
-              <p class="numero">${reais(item.preco_unit_centavos * item.quantidade)}</p>
-            </div>
-            ${item.montagem ? `<ul class="montagem">${linhasMontagem(item.montagem)}</ul>` : ''}
-            ${item.observacoes ? `<p class="revisao-itens__obs">Obs.: ${esc(item.observacoes)}</p>` : ''}
-          </li>`).join('')}
-      </ul>
-      <dl class="totais">
-        <div><dt>Subtotal</dt><dd class="numero">${reais(pedido.subtotal_centavos)}</dd></div>
-        ${pedido.tipo === 'entrega' ? `<div><dt>Taxa de entrega</dt><dd class="numero">${pedido.taxa_entrega_centavos ? reais(pedido.taxa_entrega_centavos) : 'Grátis'}</dd></div>` : ''}
-        <div class="totais__total"><dt>Total · ${rotuloDoPagamento(pedido.pagamento, pedido.cartao_tipo)}</dt><dd class="numero">${reais(pedido.total_centavos)}</dd></div>
-      </dl>
-    </details>
-
-    <div class="acompanhar__acoes">
+    ${comoChegar || encerrado(atual) ? `<div class="acompanhar__acoes">
       ${comoChegar ? `<a class="botao botao--secundario botao--g" href="${esc(linkComoChegar(loja.endereco))}" target="_blank" rel="noopener">${icone('navegar', 20)}Como chegar ao restaurante</a>` : ''}
-      ${zap ? `<a class="botao botao--secundario botao--g" href="${esc(zap)}" target="_blank" rel="noopener">${icone('conversa', 20)}Falar com a loja no WhatsApp</a>` : ''}
-      <a class="botao ${encerrado(atual) ? '' : 'botao--fantasma'} botao--g" href="/">${encerrado(atual) ? 'Fazer outro pedido' : 'Voltar ao cardápio'}</a>
-    </div>
-    ${encerrado(atual) ? '' : botaoSomHtml()}
-    ${encerrado(atual) ? '' : `<p class="acompanhar__vivo" role="status">${icone(semConexao ? 'alerta' : 'recarregar', 16)}<span>${semConexao ? 'Sem conexão. Tentando de novo…' : 'Esta página atualiza sozinha.'}</span></p>`}`;
+      ${encerrado(atual) ? '<a class="botao botao--g" href="/">Fazer outro pedido</a>' : ''}
+    </div>` : ''}
+    ${semConexao && !encerrado(atual) ? `<p class="acompanhar__vivo" role="status">${icone('alerta', 16)}<span>Sem conexão. Tentando de novo…</span></p>` : ''}`;
 
   document.title = `Pedido #${pedido.numero} · ${pedido.rotulo}`;
   if (!rua?.mapa && mapa.map) {   // a posição sumiu (GPS parado) ou o pedido foi entregue: o mapa sai
@@ -259,12 +268,6 @@ async function consultar() {
     }
   }
 }
-
-delegar(raiz, 'click', '[data-som-status]', () => {
-  alternarSomDeStatus();
-  desenhar();
-  raiz.querySelector('[data-som-status]')?.focus();
-});
 
 desenhar();
 setInterval(consultar, INTERVALO);
