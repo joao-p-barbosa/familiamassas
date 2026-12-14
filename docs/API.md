@@ -65,7 +65,7 @@ Loja + cardápio sem nada oculto (esgotados vêm, com `estado: "esgotado"`).
 Resposta `201`: `{ "numero": 12, "codigo": "4f8c5109eaacf263" }`. A resposta também grava o pedido no cookie `fm_pedidos` deste navegador (D37).
 
 ### `GET /api/pedidos/{codigo}`
-O que a página de acompanhamento mostra: `numero`, `status`, `rotulo`, `tipo`, `primeiro_nome`, `etapas` (`[{status, rotulo, feita, em}]`), `motivo_cancelamento`, `previsao_minutos`, `itens`, totais, `pagamento` e `entregador` (D148: `{nome}` só com o primeiro nome, para entrega que saiu com um entregador da loja; `null` nos outros casos). Sem telefone e sem endereço (D16).
+O que a página de acompanhamento mostra: `numero`, `status`, `rotulo`, `tipo`, `primeiro_nome`, `etapas` (`[{status, rotulo, feita, em}]`), `motivo_cancelamento`, `previsao_minutos`, `itens`, totais, `pagamento` e `entregador` (D148: `{nome}` só com o primeiro nome, para entrega que saiu com um entregador da loja; `null` nos outros casos) e `entrega` (D154: `null` fora da rua; senão `{situacao, antes, posicao, previsao}`. `situacao`: `a_caminho` (`antes` = quantas entregas faltam antes desta), `proximo` (com `posicao: {lat, lng, em}` só se o GPS chegou há menos de 2 min, e `previsao: {min, km}` pelas ruas, guardada 45 s por entrega) ou `ocorrencia` (o entregador não conseguiu entregar). Nada dos outros clientes). Sem telefone e sem endereço (D16).
 
 ### `POST /api/pedidos/{codigo}/dispensar`
 Tira o pedido da Home **deste navegador** (botão "Dispensar" de um pedido concluído ou cancelado). Só mexe no cookie `fm_pedidos`; não altera o pedido. Resposta `{ "ok": true }`.

@@ -1131,6 +1131,51 @@ conferir('Situação fora da lista e período maior que 92 dias são recusados',
 App\Services\LinhaDaRota::$transporte = static fn (string $url): ?string => null;
 $gestao->apagar($rui['id'], $proprietario);
 
+echo "\nACOMPANHAMENTO DA ENTREGA PELO CLIENTE (D154)\n";
+$bia = $gestao->criar(['nome' => 'Bia Souza', 'login' => 'bia.moto', 'perfil_id' => $perfilMoto['id'], 'senha' => 'senha-forte-8']);
+$biaU = $usuariosRepo->porId($bia['id']);
+$pA1 = $pedidos->criar($comPonto(-46.641));
+$pA2 = $pedidos->criar($comPonto(-46.652));
+$entregas->incluir($biaU, ['codigo' => $pA1['codigo'], 'chave' => 'teste-acomp-01']);
+$entregas->incluir($biaU, ['codigo' => $pA2['codigo'], 'chave' => 'teste-acomp-02']);
+$verA = static fn (array $p): array => $pedidos->publico($pedidosRepoE->porId($p['id']));
+conferir('Rota ainda na loja: a página do cliente não mostra a entrega', $verA($pA1)['entrega'], null);
+$entregas->sair($biaU);
+$rotasA = 0;
+App\Services\LinhaDaRota::$transporte = static function (string $url) use (&$rotasA): ?string {
+    if (!str_contains($url, '/route/v1/driving/') || str_contains($url, 'overview=full')) {
+        return null;
+    }
+    $rotasA++;
+    return json_encode(['code' => 'Ok', 'routes' => [['duration' => 430, 'distance' => 2140]]]);
+};
+(new App\Repositories\ConfigRepository())->salvar(['cliente_previsao' => '']);
+$entregas->posicoes($biaU, ['pontos' => [['lat' => -23.5505, 'lng' => -46.6333, 'precisao' => 8, 'em' => gmdate('Y-m-d\TH:i:s\Z')]]]);
+$telaA = $entregas->inicio($biaU);
+$primeiroA = $telaA['rota']['paradas'][0]['pedido']['id'] === $pA1['id'] ? $pA1 : $pA2;
+$segundoA = $primeiroA === $pA1 ? $pA2 : $pA1;
+$vePrimeiro = $verA($primeiroA);
+$veSegundo = $verA($segundoA);
+conferir('Na rua, o segundo da rota vê só quantas entregas faltam antes da dele (sem posição do entregador)', [$veSegundo['entrega']['situacao'], $veSegundo['entrega']['antes'], $veSegundo['entrega']['posicao'], $veSegundo['entrega']['previsao']], ['a_caminho', 1, null, null]);
+conferir('O próximo da rota vê a posição do entregador e a previsão de chegada pelas ruas', [$vePrimeiro['entrega']['situacao'], $vePrimeiro['entrega']['antes'], $vePrimeiro['entrega']['posicao']['lat'], $vePrimeiro['entrega']['previsao']], ['proximo', 0, -23.5505, ['min' => 7, 'km' => 2.1]]);
+$verA($primeiroA);
+$verA($primeiroA);
+conferir('A previsão fica guardada: o cliente atualizando a página não chama o OSRM de novo', $rotasA, 1);
+conferir('Nada de endereço, telefone ou dado de outro cliente na página pública', [array_key_exists('endereco', $vePrimeiro), array_key_exists('cliente_telefone', $vePrimeiro), array_keys($vePrimeiro['entrega'])], [false, false, ['situacao', 'antes', 'posicao', 'previsao']]);
+$entregas->concluir($biaU, $telaA['rota']['paradas'][0]['id']);
+$veSegundo = $verA($segundoA);
+conferir('Entregue o primeiro, o segundo passa a ser o próximo (com o entregador no mapa)', [$veSegundo['entrega']['situacao'], $veSegundo['entrega']['posicao'] !== null], ['proximo', true]);
+conferir('O pedido entregue não mostra mais a entrega na rua', $verA($primeiroA)['entrega'], null);
+$pdoE->prepare('UPDATE entregador_posicoes SET registrada_em = ? WHERE entregador_id = ?')->execute([gmdate('Y-m-d H:i:s', time() - 600), $bia['id']]);
+conferir('Posição velha (o GPS parou há mais de 2 min): não mostra onde o entregador estava', $verA($segundoA)['entrega']['posicao'], null);
+$entregas->ocorrencia($biaU, $telaA['rota']['paradas'][1]['id'], ['tipo' => 'cliente_ausente']);
+conferir('Ocorrência: o cliente vê que o entregador não conseguiu entregar (sem posição)', [$verA($segundoA)['entrega']['situacao'], $verA($segundoA)['entrega']['posicao']], ['ocorrencia', null]);
+$entregas->voltar($biaU);
+$entregas->encerrar($biaU);
+conferir('Rota encerrada: a página volta a não mostrar a entrega', $verA($segundoA)['entrega'], null);
+App\Services\LinhaDaRota::$transporte = static fn (string $url): ?string => null;
+$gestao->apagar($bia['id'], $proprietario);
+
 echo "\nAPP DO ENTREGADOR: ORDEM SUGERIDA E PONTO PELO ENDEREÇO (D150)\n";
 use App\Services\SequenciaDaRota;
 App\Services\LinhaDaRota::$transporte = static fn (string $url): ?string => null;

@@ -393,3 +393,11 @@ Como testar (painel → Central de entregas → Histórico):
 - Abre com os últimos 7 dias: rotas, entregues, ocorrências, tempo médio por rota e por entrega, distância pelo GPS. "—" quando não há medida (rota sem GPS, rota ainda na rua).
 - **Desempenho por entregador** e a lista das **rotas**: clique na saída para ver as entregas da rota com o tempo de cada uma; clique no número do pedido para o histórico.
 - **Filtros:** datas, entregador e situação (encerradas, na rua, com ocorrência).
+
+## O cliente acompanha a entrega (14/12, D154, etapa 7)
+
+Como testar (rota com 2 pedidos, o motoboy com o GPS ligado, e o link do pedido aberto no celular do cliente):
+- **Segundo da rota:** o bloco do entregador diz "1 entrega antes da sua".
+- **Próximo:** "Sua entrega é a próxima: Carlos chega em cerca de 7 min (3,5 km pelas ruas)" e o mapa pequeno com a moto (some se o GPS parar por mais de 2 min).
+- **Ocorrência:** "Carlos tentou entregar seu pedido" com o aviso para falar com a loja.
+- **Cartão no app do motoboy:** pedido com Cartão de crédito mostra "Cobrar R$ … no cartão de crédito (leve a maquininha)".

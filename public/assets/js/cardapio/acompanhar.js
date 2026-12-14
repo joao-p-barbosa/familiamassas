@@ -15,6 +15,7 @@ const { pedido: inicial, loja } = dadosDaPagina('dados-pedido');
 let pedido = inicial;
 let semConexao = false;
 let itensAbertos = false;
+const mapa = { map: null, moto: null, falhou: false };   // D154: o mapa pequeno com o entregador
 
 // O entregador da loja (D148): a ilustração da moto com a caixa de entrega, nas cores do tema. É a mesma figura que vai
 // marcar a posição dele no mapa quando o acompanhamento ao vivo chegar (etapa do GPS).
@@ -37,19 +38,97 @@ const ARTE_ENTREGADOR = `
     <circle class="entregador__cubo" cx="33.4" cy="33.4" r="1.5"/>
   </svg>`;
 
+/**
+ * Onde está a entrega (D154): quantas entregas faltam antes da sua; sendo a próxima, a previsão pelas ruas e o entregador
+ * no mapa (só a posição dele, e só quando ela é recente). Ocorrência: o entregador não conseguiu entregar.
+ */
+function andamentoHtml(nome) {
+  const e = pedido.entrega;
+  if (!e) return '<p class="entregador__detalhe">O pedido saiu da loja e está a caminho.</p>';
+  if (e.situacao === 'ocorrencia') {
+    return `<p class="entregador__detalhe entregador__detalhe--alerta">${icone('alerta', 16)}<span>${esc(nome)} não conseguiu entregar. Fale com a loja pelo WhatsApp para combinar.</span></p>`;
+  }
+  if (e.situacao === 'a_caminho') {
+    return `<p class="entregador__detalhe"><strong class="entregador__fila">${e.antes === 1 ? '1 entrega' : `${e.antes} entregas`}</strong> antes da sua. A sua vem logo depois.</p>`;
+  }
+  const previsao = e.previsao
+    ? `chega em cerca de <strong class="entregador__fila">${e.previsao.min} min</strong> (${String(e.previsao.km).replace('.', ',')} km pelas ruas).`
+    : 'já está indo até você.';
+  return `<p class="entregador__detalhe">Sua entrega é a próxima: ${esc(nome)} ${previsao}</p>`;
+}
+
 /** Quem está levando o pedido: só o primeiro nome, e só depois que o pedido saiu com um entregador da loja. */
 function entregadorHtml() {
   const e = pedido.entregador;
   if (!e?.nome || pedido.tipo !== 'entrega') return '';
   const chegou = pedido.status === 'concluido';
+  const posicao = !chegou && pedido.entrega?.posicao;
   return `
-    <section class="bloco entregador" aria-label="Entregador">
-      ${ARTE_ENTREGADOR}
-      <div class="entregador__texto">
-        <p class="entregador__titulo">${chegou ? `Entregue por ${esc(e.nome)}` : `${esc(e.nome)} está levando seu pedido`}</p>
-        <p class="entregador__detalhe">${chegou ? 'Bom apetite!' : 'O pedido saiu da loja e está a caminho.'}</p>
+    <section class="bloco entregador ${posicao ? 'entregador--mapa' : ''}" aria-label="Entregador">
+      <div class="entregador__linha">
+        ${ARTE_ENTREGADOR}
+        <div class="entregador__texto">
+          <p class="entregador__titulo">${chegou ? `Entregue por ${esc(e.nome)}` : pedido.entrega?.situacao === 'ocorrencia' ? `${esc(e.nome)} tentou entregar seu pedido` : `${esc(e.nome)} está levando seu pedido`}</p>
+          ${chegou ? '<p class="entregador__detalhe">Bom apetite!</p>' : andamentoHtml(e.nome)}
+        </div>
       </div>
+      ${posicao ? `
+        <div class="entregador__mapa" id="entregador-mapa" role="img" aria-label="Mapa com a posição de ${esc(e.nome)}"></div>
+        <p class="entregador__hora">Posição às ${esc(hora(posicao.em))}</p>` : ''}
     </section>`;
+}
+
+/**
+ * O Leaflet, carregado só quando há posição para mostrar. Não usa o de ./mapa.js: aquele módulo liga a folha de escolher o
+ * endereço ao ser importado, e essa folha só existe no cardápio.
+ */
+let leaflet = null;
+function carregarLeaflet() {
+  if (window.L) return Promise.resolve(window.L);
+  leaflet ??= new Promise((resolver, rejeitar) => {
+    const css = Object.assign(document.createElement('link'), { rel: 'stylesheet', href: '/assets/vendor/leaflet/leaflet.css' });
+    const js = Object.assign(document.createElement('script'), { src: '/assets/vendor/leaflet/leaflet.js' });
+    js.onload = () => resolver(window.L);
+    js.onerror = () => {
+      leaflet = null;
+      rejeitar(new Error('leaflet'));
+    };
+    document.head.append(css, js);
+  });
+  return leaflet;
+}
+
+/** O mapa pequeno com a moto. O bloco é redesenhado a cada consulta: o mapa é refeito no lugar novo e mantém o zoom. */
+async function desenharMapa() {
+  const lugar = document.getElementById('entregador-mapa');
+  const posicao = pedido.entrega?.posicao;
+  const zoom = mapa.map ? mapa.map.getZoom() : 15;
+  mapa.map?.remove();
+  mapa.map = null;
+  if (!lugar || !posicao || mapa.falhou) {
+    if (lugar && mapa.falhou) lugar.closest('.entregador')?.classList.remove('entregador--mapa');
+    lugar?.remove();
+    return;
+  }
+  let L;
+  try {
+    L = await carregarLeaflet();
+  } catch {
+    mapa.falhou = true;
+    lugar.remove();
+    return;
+  }
+  if (!document.body.contains(lugar)) return;
+  mapa.map = L.map(lugar, { zoomControl: false, attributionControl: true, scrollWheelZoom: false }).setView([posicao.lat, posicao.lng], zoom);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    referrerPolicy: 'origin', maxZoom: 19,
+    attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>',
+  }).addTo(mapa.map);
+  mapa.moto = L.marker([posicao.lat, posicao.lng], {
+    icon: L.divIcon({ className: 'entregador__marca', html: ARTE_ENTREGADOR, iconSize: [40, 40], iconAnchor: [20, 20] }),
+    keyboard: false,
+    interactive: false,
+  }).addTo(mapa.map);
 }
 
 function desenhar() {
@@ -122,6 +201,7 @@ function desenhar() {
     ${encerrado(atual) ? '' : `<p class="acompanhar__vivo" role="status">${icone(semConexao ? 'alerta' : 'recarregar', 16)}<span>${semConexao ? 'Sem conexão. Tentando de novo…' : 'Esta página atualiza sozinha.'}</span></p>`}`;
 
   document.title = `Pedido #${pedido.numero} · ${pedido.rotulo}`;
+  desenharMapa();
 }
 
 raiz.addEventListener('toggle', (e) => {
@@ -134,7 +214,8 @@ async function consultar() {
   try {
     const novo = await api(`/api/pedidos/${encodeURIComponent(pedido.codigo)}`);
     const statusMudou = novo.status !== pedido.status;
-    const mudou = statusMudou || semConexao || novo.previsao_minutos !== pedido.previsao_minutos;   // a fila andou (D99)
+    const mudou = statusMudou || semConexao || novo.previsao_minutos !== pedido.previsao_minutos   // a fila andou (D99)
+      || JSON.stringify(novo.entrega ?? null) !== JSON.stringify(pedido.entrega ?? null);           // o entregador andou (D154)
     pedido = novo;
     semConexao = false;
     if (statusMudou) tocarStatus(novo.status);

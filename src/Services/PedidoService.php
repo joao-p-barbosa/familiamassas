@@ -458,6 +458,7 @@ final class PedidoService
             'criado_em' => $pedido['criado_em'],
             'status_atualizado_em' => $pedido['status_atualizado_em'],
             'entregador' => self::entregadorParaOCliente($pedido),
+            'entrega' => (new AcompanhamentoDaEntrega())->paraOCliente($pedido),   // D154: a fila, a previsão e a posição
         ];
     }
 

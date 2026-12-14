@@ -1802,3 +1802,51 @@ details.bloco[open] > summary svg {
   align-items: center;
   gap: var(--e-3);
 }
+
+/* Acompanhamento da entrega (D154): a fila, a previsão e o entregador no mapa quando o pedido é o próximo */
+.entregador {
+  display: grid;
+  gap: var(--e-3);
+}
+.entregador__linha {
+  display: flex;
+  align-items: center;
+  gap: var(--e-4);
+}
+.entregador__fila {
+  color: var(--cor-texto);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.entregador__detalhe--alerta {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--e-2);
+  color: var(--cor-alerta);
+  font-weight: 600;
+}
+.entregador__detalhe--alerta svg {
+  flex: none;
+  margin-top: 0.15em;
+}
+.entregador__mapa {
+  height: 11rem;
+  border: 1px solid var(--cor-borda);
+  border-radius: var(--raio-2);
+  overflow: hidden;
+  background: var(--cor-superficie-forte);
+}
+.entregador__hora {
+  margin: 0;
+  font-size: var(--texto-3);
+  color: var(--cor-texto-2);
+}
+.entregador__marca {
+  background: none;
+  border: 0;
+}
+.entregador__marca .entregador__arte {
+  width: 2.5rem;
+  height: 2.5rem;
+  filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.35));
+}
