@@ -145,7 +145,7 @@ Tudo é da pessoa logada: nenhum id de rota vem do celular. Todas devolvem `403 
 
 Incluir, tirar e reordenar refazem a linha da rota no servidor (`src/Services/LinhaDaRota.php`): uma chamada ao OSRM (`OSRM_URL`, padrão o servidor público do projeto OSRM, espera de 6 s) só com as coordenadas, nenhum nome, endereço ou telefone.
 
-**Resumo do pedido para o entregador:** `{id, numero, status, status_rotulo, origem, cliente: {nome, telefone, telefone_texto, localizador}, endereco: {linha1, bairro, complemento, referencia}, ponto: null | {lat, lng}, distancia_km, cobranca: {forma, valor_centavos, troco_centavos, texto}, itens: ["2x Tiramisù"], observacoes, taxa_a_confirmar}`. `cobranca.texto` já vem pronto ("Cobrar R$ 33,80 em dinheiro. Troco para R$ 100,00: levar R$ 66,20").
+**Resumo do pedido para o entregador:** `{id, numero, status, status_rotulo, origem, cliente: {nome, telefone, telefone_texto, localizador}, endereco: {linha1, bairro, complemento, referencia}, ponto: null | {lat, lng}, distancia_km, cobranca: {forma, valor_centavos, troco_centavos, cartao_tipo?, texto}, itens: ["2x Tiramisù"], observacoes, taxa_a_confirmar}`. `cobranca.texto` já vem pronto ("Cobrar R$ 33,80 em dinheiro. Troco para R$ 100,00: levar R$ 66,20").
 
 ### Assistente com IA (Etapa 4c, só proprietário)
 

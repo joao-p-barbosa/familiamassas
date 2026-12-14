@@ -751,10 +751,18 @@ final class EntregaService
         $valor = 'R$ ' . number_format($total / 100, 2, ',', '.');
         return match ($pedido['pagamento']) {
             'dinheiro' => self::emDinheiro($total, $pedido['troco_para_centavos'] === null ? null : (int) $pedido['troco_para_centavos'], $valor),
-            'cartao' => ['forma' => 'cartao', 'valor_centavos' => $total, 'troco_centavos' => null, 'texto' => "Cobrar {$valor} no cartão (leve a maquininha)"],
+            'cartao' => ['forma' => 'cartao', 'valor_centavos' => $total, 'troco_centavos' => null, 'cartao_tipo' => self::tipoDoCartao($pedido),
+                'texto' => 'Cobrar ' . $valor . ' no cartão' . match (self::tipoDoCartao($pedido)) { 'credito' => ' de crédito', 'debito' => ' de débito', default => '' } . ' (leve a maquininha)'],
             'pix' => ['forma' => 'pix', 'valor_centavos' => $total, 'troco_centavos' => null, 'texto' => "Cobrar {$valor} no Pix, pela maquininha"],
             default => ['forma' => (string) $pedido['pagamento'], 'valor_centavos' => $total, 'troco_centavos' => null, 'texto' => "Cobrar {$valor}"],
         };
+    }
+
+    /** Crédito ou débito (D149): a maquininha precisa saber. Pedido antigo ou do bot do WhatsApp vem sem o tipo. */
+    private static function tipoDoCartao(array $pedido): ?string
+    {
+        $tipo = $pedido['cartao_tipo'] ?? null;
+        return in_array($tipo, ['credito', 'debito'], true) ? $tipo : null;
     }
 
     private static function emDinheiro(int $total, ?int $trocoPara, string $valor): array
