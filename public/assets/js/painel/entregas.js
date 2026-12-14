@@ -57,7 +57,7 @@ function aplicar(novos) {
 }
 
 const montando = () => !dados.rota || dados.rota.status === 'montando';
-/** Na rua: a rota saiu (em rota) ou está voltando para a loja (D150). */
+/** Na rua: a rota saiu (em rota) ou está voltando para a loja (D151). */
 const emRota = () => ['em_rota', 'retornando'].includes(dados?.rota?.status);
 const retornando = () => dados?.rota?.status === 'retornando';
 const paradas = () => (dados?.rota?.paradas ?? []).filter((p) => p.pedido);
@@ -66,7 +66,7 @@ const comOcorrencia = (parada) => parada.status === 'ocorrencia';
 const resolvida = (parada) => parada.status !== 'pendente';
 const pendentes = () => paradas().filter((p) => !resolvida(p));
 
-// ---------- Sem sinal (D150): a entrega e a ocorrência ficam guardadas no celular e vão quando a internet volta ----------
+// ---------- Sem sinal (D151): a entrega e a ocorrência ficam guardadas no celular e vão quando a internet volta ----------
 // A tela já mostra o cartão como entregue (com "Aguardando sinal"); o servidor recebe a hora do toque, não a do envio.
 
 const ACOES = 'fm_entregas_acoes';
@@ -156,7 +156,7 @@ async function mandarAcao(acao, botao, mensagem) {
   }
 }
 
-// ---------- GPS durante a rota (D150) ----------
+// ---------- GPS durante a rota (D151) ----------
 
 function acompanharGps() {
   if (dados?.rota && emRota()) {
@@ -441,7 +441,7 @@ function naRuaHtml(ps) {
     ${voltam.length ? `<p class="folha-rota__volta">${icone('alerta', 14)}<span>Leve de volta: ${voltam.map((p) => `#${esc(p.pedido.numero)} (${esc(p.ocorrencia.rotulo)})`).join(', ')}</span></p>` : ''}`;
 }
 
-/** "Usar a sugerida" (D149): o servidor refaz a sequência pela loja e pelos clientes e a ordem do entregador é deixada de lado. */
+/** "Usar a sugerida" (D150): o servidor refaz a sequência pela loja e pelos clientes e a ordem do entregador é deixada de lado. */
 async function sugerirOrdem(botao) {
   botao.setAttribute('aria-busy', 'true');
   try {
@@ -480,7 +480,7 @@ function acaoPrincipalHtml(ps) {
   }
   const vez = paradaDaVez();
   if (!vez) {
-    // Tudo resolvido (D150): volta para a loja e, chegando, encerra. O GPS continua até encerrar.
+    // Tudo resolvido (D151): volta para a loja e, chegando, encerra. O GPS continua até encerrar.
     const loja = dados.loja ? `https://www.google.com/maps/dir/?api=1&destination=${dados.loja.lat},${dados.loja.lng}` : '';
     const acao = retornando()
       ? `<button type="button" class="botao" data-acao="encerrar">${icone('loja', 20)}<span>Cheguei na loja</span></button>`
@@ -532,7 +532,7 @@ async function iniciarMapa() {
   desenharVoce();
 }
 
-/** Onde o entregador está (D150): o ponto azul do GPS, com o círculo da precisão quando ela é boa. Só durante a rota. */
+/** Onde o entregador está (D151): o ponto azul do GPS, com o círculo da precisão quando ela é boa. Só durante a rota. */
 function desenharVoce() {
   const { L, map, voce } = mapa;
   if (!map || !voce) return;
@@ -848,7 +848,7 @@ function discavel(digitos) {
   return d;
 }
 
-/** O mesmo destino no Waze (D150): quem prefere o Waze não precisa copiar o endereço. */
+/** O mesmo destino no Waze (D151): quem prefere o Waze não precisa copiar o endereço. */
 function linkDoWaze(pedido) {
   if (pedido.ponto) return `https://waze.com/ul?ll=${pedido.ponto.lat},${pedido.ponto.lng}&navigate=yes`;
   return `https://waze.com/ul?q=${encodeURIComponent([pedido.endereco.linha1, pedido.endereco.bairro].filter(Boolean).join(', '))}&navigate=yes`;
@@ -1076,7 +1076,7 @@ async function sair(botao) {
 }
 
 /**
- * Concluir a entrega (D148): confirma lembrando o que cobrar, com observação opcional (D150: "deixei com o porteiro"). A rota não
+ * Concluir a entrega (D148): confirma lembrando o que cobrar, com observação opcional (D151: "deixei com o porteiro"). A rota não
  * fecha sozinha: com tudo resolvido, a folha oferece "Voltar para a loja".
  */
 async function concluir(id, botao) {
@@ -1094,7 +1094,7 @@ async function concluir(id, botao) {
     botao, `Pedido #${p.numero} entregue.`);
 }
 
-/** Não deu para entregar (D150): o tipo, uma observação (obrigatória em "Outro"). O pedido não vira entregue. */
+/** Não deu para entregar (D151): o tipo, uma observação (obrigatória em "Outro"). O pedido não vira entregue. */
 async function registrarOcorrencia(id, botao) {
   const parada = paradas().find((p) => p.id === id);
   if (!parada || resolvida(parada)) return;
@@ -1259,7 +1259,7 @@ async function tirar(botao) {
 }
 
 // ---------- Localização ----------
-// Antes de sair, a tela só garante que a permissão está dada e que o GPS responde, e explica como ligar. Na rua (D150), o
+// Antes de sair, a tela só garante que a permissão está dada e que o GPS responde, e explica como ligar. Na rua (D151), o
 // rastreio.js manda a posição para a loja; fora da rota a posição não sai do celular.
 let localizacao = 'verificando';   // verificando | ok | pedir | bloqueada | desligada | sem_suporte
 let permissao = null;
@@ -1275,7 +1275,7 @@ const TEXTOS_DA_LOCALIZACAO = {
 function gpsHtml() {
   const g = estadoDoGps();
   if (g.ativo && !g.erro) {
-    // Na rua (D150): a hora da última posição que chegou à loja; sem sinal, quantas esperam neste celular.
+    // Na rua (D151): a hora da última posição que chegou à loja; sem sinal, quantas esperam neste celular.
     if (g.semSinal) return `<span data-tom="alerta">Sem sinal${g.pendentes ? ` · ${plural(g.pendentes, 'posição guardada', 'posições guardadas')}` : ''}</span>`;
     if (g.enviadaEm) return `<span data-tom="ok">Loja vê você · ${esc(hora(g.enviadaEm.toISOString()))}</span>`;
     return '<span data-tom="neutro">Ligando o GPS…</span>';

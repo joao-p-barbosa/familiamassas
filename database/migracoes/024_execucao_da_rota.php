@@ -1,5 +1,5 @@
 <?php
-// Versão 23 do esquema: a rota na rua (D150, etapa 4) e o histórico (etapa 6). Só acrescenta; nada é apagado.
+// Versão 24 do esquema: a rota na rua (D151, etapa 4) e o histórico (etapa 6). Só acrescenta; nada é apagado.
 //   * rota_paradas.ocorrencia: o tipo da ocorrência (cliente ausente, endereço errado, recusou, sem acesso, outro). A parada
 //     fica "ocorrencia" e o pedido não vira entregue.
 //   * rotas.km_percorrido: a distância andada pelo GPS, calculada quando a rota é encerrada (as posições só ficam 7 dias).

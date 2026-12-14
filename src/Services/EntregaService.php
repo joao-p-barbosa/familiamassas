@@ -16,7 +16,7 @@ use App\Repositories\RotaRepository;
  * da comanda (ou pelo número do dia, quando o papel não lê). Quem decide se um pedido pode ir para a rota é o servidor.
  * D147: o mapa da rota (a loja e a linha pelas ruas, loja → clientes → loja) e a troca da sequência dos clientes.
  * D148: sair para entrega e concluir cada entrega (os pedidos andam no quadro e o cliente é avisado).
- * D150: a rota na rua: ocorrência (não deu para entregar), voltar para a loja, encerrar e o GPS do celular durante a rota.
+ * D151: a rota na rua: ocorrência (não deu para entregar), voltar para a loja, encerrar e o GPS do celular durante a rota.
  *
  * Toda operação é da pessoa logada: a rota é sempre a dela (nunca vem um id de rota do navegador).
  */
@@ -25,7 +25,7 @@ final class EntregaService
     /** Pedido nessas etapas pode entrar numa rota (o motoboy pode pegar o saco antes de a cozinha marcar "Pronto" no quadro). */
     private const PODE_ENTRAR = ['novo', 'em_preparo', 'pronto', 'saiu_entrega'];
 
-    /** Os tipos de ocorrência (D150): o que o entregador escolhe quando não deu para entregar. */
+    /** Os tipos de ocorrência (D151): o que o entregador escolhe quando não deu para entregar. */
     public const OCORRENCIAS = [
         'cliente_ausente' => 'Cliente ausente',
         'endereco_incorreto' => 'Endereço incorreto',
@@ -34,7 +34,7 @@ final class EntregaService
         'outro' => 'Outro',
     ];
 
-    /** De quanto em quanto tempo o celular manda a posição (D150): ajustável nas Configurações, de 10 a 60 s. */
+    /** De quanto em quanto tempo o celular manda a posição (D151): ajustável nas Configurações, de 10 a 60 s. */
     public const GPS_PADRAO_SEGUNDOS = 15;
 
     /** O QR da comanda leva "<site>/e/<codigo>"; o código do pedido tem 16 letras de 0 a f. */
@@ -121,7 +121,7 @@ final class EntregaService
     }
 
     /**
-     * Volta para a ordem sugerida pelo sistema (D149): o entregador mexeu na sequência e quer a do sistema de novo. Só antes de
+     * Volta para a ordem sugerida pelo sistema (D150): o entregador mexeu na sequência e quer a do sistema de novo. Só antes de
      * sair; a mesma conta da inclusão (menor tempo total, da loja e de volta).
      */
     public function sugerir(array $usuario): array
@@ -237,7 +237,7 @@ final class EntregaService
 
     /**
      * Concluir a entrega (D148): a parada fica "entregue" e o pedido "Concluído" no quadro (o cliente é avisado). A parada que
-     * teve ocorrência também pode ser entregue depois (o cliente apareceu). D150: observação opcional e a hora do toque ($dados
+     * teve ocorrência também pode ser entregue depois (o cliente apareceu). D151: observação opcional e a hora do toque ($dados
      * ['em'], quando chega depois, sem sinal). A rota não fecha sozinha: com tudo resolvido, o entregador volta para a loja.
      * O mesmo toque repetido não conclui duas vezes.
      */
@@ -269,7 +269,7 @@ final class EntregaService
     }
 
     /**
-     * Ocorrência (D150): não deu para entregar. A parada sai das pendentes com o tipo e a observação, o pedido continua "Saiu
+     * Ocorrência (D151): não deu para entregar. A parada sai das pendentes com o tipo e a observação, o pedido continua "Saiu
      * para entrega" (nunca vira entregue sozinho) e a loja vê na Central. "Outro" pede a observação.
      */
     public function ocorrencia(array $usuario, int $paradaId, array $dados): array
@@ -297,7 +297,7 @@ final class EntregaService
         return $this->inicio($usuario);
     }
 
-    /** Voltar para a loja (D150): só com todas as entregas resolvidas (entregues ou com ocorrência). O GPS continua. */
+    /** Voltar para a loja (D151): só com todas as entregas resolvidas (entregues ou com ocorrência). O GPS continua. */
     public function voltar(array $usuario): array
     {
         $rota = $this->rotaNaRua($usuario);
@@ -318,7 +318,7 @@ final class EntregaService
     }
 
     /**
-     * Encerrar a rota na loja (D150): guarda a hora e a distância andada, para o GPS e libera o entregador para a próxima. Os
+     * Encerrar a rota na loja (D151): guarda a hora e a distância andada, para o GPS e libera o entregador para a próxima. Os
      * pedidos com ocorrência continuam "Saiu para entrega" no quadro, para a loja decidir (cancelar ou mandar de novo).
      */
     public function encerrar(array $usuario): array
@@ -353,7 +353,7 @@ final class EntregaService
     }
 
     /**
-     * O GPS do celular durante a rota (D150). Vem uma lista: a posição da vez e as que ficaram guardadas sem sinal. Cada uma vai
+     * O GPS do celular durante a rota (D151). Vem uma lista: a posição da vez e as que ficaram guardadas sem sinal. Cada uma vai
      * para a rota em que o entregador estava naquela hora; posição fora de rota (antes de sair, depois de encerrar) é descartada:
      * a loja só acompanha quem está na rua. Posição inválida, do futuro ou de mais de 24 h é ignorada, e duas com menos de
      * 5 s de diferença viram uma (o celular não enche o banco). "ativa": false diz ao celular para desligar o envio.
@@ -500,7 +500,7 @@ final class EntregaService
      * de fora da linha. Sem resposta do OSRM, a linha fica vazia e o app liga os pontos em linha reta.
      */
     /**
-     * Arruma a rota que está sendo montada depois de incluir ou tirar (D149): enquanto o entregador não mexeu na ordem, ela é a
+     * Arruma a rota que está sendo montada depois de incluir ou tirar (D150): enquanto o entregador não mexeu na ordem, ela é a
      * sugerida (SequenciaDaRota); depois que ele mexeu ("manual"), a dele fica e o pedido novo entra no fim. $forcar: o botão
      * "Usar a ordem sugerida". Cliente sem ponto no mapa vai para o fim, na ordem em que estava. Por último, a linha pelas ruas.
      */
@@ -536,7 +536,7 @@ final class EntregaService
     }
 
     /**
-     * Geocodificação (D149): o pedido que entra na rota sem ponto no mapa (endereço digitado, mapa que não achou na hora do
+     * Geocodificação (D150): o pedido que entra na rota sem ponto no mapa (endereço digitado, mapa que não achou na hora do
      * pedido) ganha o ponto pelo endereço escrito, com a mesma busca da taxa por distância (D115: na cidade da loja, nada a
      * mais de 60 km). Só preenche o vazio; não achou, o cartão continua avisando "Sem ponto no mapa".
      */

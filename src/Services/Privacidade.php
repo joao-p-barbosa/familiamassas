@@ -18,7 +18,7 @@ use App\Repositories\PedidoRepository;
  *   * o JSON original do iFood perde o cliente (nome, CPF da nota, telefone) e o endereço depois de 30 dias;
  *   * cadastro de cliente sem pedido no mesmo prazo dos pedidos, conversa do WhatsApp parada há 90 dias, pedido pelo chat
  *     largado há 7 dias e tentativas de login (com o IP) de mais de 7 dias são apagados;
- *   * posições do GPS do entregador com mais de LGPD_DIAS_GPS dias (padrão 7) são apagadas (D150); a distância andada fica na rota.
+ *   * posições do GPS do entregador com mais de LGPD_DIAS_GPS dias (padrão 7) são apagadas (D151); a distância andada fica na rota.
  *   (O registro das mensagens já sai com 30 dias, D62, e o uso da IA com 180, D70.)
  *
  * Titular: a pessoa pede pelo WhatsApp da loja; o proprietário procura pelo telefone na tela Privacidade, baixa os dados ou
@@ -40,7 +40,7 @@ final class Privacidade
         return $dias >= 30 ? $dias : 365;   // menos de 30 dias atrapalharia reclamação e troca; vazio ou inválido = 365
     }
 
-    /** As posições do GPS do entregador (D150): LGPD_DIAS_GPS, padrão 7 dias, mínimo 1. */
+    /** As posições do GPS do entregador (D151): LGPD_DIAS_GPS, padrão 7 dias, mínimo 1. */
     public static function diasDoGps(): int
     {
         $dias = (int) Config::get('app.lgpd_dias_gps');

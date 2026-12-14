@@ -4,7 +4,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 /**
- * A ordem sugerida dos clientes da rota (D149, etapa 3 do módulo de entregas), no jeito do Gregório: sai da loja, passa por
+ * A ordem sugerida dos clientes da rota (D150, etapa 3 do módulo de entregas), no jeito do Gregório: sai da loja, passa por
  * todos e volta, pelo menor tempo total, e não pela distância de cada cliente até a loja, que dá zigue-zague.
  *
  * Um pedido ao OSRM (`/table`, o mesmo servidor da linha da rota) traz o tempo de carro entre todos os pontos. Até

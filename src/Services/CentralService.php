@@ -12,7 +12,7 @@ use App\Repositories\PerfilRepository;
 use App\Repositories\RotaRepository;
 
 /**
- * Central de entregas (D151, etapa 5): a loja acompanha os entregadores na rua. Indicadores, o mapa (onde cada um está, a rota,
+ * Central de entregas (D152, etapa 5): a loja acompanha os entregadores na rua. Indicadores, o mapa (onde cada um está, a rota,
  * quem já foi atendido e quem falta), o detalhe do entregador e a consulta de cada pedido com o histórico.
  *
  * Tempo real sem WebSocket (D5: o painel já trabalha por consulta). Cada consulta começa pela "versão": o maior id/hora das

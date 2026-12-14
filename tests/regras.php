@@ -446,6 +446,19 @@ conferir('Item esgotado (Chá gelado) é recusado', codigoDoErro(fn () => $pedid
 conferir('Entrega sem endereço é recusada', codigoDoErro(fn () => $pedidos->criar(['tipo' => 'entrega'] + $base)), '422 validacao');
 conferir('Dinheiro com troco menor que o total é recusado', codigoDoErro(fn () => $pedidos->criar(['pagamento' => ['forma' => 'dinheiro', 'troco_para_centavos' => 1000]] + $base)), '422 validacao');
 conferir('Carrinho vazio é recusado', codigoDoErro(fn () => $pedidos->criar(['itens' => []] + $base)), '422 carrinho_vazio');
+// Cartão: crédito ou débito fica no pedido. Sem o tipo (o bot do WhatsApp ainda não pergunta) o pedido entra igual; outro valor é recusado.
+$repoCartao = new App\Repositories\PedidoRepository();
+$noCredito = $repoCartao->porId($pedidos->criar(['pagamento' => ['forma' => 'cartao', 'cartao_tipo' => 'credito']] + $base)['id']);
+$cartaoSemTipo = $repoCartao->porId($pedidos->criar(['pagamento' => ['forma' => 'cartao']] + $base)['id']);
+$pixComTipo = $repoCartao->porId($pedidos->criar(['pagamento' => ['forma' => 'pix', 'cartao_tipo' => 'debito']] + $base)['id']);
+conferir('Cartão de crédito fica no pedido; sem o tipo entra vazio; Pix ignora o tipo; tipo inválido é recusado', [
+    $noCredito['cartao_tipo'], $cartaoSemTipo['cartao_tipo'], $pixComTipo['cartao_tipo'],
+    array_keys(camposDoErro(fn () => $pedidos->criar(['pagamento' => ['forma' => 'cartao', 'cartao_tipo' => 'vale']] + $base))),
+], ['credito', null, null, ['cartao_tipo']]);
+conferir('Comanda e acompanhamento: "CARTÃO DE CRÉDITO" (sem o tipo, só "CARTÃO")', [
+    App\Integrations\Impressao\Comanda::pagamentoEmDestaque($noCredito), App\Integrations\Impressao\Comanda::pagamentoEmDestaque($cartaoSemTipo),
+    (new PedidoService())->publico($noCredito)['cartao_tipo'],
+], ['PAGAMENTO: CARTÃO DE CRÉDITO', 'PAGAMENTO: CARTÃO', 'credito']);
 
 // D139: número do pedido no dia. O geral (id) só cresce; o do dia recomeça em 1 no dia seguinte (contador de ontem simulado).
 $pdoNumeros = App\Core\Banco::conexao();
@@ -788,7 +801,7 @@ conferir('Usuários lê os perfis (para escolher o de cada pessoa), mas só a te
 echo "\nAPP DO ENTREGADOR: INÍCIO E INCLUSÃO POR QR (D146)\n";
 $entregas = new App\Services\EntregaService();
 App\Services\LinhaDaRota::$transporte = static fn (string $url): ?string => null;   // sem internet nos testes (D147)
-App\Services\Geocodificador::$transporte = static fn (string $url, ?string $corpo = null): ?string => null;   // nem para achar o ponto pelo endereço (D149)
+App\Services\Geocodificador::$transporte = static fn (string $url, ?string $corpo = null): ?string => null;   // nem para achar o ponto pelo endereço (D150)
 $rotasRepo = new App\Repositories\RotaRepository();
 $pedidosRepoE = new App\Repositories\PedidoRepository();
 $perfilMoto = $porNome('Entregador');
@@ -934,14 +947,14 @@ $umD = $entregas->concluir($dudaU, $psD[0]['id']);
 conferir('Concluir a primeira: a parada fica entregue (com a hora), o pedido "Concluído" e a rota continua', [$umD['rota']['paradas'][0]['status'], $umD['rota']['paradas'][0]['concluida_em'] !== null, $pedidosRepoE->porId($psD[0]['pedido']['id'])['status'], $umD['rota']['status'], $umD['numeros']['entregues'], $umD['numeros']['pendentes']], ['entregue', true, 'concluido', 'em_rota', 1, 1]);
 conferir('Concluir de novo a mesma entrega não conta duas vezes; parada que não é da rota', [$entregas->concluir($dudaU, $psD[0]['id'])['numeros']['entregues'], codigoDoErro(fn () => $entregas->concluir($dudaU, 999999))], [1, '404 nao_encontrado']);
 $fimD = $entregas->concluir($dudaU, $psD[1]['id']);
-conferir('A última entrega não fecha a rota sozinha (D150): tudo resolvido, ela espera o "Voltar para a loja"', [$fimD['rota']['status'], $fimD['numeros']['pendentes'], $pedidosRepoE->porId($psD[1]['pedido']['id'])['status']], ['em_rota', 0, 'concluido']);
+conferir('A última entrega não fecha a rota sozinha (D151): tudo resolvido, ela espera o "Voltar para a loja"', [$fimD['rota']['status'], $fimD['numeros']['pendentes'], $pedidosRepoE->porId($psD[1]['pedido']['id'])['status']], ['em_rota', 0, 'concluido']);
 $entregas->voltar($dudaU);
 $fimD = $entregas->encerrar($dudaU);
 conferir('Encerrada na loja: some da tela, conta como rota feita, o pedido fica livre e a disponibilidade volta a ser a que ele marcou', [$fimD['rota'], $fimD['estado'], $fimD['numeros'], $rotasRepo->paradaAtivaDoPedido($psD[1]['pedido']['id']), $fimD['encerrada']['entregues']], [null, 'indisponivel', ['entregues' => 2, 'pendentes' => 0, 'rotas_concluidas' => 1], null, 2]);
 conferir('Depois de entregue, o acompanhamento ainda diz quem entregou', $pedidos->publico($pedidosRepoE->porId($psD[1]['pedido']['id']))['entregador'], ['nome' => 'Duda']);
 $gestao->apagar($duda['id'], $proprietario);
 
-echo "\nAPP DO ENTREGADOR: NA RUA, OCORRÊNCIA, VOLTA E GPS (D150)\n";
+echo "\nAPP DO ENTREGADOR: NA RUA, OCORRÊNCIA, VOLTA E GPS (D151)\n";
 $isoS = static fn (int $segundos): string => gmdate('Y-m-d\TH:i:s\Z', time() + $segundos);
 $lia = $gestao->criar(['nome' => 'Lia Prado', 'login' => 'lia.moto', 'perfil_id' => $perfilMoto['id'], 'senha' => 'senha-forte-8']);
 $liaU = $usuariosRepo->porId($lia['id']);
@@ -1027,7 +1040,7 @@ conferir('A frequência do GPS é ajustável (Configurações), nunca abaixo de 
 conferir('Os novos endereços do entregador são da tela Entregas', [Acesso::telasDaRota('POST', '/api/entregador/posicoes'), Acesso::telasDaRota('POST', '/api/entregador/rota/encerrar')], [['entregas'], ['entregas']]);
 $gestao->apagar($lia['id'], $proprietario);
 
-echo "\nCENTRAL DE ENTREGAS (D151)\n";
+echo "\nCENTRAL DE ENTREGAS (D152)\n";
 $central = new App\Services\CentralService();
 conferir('A Central é da tela Central: o entregador não abre; quem tem "*" e a tela abre', [
     Acesso::telasDaRota('GET', '/api/admin/central/pedidos'), $pode($motoAcesso, 'GET', '/api/admin/central'), $pode($donoAcesso, 'GET', '/api/admin/central'),
@@ -1084,7 +1097,7 @@ $entregas->encerrar($ruiU);
 $fimC = array_values(array_filter($central->agora()['entregadores'], static fn (array $e): bool => $e['id'] === $rui['id']))[0];
 conferir('Rota encerrada: o entregador some do mapa (sem rota, sem posição)', [$fimC['estado'], $fimC['rota'], $fimC['posicao']], ['indisponivel', null, null]);
 
-echo "\nHISTÓRICO DAS ENTREGAS (D152)\n";
+echo "\nHISTÓRICO DAS ENTREGAS (D153)\n";
 $historicoE = new App\Services\HistoricoEntregasService();
 conferir('O histórico é da tela Central (o entregador não abre)', [Acesso::telasDaRota('GET', '/api/admin/central/historico'), $pode($motoAcesso, 'GET', '/api/admin/central/historico'), $pode($donoAcesso, 'GET', '/api/admin/central/historico')], [['central'], false, true]);
 // Horas conhecidas para conferir as médias: saiu 1 h depois do começo do dia, entregou 12 min depois, voltou 40 min depois.
@@ -1113,7 +1126,7 @@ conferir('Situação fora da lista e período maior que 92 dias são recusados',
 App\Services\LinhaDaRota::$transporte = static fn (string $url): ?string => null;
 $gestao->apagar($rui['id'], $proprietario);
 
-echo "\nAPP DO ENTREGADOR: ORDEM SUGERIDA E PONTO PELO ENDEREÇO (D149)\n";
+echo "\nAPP DO ENTREGADOR: ORDEM SUGERIDA E PONTO PELO ENDEREÇO (D150)\n";
 use App\Services\SequenciaDaRota;
 App\Services\LinhaDaRota::$transporte = static fn (string $url): ?string => null;
 $lojaS = ['lat' => -23.5505, 'lng' => -46.6333];
@@ -1289,6 +1302,12 @@ conferir('A mesma unidade não é paga duas vezes', codigoDoErro(fn () => $cobra
 $rec = $cobranca->recebimentos($c2)[0];
 conferir('O recebimento guarda as duas formas', [array_column($rec['formas'], 'forma'), $rec['valor_centavos'], $rec['qtd_itens']], [['pix', 'cartao'], 1690, 1]);
 $cobranca->desfazer($c2, $rec['id'], $atendente);
+conferir('Receber: cartão com tipo que não é crédito nem débito é recusado', array_keys(camposDoErro(fn () => $cobranca->receber($c2, [['item_pedido_id' => $uma['item_pedido_id'], 'unidade' => $uma['unidade']]], [['forma' => 'cartao', 'valor_centavos' => 1690, 'cartao_tipo' => 'vale']], $atendente))), ['formas']);
+$cobranca->receber($c2, [['item_pedido_id' => $uma['item_pedido_id'], 'unidade' => $uma['unidade']]], [['forma' => 'cartao', 'valor_centavos' => 1690, 'cartao_tipo' => 'debito']], $atendente);
+$recebimentosC2 = $cobranca->recebimentos($c2);
+$recDebito = end($recebimentosC2);
+conferir('Receber: o cartão guarda crédito ou débito', [$recDebito['formas'][0]['forma'], $recDebito['formas'][0]['cartao_tipo']], ['cartao', 'debito']);
+$cobranca->desfazer($c2, $recDebito['id'], $atendente);
 conferir('Desfazer: a unidade volta a dever e o recebimento fica no histórico como desfeito', [$cobranca->totais($cobranca->cobraveis($c2))['pago_centavos'], $cobranca->recebimentos($c2)[0]['desfeito_em'] !== null, codigoDoErro(fn () => $cobranca->desfazer($c2, $rec['id'], $atendente))], [0, true, '409 ja_desfeito']);
 // Item sem pessoa (acrescentado pela atendente) e a divisão entre pessoas (2 tiramisùs: R$ 33,80 em 3 = 11,27 + 11,27 + 11,26).
 $semPessoa = $salao->adicionarPedido($c2, ['itens' => $doisTiramisus], $atendente);
@@ -1316,6 +1335,31 @@ $encerrada = $salao->encerrarComanda($c2, ['motivo' => 'Bonificação da casa', 
 $a = $encerrada['atendimento'];
 conferir('Encerrar com saldo: consumo, recebido e diferença ficam gravados com o motivo', [$a['status'], $a['consumo_centavos'], $a['pago_centavos'], $a['diferenca_centavos'], $a['diferenca_motivo'], $a['diferenca_obs']], ['encerrado', 10140, 3690, 6450, 'Bonificação da casa', 'Aniversário']);
 conferir('Comanda encerrada não recebe gente, pedido nem recebimento', [codigoDoErro(fn () => $pedidos->criar($mesa('Tarde', ['acao' => 'entrar', 'atendimento_id' => $c2]))), codigoDoErro(fn () => $pedidos->criar($mesa('Isabela', ['acao' => 'continuar', 'token' => $dois['comanda']['token']]))), codigoDoErro(fn () => $cobranca->receber($c2, [['item_pedido_id' => $uma['item_pedido_id'], 'unidade' => 1]], [['forma' => 'pix', 'valor_centavos' => 1690]], $atendente))], ['409 comanda_fechada', '409 comanda_fechada', '409 atendimento_encerrado']);
+// Pedido do salão de conta fechada, com o status parado em Novo (o quadro não mostra mais), não segura a fila da cozinha.
+// Só os pedidos desta comanda ficam na fila; o Tiramisù ganha 30 min de preparo e a cozinha 1 boca; tudo volta no fim.
+$pdoS = Banco::conexao();
+$cfgS = new ConfigRepository();
+$idTiramisu = $id('itens', 'Tiramisù');
+$preparoTiramisu = $pdoS->query("SELECT preparo_min FROM itens WHERE id = {$idTiramisu}")->fetchColumn();
+$bocasAntes = $cfgS->inteiro('cozinha_capacidade', 0);
+$foraDaComanda = $pdoS->query("SELECT id, status FROM pedidos WHERE status IN ('novo', 'em_preparo') AND (atendimento_id IS NULL OR atendimento_id <> {$c2})")->fetchAll();
+$pdoS->exec("UPDATE pedidos SET status = 'concluido' WHERE status IN ('novo', 'em_preparo') AND (atendimento_id IS NULL OR atendimento_id <> {$c2})");
+$naCozinha = (int) $pdoS->query("SELECT COUNT(*) FROM pedidos WHERE atendimento_id = {$c2} AND status IN ('novo', 'em_preparo')")->fetchColumn();
+$pdoS->exec("UPDATE itens SET preparo_min = 30 WHERE id = {$idTiramisu}");
+$cfgS->salvar(['cozinha_capacidade' => '1']);
+$comContaFechada = App\Services\TempoDePreparo::estimativaDeUmPrato();
+$pdoS->exec("UPDATE atendimentos SET status = 'aberto' WHERE id = {$c2}");
+$comContaAberta = App\Services\TempoDePreparo::estimativaDeUmPrato();
+$pdoS->exec("UPDATE atendimentos SET status = 'encerrado' WHERE id = {$c2}");
+$pdoS->prepare('UPDATE itens SET preparo_min = ? WHERE id = ?')->execute([$preparoTiramisu === false ? null : $preparoTiramisu, $idTiramisu]);
+$cfgS->salvar(['cozinha_capacidade' => (string) $bocasAntes]);
+$voltaS = $pdoS->prepare('UPDATE pedidos SET status = ? WHERE id = ?');
+foreach ($foraDaComanda as $linhaS) {
+    $voltaS->execute([$linhaS['status'], $linhaS['id']]);
+}
+conferir('Fila da cozinha: pedido em Novo de conta aberta ocupa boca; de conta já fechada, não entra na previsão do cardápio', [
+    $naCozinha > 0, $comContaFechada, $comContaAberta > $comContaFechada,
+], [true, (int) $pdoS->query("SELECT MAX(preparo_min) FROM massas WHERE estado <> 'oculto'")->fetchColumn(), true]);
 $vendaConta = array_values(array_filter($fat->vendas(date('Y-m-d'), date('Y-m-d')), static fn (array $v): bool => $v['chave'] === "conta:{$c2}"))[0] ?? null;
 conferir('Faturamento: a comanda é uma venda do que foi recebido, com o valor de cada forma (Pix, Cartão e Dinheiro)', [$vendaConta['valor_centavos'] ?? null, $vendaConta['pagamentos'] ?? null, $vendaConta['pagamento'] ?? null, $vendaConta['pagamento_rotulo'] ?? null], [3690, ['pix' => 1000, 'cartao' => 690, 'dinheiro' => 2000], 'misto', 'Pix + Cartão + Dinheiro']);
 $dia = $fat->resumoDoDia(date('Y-m-d'));
@@ -3017,7 +3061,7 @@ foreach ([['A1', 'Mesa 5', 'local', '5', 'pix', 'concluido', 'balcao'], ['A2', '
 }
 
 $aplicadas = App\Core\Banco::migrar($antigo, $arquivoAntigo);
-conferir('Banco da versão 1 recebe as migrações 002 a 023', $aplicadas, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23]);
+conferir('Banco da versão 1 recebe as migrações 002 a 024', $aplicadas, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]);
 // D142 (migração 020): nascem os 3 perfis e todo usuário existente ganha o perfil do seu nível.
 conferir('Banco antigo: 3 perfis criados e nenhum usuário sem perfil', [(int) $antigo->query('SELECT COUNT(*) FROM perfis')->fetchColumn(), (int) $antigo->query('SELECT COUNT(*) FROM usuarios WHERE perfil_id IS NULL')->fetchColumn(), (int) $antigo->query("SELECT COUNT(*) FROM usuarios u JOIN perfis p ON p.id = u.perfil_id WHERE p.nivel = u.perfil")->fetchColumn() === (int) $antigo->query('SELECT COUNT(*) FROM usuarios')->fetchColumn()], [3, 0, true]);
 // D146 (migração 022): as tabelas das rotas existem e quem faz entregas abre a tela Entregas.

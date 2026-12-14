@@ -64,7 +64,7 @@ return static function (Roteador $r): void {
     $r->post('/api/admin/pedidos/{id}/impressao', $pedidos->impressao(...));
     $r->get('/api/admin/pedidos/{id}/qr', $pedidos->qr(...));                  // D146: QR do entregador na comanda do navegador
 
-    // Central de entregas (D151): a loja acompanha os entregadores
+    // Central de entregas (D152): a loja acompanha os entregadores
     $central = new CentralController();
     $r->get('/api/admin/central', $central->agora(...));
     $r->get('/api/admin/central/pedidos', $central->pedidos(...));
@@ -79,13 +79,13 @@ return static function (Roteador $r): void {
     $r->post('/api/entregador/paradas', $entregador->incluir(...));
     $r->put('/api/entregador/paradas/ordem', $entregador->ordem(...));   // D147: a sequência dos clientes
     $r->delete('/api/entregador/paradas/{id}', $entregador->remover(...));
-    $r->post('/api/entregador/rota/sugerir', $entregador->sugerir(...));             // D149: voltar à ordem sugerida
+    $r->post('/api/entregador/rota/sugerir', $entregador->sugerir(...));             // D150: voltar à ordem sugerida
     $r->post('/api/entregador/rota/sair', $entregador->sair(...));                   // D148: sair para entrega
     $r->post('/api/entregador/paradas/{id}/entregue', $entregador->concluir(...));   // D148: concluir a entrega
-    $r->post('/api/entregador/paradas/{id}/ocorrencia', $entregador->ocorrencia(...)); // D150: não deu para entregar
-    $r->post('/api/entregador/rota/voltar', $entregador->voltar(...));               // D150: voltando para a loja
-    $r->post('/api/entregador/rota/encerrar', $entregador->encerrar(...));           // D150: chegou na loja
-    $r->post('/api/entregador/posicoes', $entregador->posicoes(...));                // D150: o GPS durante a rota
+    $r->post('/api/entregador/paradas/{id}/ocorrencia', $entregador->ocorrencia(...)); // D151: não deu para entregar
+    $r->post('/api/entregador/rota/voltar', $entregador->voltar(...));               // D151: voltando para a loja
+    $r->post('/api/entregador/rota/encerrar', $entregador->encerrar(...));           // D151: chegou na loja
+    $r->post('/api/entregador/posicoes', $entregador->posicoes(...));                // D151: o GPS durante a rota
 
     // Salão: atendimentos (a conta de cada cliente), os pedidos de cada um e o fechamento da conta
     $r->get('/api/admin/atendimentos', $atendimentos->listar(...));

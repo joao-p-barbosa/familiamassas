@@ -246,7 +246,8 @@ final class Avisos
             $troco = $pedido['pagamento'] === 'dinheiro'
                 ? ($pedido['troco_para_centavos'] ? ' (troco para ' . self::reais((int) $pedido['troco_para_centavos']) . ')' : ' (sem troco)')
                 : '';
-            $l[] = 'Pagamento: ' . self::PAGAMENTOS[$pedido['pagamento']] . $troco . ', na ' . ($pedido['tipo'] === 'entrega' ? 'entrega' : 'retirada');
+            $cartao = $pedido['pagamento'] === 'cartao' ? (['credito' => ' de crédito', 'debito' => ' de débito'][$pedido['cartao_tipo'] ?? ''] ?? '') : '';
+            $l[] = 'Pagamento: ' . self::PAGAMENTOS[$pedido['pagamento']] . $cartao . $troco . ', na ' . ($pedido['tipo'] === 'entrega' ? 'entrega' : 'retirada');
         }
         $l[] = match ($pedido['tipo']) {
             'entrega' => 'Entrega em: ' . implode(', ', array_filter([

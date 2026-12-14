@@ -51,7 +51,7 @@ final class EntregadorController
         Resposta::json((new EntregaService())->reordenar($usuario, $req->json()));
     }
 
-    /** POST /api/entregador/rota/sugerir: volta para a ordem sugerida pelo sistema, antes de sair (D149) */
+    /** POST /api/entregador/rota/sugerir: volta para a ordem sugerida pelo sistema, antes de sair (D150) */
     public function sugerir(Requisicao $req): void
     {
         $usuario = Sessao::exigir($req, self::NIVEIS, true);
@@ -65,35 +65,35 @@ final class EntregadorController
         Resposta::json((new EntregaService())->sair($usuario));
     }
 
-    /** POST /api/entregador/paradas/{id}/entregue: a entrega foi feita (D148), com observação opcional (D150) */
+    /** POST /api/entregador/paradas/{id}/entregue: a entrega foi feita (D148), com observação opcional (D151) */
     public function concluir(Requisicao $req): void
     {
         $usuario = Sessao::exigir($req, self::NIVEIS, true);
         Resposta::json((new EntregaService())->concluir($usuario, (int) $req->parametro('id'), $req->json()));
     }
 
-    /** POST /api/entregador/paradas/{id}/ocorrencia: não deu para entregar (D150) */
+    /** POST /api/entregador/paradas/{id}/ocorrencia: não deu para entregar (D151) */
     public function ocorrencia(Requisicao $req): void
     {
         $usuario = Sessao::exigir($req, self::NIVEIS, true);
         Resposta::json((new EntregaService())->ocorrencia($usuario, (int) $req->parametro('id'), $req->json()));
     }
 
-    /** POST /api/entregador/rota/voltar: todas resolvidas, voltando para a loja (D150) */
+    /** POST /api/entregador/rota/voltar: todas resolvidas, voltando para a loja (D151) */
     public function voltar(Requisicao $req): void
     {
         $usuario = Sessao::exigir($req, self::NIVEIS, true);
         Resposta::json((new EntregaService())->voltar($usuario));
     }
 
-    /** POST /api/entregador/rota/encerrar: chegou na loja, a rota fecha (D150) */
+    /** POST /api/entregador/rota/encerrar: chegou na loja, a rota fecha (D151) */
     public function encerrar(Requisicao $req): void
     {
         $usuario = Sessao::exigir($req, self::NIVEIS, true);
         Resposta::json((new EntregaService())->encerrar($usuario));
     }
 
-    /** POST /api/entregador/posicoes: o GPS do celular durante a rota, com as posições guardadas sem sinal (D150) */
+    /** POST /api/entregador/posicoes: o GPS do celular durante a rota, com as posições guardadas sem sinal (D151) */
     public function posicoes(Requisicao $req): void
     {
         $usuario = Sessao::exigir($req, self::NIVEIS, true);

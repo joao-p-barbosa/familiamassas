@@ -120,10 +120,10 @@ final class CobrancaService
         $sql->execute([$atendimentoId]);
         $lista = $sql->fetchAll();
         $formas = [];
-        $sql = $pdo->prepare('SELECT f.recebimento_id, f.forma, f.valor_centavos FROM recebimento_formas f JOIN recebimentos r ON r.id = f.recebimento_id WHERE r.atendimento_id = ? ORDER BY f.id');
+        $sql = $pdo->prepare('SELECT f.recebimento_id, f.forma, f.valor_centavos, f.cartao_tipo FROM recebimento_formas f JOIN recebimentos r ON r.id = f.recebimento_id WHERE r.atendimento_id = ? ORDER BY f.id');
         $sql->execute([$atendimentoId]);
         foreach ($sql->fetchAll() as $f) {
-            $formas[(int) $f['recebimento_id']][] = ['forma' => $f['forma'], 'valor_centavos' => (int) $f['valor_centavos']];
+            $formas[(int) $f['recebimento_id']][] = ['forma' => $f['forma'], 'valor_centavos' => (int) $f['valor_centavos'], 'cartao_tipo' => $f['cartao_tipo']];
         }
         return array_map(static fn (array $r): array => [
             'id' => (int) $r['id'], 'valor_centavos' => (int) $r['valor_centavos'], 'qtd_itens' => (int) $r['qtd_itens'],
@@ -135,7 +135,7 @@ final class CobrancaService
     /**
      * Registra um recebimento: os cobráveis marcados e as formas de pagamento (a soma das formas é a dos cobráveis).
      * @param list<array{item_pedido_id?:mixed, unidade?:mixed, divisao_id?:mixed}> $marcados
-     * @param list<array{forma?:mixed, valor_centavos?:mixed}> $formas
+     * @param list<array{forma?:mixed, valor_centavos?:mixed, cartao_tipo?:mixed}> $formas
      * @param array{id:int} $usuario
      */
     public function receber(int $atendimentoId, array $marcados, array $formas, array $usuario): void
@@ -150,7 +150,13 @@ final class CobrancaService
                 $erros['formas'] = 'Escolha Pix, Cartão ou Dinheiro e informe um valor maior que zero em cada forma.';
                 continue;
             }
-            $formasValidas[] = ['forma' => $forma, 'valor_centavos' => $valor];
+            // Cartão: crédito ou débito (o painel exige a escolha; vazio fica como "não informado").
+            $cartaoTipo = PedidoService::cartaoTipo($forma, is_array($f) ? $f : []);
+            if ($cartaoTipo === false) {
+                $erros['formas'] = 'Diga se o cartão é de crédito ou de débito.';
+                continue;
+            }
+            $formasValidas[] = ['forma' => $forma, 'valor_centavos' => $valor, 'cartao_tipo' => $cartaoTipo];
             $somaFormas += $valor;
         }
         if ($formasValidas === [] && !isset($erros['formas'])) {
@@ -193,7 +199,7 @@ final class CobrancaService
                 $recebimento = Banco::inserir($pdo, 'INSERT INTO recebimentos (atendimento_id, valor_centavos, qtd_itens, criado_em, criado_por) VALUES (?, ?, ?, ?, ?)',
                     [$atendimentoId, $total, count($escolhidos), $agora, $usuario['id']]);
                 foreach ($formasValidas as $f) {
-                    Banco::inserir($pdo, 'INSERT INTO recebimento_formas (recebimento_id, forma, valor_centavos) VALUES (?, ?, ?)', [$recebimento, $f['forma'], $f['valor_centavos']]);
+                    Banco::inserir($pdo, 'INSERT INTO recebimento_formas (recebimento_id, forma, valor_centavos, cartao_tipo) VALUES (?, ?, ?, ?)', [$recebimento, $f['forma'], $f['valor_centavos'], $f['cartao_tipo']]);
                 }
                 foreach ($escolhidos as $c) {
                     Banco::inserir($pdo, 'INSERT INTO recebimento_itens (recebimento_id, item_pedido_id, unidade, divisao_id, valor_centavos) VALUES (?, ?, ?, ?, ?)',

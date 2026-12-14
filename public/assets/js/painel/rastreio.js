@@ -1,4 +1,4 @@
-// O GPS do entregador durante a rota (D150). Liga quando a rota sai e desliga quando ela é encerrada: fora da rota a posição
+// O GPS do entregador durante a rota (D151). Liga quando a rota sai e desliga quando ela é encerrada: fora da rota a posição
 // não sai do celular. A cada N segundos (Configurações, 10 a 60) a posição mais nova vai para o servidor. Sem sinal, ela fica
 // guardada neste aparelho (localStorage) e vai junto com as próximas quando a internet volta; o servidor põe cada uma na rota
 // em que o entregador estava naquela hora. A tela fica acesa durante a rota (Wake Lock): no navegador do celular, com a tela

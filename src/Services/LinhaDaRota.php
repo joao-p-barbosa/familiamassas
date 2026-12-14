@@ -59,7 +59,7 @@ final class LinhaDaRota
         ];
     }
 
-    /** Um GET ao OSRM (também usado pela ordem sugerida, D149). null: sem resposta. */
+    /** Um GET ao OSRM (também usado pela ordem sugerida, D150). null: sem resposta. */
     public static function pedir(string $url): ?string
     {
         if (self::$transporte !== null) {

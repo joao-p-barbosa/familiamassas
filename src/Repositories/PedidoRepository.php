@@ -103,9 +103,9 @@ final class PedidoRepository
         return Banco::transacao(static function (\PDO $pdo) use ($id, $status, $valores, $itens): bool {
             $agora = Relogio::agora();
             $reimprime = in_array($status, TempoDePreparo::CONTADOS, true);
-            $sql = $pdo->prepare('UPDATE pedidos SET subtotal_centavos = ?, total_centavos = ?, pagamento = ?, troco_para_centavos = ?, editado_em = ?, atualizado_em = ?'
+            $sql = $pdo->prepare('UPDATE pedidos SET subtotal_centavos = ?, total_centavos = ?, pagamento = ?, troco_para_centavos = ?, cartao_tipo = ?, editado_em = ?, atualizado_em = ?'
                 . ($reimprime ? ', impresso_em = NULL, impresso_por = NULL' : '') . " WHERE id = ? AND status = ? AND status NOT IN ('concluido', 'cancelado')");
-            $sql->execute([$valores['subtotal_centavos'], $valores['total_centavos'], $valores['pagamento'], $valores['troco_para_centavos'], $agora, $agora, $id, $status]);
+            $sql->execute([$valores['subtotal_centavos'], $valores['total_centavos'], $valores['pagamento'], $valores['troco_para_centavos'], $valores['cartao_tipo'] ?? null, $agora, $agora, $id, $status]);
             if ($sql->rowCount() === 0) {
                 return false;
             }
@@ -123,7 +123,7 @@ final class PedidoRepository
     }
 
     /**
-     * O ponto no mapa achado pelo endereço escrito (D149), quando o pedido entra numa rota sem ponto. Só preenche o que estava
+     * O ponto no mapa achado pelo endereço escrito (D150), quando o pedido entra numa rota sem ponto. Só preenche o que estava
      * vazio: o pin que o cliente mandou nunca é trocado. false = o pedido já tinha ponto.
      */
     public function preencherPonto(int $id, float $lat, float $lng): bool

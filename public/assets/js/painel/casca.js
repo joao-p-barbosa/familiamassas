@@ -46,7 +46,7 @@ $('#botao-sair')?.addEventListener('click', async () => {
  * Devolve uma Promise: true se confirmou, false se desistiu.
  * @param {{ titulo: string, texto?: string, confirmar: string, perigo?: boolean }} opcoes
  */
-/** lista: linhas numeradas abaixo do texto (a sequência da rota antes de sair, D149). Só texto; o esc() é aqui. */
+/** lista: linhas numeradas abaixo do texto (a sequência da rota antes de sair, D150). Só texto; o esc() é aqui. */
 export function confirmar({ titulo, texto = '', lista = [], confirmar: rotulo, perigo = false }) {
   const dialogo = $('#folha-dialogo');
   dialogo.innerHTML = `

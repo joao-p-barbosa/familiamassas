@@ -6,7 +6,7 @@
 import { esc, guardado } from '../shared/dom.js';
 import { reais, hora, dataHora, telefone as formatarTelefone } from '../shared/formato.js';
 import { api } from '../shared/api.js';
-import { ORIGENS, PAGAMENTOS, rotuloDoTipo } from '../shared/pedido.js';
+import { ORIGENS, rotuloDoPagamento, rotuloDoTipo } from '../shared/pedido.js';
 import { ajustes, mostrarErro } from './casca.js';
 
 const CHAVE = 'fm_estacao_v1';
@@ -100,7 +100,7 @@ export function comandaHtml(pedido, { largura = ajustes.comanda_largura_mm, comP
           : (pedido.observacoes ?? '').startsWith('TAXA DE ENTREGA A CONFIRMAR') ? '<p class="comanda__meta"><span>Taxa de entrega</span><span>a confirmar</span></p>' : ''}
         <p class="comanda__total"><span>TOTAL</span><span>${reais(pedido.total_centavos)}</span></p>
       </div>` : ''}
-      ${ifood ? '' : `<p class="comanda__tipo">${pedido.pagamento === 'caixa' ? (pedido.tipo === 'local' ? 'Pagamento na mesa' : 'Pagamento na conta') : `Pagamento: ${esc(PAGAMENTOS[pedido.pagamento] ?? pedido.pagamento)}${troco}`}</p>`}
+      ${ifood ? '' : `<p class="comanda__tipo">${pedido.pagamento === 'caixa' ? (pedido.tipo === 'local' ? 'Pagamento na mesa' : 'Pagamento na conta') : `Pagamento: ${esc(rotuloDoPagamento(pedido.pagamento, pedido.cartao_tipo))}${troco}`}</p>`}
       ${ifoodPagamento}
       ${levaQr(pedido) ? `<div class="comanda__qr"><img src="/api/admin/pedidos/${Number(pedido.id)}/qr" alt="" width="123" height="123"><p>Entregador: leia no app</p></div>` : ''}
       ${reimpressao ? `<p class="comanda__via">Reimpressão · ${hora(new Date().toISOString())}</p>` : ''}

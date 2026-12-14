@@ -348,7 +348,13 @@ Como testar (no celular do motoboy, com 2 ou mais pedidos na rota):
 
 Ainda não: GPS ao vivo para a loja e o cliente (etapa 4), Central de Entregas (etapa 5) e histórico (etapa 6).
 
-## Ordem sugerida da rota (11/12, D149, etapa 3): o sistema monta a sequência
+## Previsão, comanda, troco e cartão (13/12, D149)
+
+- **Previsão do cardápio:** com só os pedidos do quadro na cozinha, o "Fica pronto a partir de X min" volta ao normal (15 a 30 min). Pedido do salão de conta fechada não conta mais, mesmo parado em Novo.
+- **Comanda do Monte sua massa:** monte um prato com Frango (Proteínas) e imprima; o Frango sai uma vez só, em Proteínas, sem a linha "Recheios: Frango".
+- **Troco no Fechar mesa:** marque tudo, escolha Dinheiro e digite um valor maior (ex.: R$ 100,00 numa conta de R$ 79,80): aparece "Troco: R$ 20,20" e o botão Receber libera. O recebimento grava o dinheiro pelo valor da conta. Com Cartão ou Pix acima do valor continua "Passou".
+- **Crédito ou débito:** no cardápio (entrega ou retirada), escolha Cartão: aparece "Crédito ou débito?" e o pedido só segue com a escolha. A comanda sai "PAGAMENTO: CARTÃO DE CRÉDITO"; o quadro e o acompanhamento mostram "Cartão de crédito". Na edição do pedido e no Fechar mesa vale o mesmo (no Fechar mesa, o campo aparece embaixo da forma Cartão).
+## Ordem sugerida da rota (11/12, D150, etapa 3): o sistema monta a sequência
 
 Como testar (motoboy, rota montando, loja marcada no mapa nas Configurações):
 - **Sugestão:** inclua 3 ou mais pedidos em bairros de lados diferentes da loja. A ordem que aparece passa por um lado e depois pelo outro (não vai e volta), e a linha embaixo diz "… km · … min, ida e volta · ordem sugerida".
@@ -359,7 +365,7 @@ Como testar (motoboy, rota montando, loja marcada no mapa nas Configurações):
 
 Ainda não: GPS ao vivo (etapa 4), Central de Entregas (etapa 5) e histórico (etapa 6).
 
-## A rota na rua (11/12, D150, etapa 4): GPS, ocorrência e volta para a loja
+## A rota na rua (11/12, D151, etapa 4): GPS, ocorrência e volta para a loja
 
 Como testar (celular do motoboy, localização ligada, rota com 2 ou mais pedidos):
 - **Sair:** o GPS liga sozinho. Embaixo do nome aparece "Loja vê você · 14:32" (a hora da última posição que chegou) e, no mapa, o ponto azul. A linha da rota diz "#12 Maria está a 1,2 km de você · faltam 2".
@@ -373,7 +379,7 @@ Como testar (celular do motoboy, localização ligada, rota com 2 ou mais pedido
 Limite conhecido: com a tela apagada ou outro app na frente, o celular pode parar o GPS da página. A tela fica acesa durante a rota; o teste em Android e iPhone de verdade continua pendente.
 
 
-## Central de entregas (11/12, D151, etapa 5)
+## Central de entregas (11/12, D152, etapa 5)
 
 Como testar (painel, como dono ou atendente; um entregador na rua):
 - **Menu Operação → Central de entregas.** Os cinco números do dia no alto; "Com ocorrência" fica laranja quando há alguma.
@@ -381,7 +387,7 @@ Como testar (painel, como dono ou atendente; um entregador na rua):
 - **Mapa:** a moto com a sigla, o rastro pontilhado do GPS, a linha prevista e os pinos (✓ entregue, ! ocorrência, número para os que faltam). A tela se atualiza sozinha (a cada 5 s ou o intervalo de Configurações).
 - **Pedidos:** escolha o dia, busque pelo número ou nome e abra a entrega para ver o histórico.
 
-## Histórico das entregas (11/12, D152, etapa 6)
+## Histórico das entregas (11/12, D153, etapa 6)
 
 Como testar (painel → Central de entregas → Histórico):
 - Abre com os últimos 7 dias: rotas, entregues, ocorrências, tempo médio por rota e por entrega, distância pelo GPS. "—" quando não há medida (rota sem GPS, rota ainda na rua).

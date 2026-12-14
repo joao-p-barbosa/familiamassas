@@ -10,7 +10,7 @@ use App\Services\CentralService;
 use App\Services\HistoricoEntregasService;
 
 /**
- * API da Central de entregas (D151). Só quem abre a tela Central (Acesso::MAPA, "/api/admin/central" → central): a loja vê
+ * API da Central de entregas (D152). Só quem abre a tela Central (Acesso::MAPA, "/api/admin/central" → central): a loja vê
  * todos os entregadores; o entregador, pelo app dele, continua vendo só a própria rota.
  */
 final class CentralController
@@ -39,7 +39,7 @@ final class CentralController
         Resposta::json((new CentralService())->pedido((int) $req->parametro('id')));
     }
 
-    /** GET /api/admin/central/historico?de=&ate=&entregador=&situacao= → {filtros, indicadores, entregadores, rotas, opcoes, limitado} (D152) */
+    /** GET /api/admin/central/historico?de=&ate=&entregador=&situacao= → {filtros, indicadores, entregadores, rotas, opcoes, limitado} (D153) */
     public function historico(Requisicao $req): void
     {
         Sessao::exigir($req, self::NIVEIS);

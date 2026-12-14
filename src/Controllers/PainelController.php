@@ -22,7 +22,7 @@ final class PainelController
     public const TELAS = [
         'pedidos'       => ['titulo' => 'Pedidos',                 'grupo' => 'Operação', 'perfis' => ['admin', 'atendente']],
         'entregas'      => ['titulo' => 'Entregas',                'grupo' => 'Operação', 'perfis' => ['admin', 'atendente'], 'so_quem_entrega' => true],   // D146: o app do entregador
-        'central'       => ['titulo' => 'Central de entregas',     'grupo' => 'Operação', 'perfis' => ['admin', 'atendente']],   // D151: a loja acompanha os entregadores
+        'central'       => ['titulo' => 'Central de entregas',     'grupo' => 'Operação', 'perfis' => ['admin', 'atendente']],   // D152: a loja acompanha os entregadores
         'atendimento'   => ['titulo' => 'Produtos do atendimento', 'grupo' => 'Operação', 'perfis' => ['admin', 'atendente'], 'oculta' => true, 'menu_ativo' => 'pedidos'],
         'vendas'        => ['titulo' => 'Vendas',                  'grupo' => 'Faturamento', 'perfis' => ['admin']],
         'fechamento'    => ['titulo' => 'Lançamento de caixa',     'grupo' => 'Faturamento', 'perfis' => ['admin', 'atendente']],   // D140: a atendente lança o caixa de hoje

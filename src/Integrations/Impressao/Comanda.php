@@ -28,6 +28,7 @@ final class Comanda
     private const TIPOS = ['entrega' => 'Entrega', 'retirada' => 'Retirada', 'local' => 'Mesa', 'viagem' => 'Pra viagem'];
     private const ORIGENS = ['cardapio' => 'Cardápio', 'whatsapp' => 'WhatsApp', 'balcao' => 'Salão', 'ifood' => 'iFood'];
     private const PAGAMENTOS = ['pix' => 'Pix', 'cartao' => 'Cartão', 'dinheiro' => 'Dinheiro', 'caixa' => 'Na conta'];
+    private const CARTAO = ['credito' => 'Crédito', 'debito' => 'Débito'];
 
     /**
      * @param array<string,mixed> $pedido como o PedidoRepository devolve (com itens e, se do iFood, o bloco "ifood")
@@ -223,11 +224,38 @@ final class Comanda
             $grupos[(string) $i['grupo']][] = $i;
         }
         $ordem = array_keys($grupos);   // D119: a ordem dos grupos é a do cadastro (a mesma que o cliente vê ao montar)
-        $restantes = $escolhidos;   // o que não caiu em nenhum grupo (apagado ou oculto depois do pedido) vai para "Outros"
+        // Cada escolha vai para UM grupo só: o do ingrediente com o mesmo id; o nome só vale quando o id não acha nada.
+        // Sem isso, um nome que existe em dois grupos (Frango em Proteínas e em Recheios) saía duas vezes na comanda.
+        $grupoDe = static function (array $e) use ($grupos, $ordem): string|int|null {   // chave de array: grupo "2" vira int
+            foreach ($ordem as $grupo) {
+                foreach ($grupos[$grupo] as $o) {
+                    if (isset($e['id']) && $e['id'] === $o['id']) {
+                        return $grupo;
+                    }
+                }
+            }
+            $nome = mb_strtolower(trim((string) $e['nome']));
+            foreach ($ordem as $grupo) {
+                foreach ($grupos[$grupo] as $o) {
+                    if (mb_strtolower(trim((string) $o['nome'])) === $nome) {
+                        return $grupo;
+                    }
+                }
+            }
+            return null;
+        };
+        $porGrupo = [];
+        $restantes = [];   // o que não caiu em nenhum grupo (apagado ou oculto depois do pedido) vai para "Outros"
+        foreach ($escolhidos as $e) {
+            $grupo = $grupoDe($e);
+            if ($grupo === null) {
+                $restantes[] = $e;
+            } else {
+                $porGrupo[$grupo][] = $e;
+            }
+        }
         foreach ($ordem as $grupo) {
-            $doGrupo = array_values(array_filter($escolhidos, static fn (array $e): bool => array_filter($grupos[$grupo], static fn (array $o): bool => $igual($e, $o)) !== []));
-            $restantes = array_values(array_filter($restantes, static fn (array $e): bool => array_filter($grupos[$grupo], static fn (array $o): bool => $igual($e, $o)) === []));
-            $secoes[] = $secao($grupo, $grupos[$grupo], $doGrupo);
+            $secoes[] = $secao($grupo, $grupos[$grupo], $porGrupo[$grupo] ?? []);
         }
         if ($restantes !== []) {
             $secoes[] = $secao('Outros', [], $restantes);
@@ -278,13 +306,16 @@ final class Comanda
         return $linhas;
     }
 
-    /** "PAGAMENTO: PIX", "PAGAMENTO: DINHEIRO, TROCO PARA R$ 100,00", "PAGAMENTO NA MESA" (D112; salão pra viagem: "NA CONTA"). */
+    /** "PAGAMENTO: PIX", "PAGAMENTO: CARTÃO DE CRÉDITO", "PAGAMENTO: DINHEIRO, TROCO PARA R$ 100,00", "PAGAMENTO NA MESA" (D112; salão pra viagem: "NA CONTA"). */
     public static function pagamentoEmDestaque(array $pedido): string
     {
         if ($pedido['pagamento'] === 'caixa') {
             return ($pedido['tipo'] ?? 'local') === 'local' ? 'PAGAMENTO NA MESA' : 'PAGAMENTO NA CONTA';
         }
         $forma = mb_strtoupper(self::PAGAMENTOS[$pedido['pagamento']] ?? (string) $pedido['pagamento']);
+        if ($pedido['pagamento'] === 'cartao' && isset(self::CARTAO[$pedido['cartao_tipo'] ?? ''])) {
+            $forma .= ' DE ' . mb_strtoupper(self::CARTAO[$pedido['cartao_tipo']]);   // "CARTÃO DE CRÉDITO": a maquininha certa
+        }
         $troco = '';
         if ($pedido['pagamento'] === 'dinheiro') {
             $troco = $pedido['troco_para_centavos'] ? ', TROCO PARA ' . self::reais((int) $pedido['troco_para_centavos']) : ', SEM TROCO';

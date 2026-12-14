@@ -10,7 +10,7 @@ use App\Integrations\Impressao\Comanda;
 use App\Repositories\PerfilRepository;
 
 /**
- * Histórico das entregas (D152, etapa 6): as rotas que saíram num período, com os números (entregas, entregues, ocorrências,
+ * Histórico das entregas (D153, etapa 6): as rotas que saíram num período, com os números (entregas, entregues, ocorrências,
  * tempo médio por rota e por entrega, km andados) e o desempenho de cada entregador. Filtros: período, entregador e situação.
  *
  * Só leitura. As contas são feitas aqui e não no SQL: diferença de datas muda entre SQLite e Postgres, e um período de até

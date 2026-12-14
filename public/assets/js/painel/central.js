@@ -1,6 +1,6 @@
-// Central de entregas (D151): a loja acompanha os entregadores na rua. Feita para o computador do balcão (no celular, empilha).
+// Central de entregas (D152): a loja acompanha os entregadores na rua. Feita para o computador do balcão (no celular, empilha).
 // Ao vivo: os números do dia, a lista de entregadores (o detalhe abre no próprio cartão) e o mapa com onde cada um está, a rota,
-// os clientes já atendidos e os que faltam. Pedidos: a consulta de cada entrega do dia, com o histórico. Histórico (D152): as
+// os clientes já atendidos e os que faltam. Pedidos: a consulta de cada entrega do dia, com o histórico. Histórico (D153): as
 // rotas de um período, os números (tempo médio, km, ocorrências) e o desempenho de cada entregador.
 // Tempo real por consulta (D5): a cada N segundos a tela pergunta "mudou?" com a versão que já tem; o servidor só monta a
 // resposta inteira quando algo mudou (posição, entrega, ocorrência, rota).
@@ -470,7 +470,7 @@ async function abrirPedido(id) {
   abrirFolha(dialogo);
 }
 
-// ---------- Histórico (D152) ----------
+// ---------- Histórico (D153) ----------
 
 async function carregarHistorico() {
   const q = new URLSearchParams();

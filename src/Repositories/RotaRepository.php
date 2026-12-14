@@ -110,7 +110,7 @@ final class RotaRepository
     /**
      * Grava a ordem das paradas: $paradaIds na sequência nova, já conferidos pelo serviço (são exatamente as paradas desta
      * rota). $fonte diz de onde ela veio: "manual" quando o entregador montou (D147); "osrm" ou "linha_reta" quando é a
-     * sugerida pelo sistema (D149).
+     * sugerida pelo sistema (D150).
      * @param list<int> $paradaIds
      */
     public function reordenar(\PDO $pdo, int $rotaId, array $paradaIds, string $fonte = 'manual'): void
@@ -132,7 +132,7 @@ final class RotaRepository
     }
 
     /**
-     * A entrega da parada foi feita (D148). Vale também para a que teve ocorrência (o cliente apareceu depois, D150). $quando:
+     * A entrega da parada foi feita (D148). Vale também para a que teve ocorrência (o cliente apareceu depois, D151). $quando:
      * a hora em que o entregador tocou (pode chegar depois, sem sinal). false = ela já estava entregue.
      */
     public function concluirParada(\PDO $pdo, int $paradaId, int $rotaId, ?string $quando = null, ?string $observacao = null): bool
@@ -145,7 +145,7 @@ final class RotaRepository
         return $sql->rowCount() === 1;
     }
 
-    /** Não deu para entregar (D150): a parada fica "ocorrencia" com o tipo e a observação; o pedido não vira entregue. */
+    /** Não deu para entregar (D151): a parada fica "ocorrencia" com o tipo e a observação; o pedido não vira entregue. */
     public function registrarOcorrencia(\PDO $pdo, int $paradaId, int $rotaId, string $tipo, ?string $observacao, string $quando): bool
     {
         $sql = $pdo->prepare("UPDATE rota_paradas SET status = 'ocorrencia', ocorrencia = ?, observacao = ?, concluida_em = ?
@@ -155,7 +155,7 @@ final class RotaRepository
         return $sql->rowCount() === 1;
     }
 
-    /** Todas as entregas resolvidas: o entregador volta para a loja (D150). false = já estava voltando. */
+    /** Todas as entregas resolvidas: o entregador volta para a loja (D151). false = já estava voltando. */
     public function iniciarRetorno(\PDO $pdo, int $rotaId): bool
     {
         $agora = Relogio::agora();
@@ -173,7 +173,7 @@ final class RotaRepository
 
     /**
      * Fecha a rota: as paradas deixam de ser "ativas" e os pedidos podem entrar em outra rota (se voltarem a sair). Guarda a
-     * distância andada pelo GPS (D150): as posições somem em 7 dias, o número fica para o histórico. false = já estava fechada.
+     * distância andada pelo GPS (D151): as posições somem em 7 dias, o número fica para o histórico. false = já estava fechada.
      */
     public function encerrar(\PDO $pdo, int $rotaId): bool
     {
@@ -223,7 +223,7 @@ final class RotaRepository
         return 2 * $r * asin(min(1.0, sqrt($h)));
     }
 
-    // ---------- GPS (D150) ----------
+    // ---------- GPS (D151) ----------
 
     /**
      * As rotas que já saíram deste entregador nas últimas 24 h: o celular manda as posições guardadas sem sinal e cada uma vai

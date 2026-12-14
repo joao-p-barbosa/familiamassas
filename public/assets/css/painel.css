@@ -2800,6 +2800,10 @@ button.dia:active {
 .comanda-forma > span {
   font-weight: 600;
 }
+/* Cartão: "Crédito ou débito?" na linha de baixo, embaixo da forma (não aperta a linha no celular). */
+.comanda-forma__cartao {
+  grid-column: 1 / 2;
+}
 label.comanda-forma {
   grid-template-columns: 1fr minmax(6rem, 9rem);
 }
@@ -2982,7 +2986,7 @@ label.comanda-forma {
 .rota-pino--ocorrencia .rota-pino__miolo {
   font-weight: 800;
 }
-/* Você (D150): o ponto do GPS, com um anel que pulsa devagar (parado quando a pessoa pediu menos movimento). */
+/* Você (D151): o ponto do GPS, com um anel que pulsa devagar (parado quando a pessoa pediu menos movimento). */
 .rota-voce-caixa {
   background: none;
   border: 0;
@@ -3754,7 +3758,7 @@ label.comanda-forma {
   font-size: var(--texto-3);
 }
 
-/* Ocorrência (D150): o que aconteceu, no detalhe do pedido. */
+/* Ocorrência (D151): o que aconteceu, no detalhe do pedido. */
 .parada__ocorrencia {
   display: flex;
   align-items: flex-start;
@@ -3773,7 +3777,7 @@ label.comanda-forma {
   color: var(--cor-texto-2);
 }
 
-/* Na rua (D150): "Não deu para entregar" fica abaixo da ação principal, discreto mas com área de toque inteira. */
+/* Na rua (D151): "Não deu para entregar" fica abaixo da ação principal, discreto mas com área de toque inteira. */
 .folha-rota__ocorrencia {
   display: flex;
   align-items: center;
@@ -3812,7 +3816,7 @@ label.comanda-forma {
   margin-top: 0.15rem;
 }
 
-/* As perguntas da rua (D150): concluir com observação e registrar ocorrência. */
+/* As perguntas da rua (D151): concluir com observação e registrar ocorrência. */
 .entregas-acao__form {
   display: contents;
 }
@@ -4015,7 +4019,7 @@ label.comanda-forma {
   grid-column: 1 / -1;
 }
 
-/* ---------- Central de entregas (D151) ----------
+/* ---------- Central de entregas (D152) ----------
    Para o balcão, no computador: os números do dia em cima; embaixo, a lista de entregadores (quem está na rua primeiro) ao
    lado do mapa grande. O detalhe abre no próprio cartão, sem trocar de tela. Cor só onde há estado: o azul do ponto do
    entregador (o mesmo do app dele), o verde da rota, o laranja da ocorrência e do GPS parado. */
@@ -4403,7 +4407,7 @@ label.comanda-forma {
   color: var(--cor-texto-2);
 }
 
-/* Histórico da Central (D152) */
+/* Histórico da Central (D153) */
 .central__filtros {
   padding: var(--e-4);
 }
