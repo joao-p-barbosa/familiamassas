@@ -1160,8 +1160,11 @@ conferir('Na rua, o segundo da rota vê só quantas entregas faltam antes da del
 conferir('O próximo da rota vê a posição do entregador e a previsão de chegada pelas ruas', [$vePrimeiro['entrega']['situacao'], $vePrimeiro['entrega']['antes'], $vePrimeiro['entrega']['posicao']['lat'], $vePrimeiro['entrega']['previsao']], ['proximo', 0, -23.5505, ['min' => 7, 'km' => 2.1]]);
 $verA($primeiroA);
 $verA($primeiroA);
+conferir('D158: o próximo recebe a ponta da linha até a casa dele, arredondada (uns 10 m); o segundo da rota não', [
+    is_array($vePrimeiro['entrega']['destino']), round($vePrimeiro['entrega']['destino']['lat'], 4) === $vePrimeiro['entrega']['destino']['lat'], $veSegundo['entrega']['destino'],
+], [true, true, null]);
 conferir('A previsão fica guardada: o cliente atualizando a página não chama o OSRM de novo', $rotasA, 1);
-conferir('Nada de endereço, telefone ou dado de outro cliente na página pública', [array_key_exists('endereco', $vePrimeiro), array_key_exists('cliente_telefone', $vePrimeiro), array_keys($vePrimeiro['entrega'])], [false, false, ['situacao', 'antes', 'posicao', 'previsao']]);
+conferir('Nada de endereço, telefone ou dado de outro cliente na página pública', [array_key_exists('endereco', $vePrimeiro), array_key_exists('cliente_telefone', $vePrimeiro), array_keys($vePrimeiro['entrega'])], [false, false, ['situacao', 'antes', 'posicao', 'previsao', 'destino']]);
 $entregas->concluir($biaU, $telaA['rota']['paradas'][0]['id']);
 $veSegundo = $verA($segundoA);
 conferir('Entregue o primeiro, o segundo passa a ser o próximo (com o entregador no mapa)', [$veSegundo['entrega']['situacao'], $veSegundo['entrega']['posicao'] !== null], ['proximo', true]);

@@ -416,3 +416,8 @@ Como testar (rota com 3 pedidos, o motoboy com o GPS ligado, e o link de cada pe
 
 - No quadro, edite um pedido que já foi impresso e está em Novo ou Em preparo e toque em "Salvar alterações": aparece "Gostaria de imprimir uma nova via?".
 - "Imprimir nova via": a comanda sai de novo com "PEDIDO ALTERADO". "Não imprimir": o pedido é salvo e nada é impresso.
+
+## Mapa do cliente em satélite com a linha até a casa (14/12, D158)
+
+- Com o pedido sendo o próximo da rota, abra o link do pedido: o mapa vem em satélite, com a moto, o pino verde da casa e uma linha fina entre os dois.
+- Conforme o entregador anda, a linha encurta e o mapa aproxima.

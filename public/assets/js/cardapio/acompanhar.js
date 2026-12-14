@@ -15,7 +15,7 @@ const { pedido: inicial, loja } = dadosDaPagina('dados-pedido');
 let pedido = inicial;
 let semConexao = false;
 let itensAbertos = false;
-const mapa = { el: null, map: null, moto: null, falhou: false };   // D154: o mapa do palco, com o entregador
+const mapa = { el: null, map: null, moto: null, casa: null, linha: null, falhou: false };   // D154: o mapa do palco, com o entregador
 
 // O entregador da loja (D148): a ilustração da moto com a caixa de entrega, nas cores do tema. É a mesma figura que vai
 // marcar a posição dele no mapa quando o acompanhamento ao vivo chegar (etapa do GPS).
@@ -160,22 +160,74 @@ async function desenharMapa() {
     mapa.el.setAttribute('role', 'img');
     lugar.replaceWith(mapa.el);
     mapa.map = L.map(mapa.el, { zoomControl: false, scrollWheelZoom: false }).setView(alvo, 16);
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      referrerPolicy: 'origin', maxZoom: 19,
-      attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>',
-    }).addTo(mapa.map);
+    // D158: satélite por padrão, com os nomes das ruas por cima (o mesmo híbrido do mapa do cardápio, D148)
+    const esri = (servico, opcoes = {}) => L.tileLayer(`https://server.arcgisonline.com/ArcGIS/rest/services/${servico}/MapServer/tile/{z}/{y}/{x}`, { maxZoom: 19, maxNativeZoom: 18, ...opcoes });
+    esri('World_Imagery', { attribution: 'Imagens © <a href="https://www.esri.com" target="_blank" rel="noopener">Esri</a>, Maxar, Earthstar Geographics' }).addTo(mapa.map);
+    esri('Reference/World_Transportation').addTo(mapa.map);
+    // A linha fina da moto até o cliente, como no Uber: encurta sozinha conforme a moto chega
+    mapa.linha = L.layerGroup([
+      L.polyline([], { color: '#ffffff', weight: 5, opacity: 0.7, interactive: false }),
+      L.polyline([], { color: corDoMapa(), weight: 2.5, opacity: 1, interactive: false }),
+    ]).addTo(mapa.map);
     mapa.moto = L.marker(alvo, {
       icon: L.divIcon({ className: 'palco__moto', html: ARTE_ENTREGADOR, iconSize: [48, 48], iconAnchor: [24, 24] }),
       keyboard: false,
       interactive: false,
     }).addTo(mapa.map);
+    enquadrar(alvo, false);
+    ligarLinha(alvo, alvo);
   } else {
     lugar.replaceWith(mapa.el);
     mapa.map.invalidateSize();
+    const antes = mapa.moto.getLatLng();
     mapa.moto.setLatLng(alvo);
-    mapa.map.panTo(alvo, { animate: !matchMedia('(prefers-reduced-motion: reduce)').matches, duration: 1 });
+    enquadrar(alvo, true);
+    ligarLinha([antes.lat, antes.lng], alvo);
   }
   mapa.el.setAttribute('aria-label', `Mapa com a posição de ${pedido.entregador?.nome ?? 'quem entrega'}`);
+}
+
+const parado = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const corDoMapa = () => getComputedStyle(document.documentElement).getPropertyValue('--cor-mapa').trim() || '#007a3a';
+
+/** A casa do cliente (o pino) e o enquadramento: a moto e a casa juntas na tela; perto, o mapa aproxima sozinho. */
+function enquadrar(alvo, animar) {
+  const destino = pedido.entrega?.destino;
+  if (!destino) {
+    mapa.casa?.remove();
+    mapa.casa = null;
+    mapa.map.panTo(alvo, { animate: animar && !parado(), duration: 1 });
+    return;
+  }
+  const casa = [destino.lat, destino.lng];
+  if (mapa.casa) mapa.casa.setLatLng(casa);
+  else mapa.casa = window.L.circleMarker(casa, { radius: 7, color: '#ffffff', weight: 3, fillColor: corDoMapa(), fillOpacity: 1, interactive: false }).addTo(mapa.map);
+  mapa.map.fitBounds([alvo, casa], { padding: [48, 48], maxZoom: 18, animate: animar && !parado(), duration: 1 });
+}
+
+/** A linha da moto até a casa. A ponta da moto desliza junto com o ícone (1,2 s, a mesma transição do .palco__moto). */
+let quadro = 0;
+function ligarLinha(de, para) {
+  const destino = pedido.entrega?.destino;
+  const linhas = mapa.linha.getLayers();
+  cancelAnimationFrame(quadro);
+  if (!destino) {
+    linhas.forEach((l) => l.setLatLngs([]));
+    return;
+  }
+  const casa = [destino.lat, destino.lng];
+  const desenharEm = (p) => linhas.forEach((l) => l.setLatLngs([p, casa]));
+  if (parado() || (de[0] === para[0] && de[1] === para[1])) {
+    desenharEm(para);
+    return;
+  }
+  const inicio = performance.now();
+  const passo = (agora) => {
+    const t = Math.min(1, (agora - inicio) / 1200);
+    desenharEm([de[0] + (para[0] - de[0]) * t, de[1] + (para[1] - de[1]) * t]);
+    if (t < 1) quadro = requestAnimationFrame(passo);
+  };
+  quadro = requestAnimationFrame(passo);
 }
 
 function desenhar() {
@@ -240,7 +292,8 @@ function desenhar() {
   document.title = `Pedido #${pedido.numero} · ${pedido.rotulo}`;
   if (!rua?.mapa && mapa.map) {   // a posição sumiu (GPS parado) ou o pedido foi entregue: o mapa sai
     mapa.map.remove();
-    Object.assign(mapa, { el: null, map: null, moto: null });
+    cancelAnimationFrame(quadro);
+    Object.assign(mapa, { el: null, map: null, moto: null, casa: null, linha: null });
   }
   desenharMapa();
 }
