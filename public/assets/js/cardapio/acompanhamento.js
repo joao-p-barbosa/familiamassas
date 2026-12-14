@@ -7,7 +7,7 @@ import { api } from '../shared/api.js';
 import { STATUS, TIPOS, encerrado } from '../shared/pedido.js';
 import { animacaoStatus } from './animacao-status.js';
 import { previsaoDoPedido, trilhaHtml } from './status-pedido.js';
-import { botaoSomHtml, alternarSomDeStatus, somDeStatusLigado, tocarStatus, avisoLiberarSomHtml, liberarSom } from './som-status.js';
+import { somDeStatusLigado, tocarStatus } from './som-status.js';
 
 const INTERVALO = 10_000;
 const raiz = $('#acompanhamento');
@@ -37,8 +37,7 @@ function cartaoHtml(p) {
 
 function desenhar() {
   raiz.hidden = pedidos.length === 0;
-  const andando = pedidos.some((p) => !encerrado(p.status));
-  raiz.innerHTML = (andando ? avisoLiberarSomHtml() : '') + pedidos.map(cartaoHtml).join('') + (andando ? botaoSomHtml() : '');
+  raiz.innerHTML = pedidos.map(cartaoHtml).join('');
 }
 
 async function consultar() {
@@ -71,14 +70,6 @@ async function consultar() {
   if (novaEtapa) tocarStatus(novaEtapa);
   if (mudou) desenhar();
 }
-
-delegar(raiz, 'click', '[data-liberar-som]', () => liberarSom());
-
-delegar(raiz, 'click', '[data-som-status]', () => {
-  alternarSomDeStatus();
-  desenhar();
-  raiz.querySelector('[data-som-status]')?.focus();
-});
 
 delegar(raiz, 'click', '[data-dispensar]', async (e, botao) => {
   const codigo = botao.closest('[data-codigo]').dataset.codigo;

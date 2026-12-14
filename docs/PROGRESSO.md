@@ -402,8 +402,12 @@ Como testar (rota com 3 pedidos, o motoboy com o GPS ligado, e o link de cada pe
 - **Ocorrência:** "Carlos tentou entregar seu pedido" com o aviso para falar com a loja.
 - **Cartão no app do motoboy:** pedido com Cartão de crédito mostra "Cobrar R$ … no cartão de crédito (leve a maquininha)".
 
-## Aviso com som ligado por padrão (14/12, D155)
+## Aviso com som sempre ligado (14/12, D155)
 
-- Abra o link de um pedido em andamento num celular onde nunca mexeu no som: o botão do fim já diz "Aviso com som ligado", e o palco mostra "Toque para ativar o som dos avisos".
-- Toque em qualquer lugar (ou no convite, que toca uma amostra): o convite some. Quando o status mudar, toca a melodia da etapa.
-- Para desligar: o botão do fim da página. A escolha fica guardada no aparelho.
+- Abra o link de um pedido em andamento: não há botão de som nem convite. Toque em qualquer lugar da página uma vez; quando o status mudar, toca a melodia da etapa.
+
+## Acompanhamento do pedido enxuto (14/12, D156)
+
+- Abra o link de um pedido num celular: um cartão com a imagem (ou o mapa, quando o pedido é o próximo), o título, a previsão e as etapas numa linha com a hora de cada uma.
+- Embaixo, "N itens · pagamento · total ›": toque para ver os itens. O botão redondo com o logo do WhatsApp abre a conversa com a loja, como antes.
+- No topo, "‹ Cardápio" volta para o cardápio.
