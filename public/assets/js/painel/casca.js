@@ -44,10 +44,10 @@ $('#botao-sair')?.addEventListener('click', async () => {
 /**
  * Diálogo de confirmação (no lugar do confirm() do navegador, que trava a tela e não segue o tema).
  * Devolve uma Promise: true se confirmou, false se desistiu.
- * @param {{ titulo: string, texto?: string, confirmar: string, perigo?: boolean }} opcoes
+ * @param {{ titulo: string, texto?: string, confirmar: string, cancelar?: string, perigo?: boolean }} opcoes
  */
 /** lista: linhas numeradas abaixo do texto (a sequência da rota antes de sair, D150). Só texto; o esc() é aqui. */
-export function confirmar({ titulo, texto = '', lista = [], confirmar: rotulo, perigo = false }) {
+export function confirmar({ titulo, texto = '', lista = [], confirmar: rotulo, cancelar = 'Voltar', perigo = false }) {
   const dialogo = $('#folha-dialogo');
   dialogo.innerHTML = `
     <header class="folha__topo">
@@ -56,7 +56,7 @@ export function confirmar({ titulo, texto = '', lista = [], confirmar: rotulo, p
     </header>
     ${texto || lista.length ? `<div class="folha__corpo">${texto ? `<p>${esc(texto)}</p>` : ''}${lista.length ? `<ol class="folha__lista">${lista.map((l) => `<li>${esc(l)}</li>`).join('')}</ol>` : ''}</div>` : ''}
     <footer class="folha__rodape folha__rodape--acoes">
-      <button type="button" class="botao botao--secundario" data-fechar>Voltar</button>
+      <button type="button" class="botao botao--secundario" data-fechar>${esc(cancelar)}</button>
       <button type="button" class="botao ${perigo ? 'botao--perigo' : ''}" id="dialogo-confirmar">${esc(rotulo)}</button>
     </footer>`;
   return new Promise((resolver) => {

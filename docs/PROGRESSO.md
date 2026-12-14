@@ -411,3 +411,8 @@ Como testar (rota com 3 pedidos, o motoboy com o GPS ligado, e o link de cada pe
 - Abra o link de um pedido num celular: um cartão com a imagem (ou o mapa, quando o pedido é o próximo), o título, a previsão e as etapas numa linha com a hora de cada uma.
 - Embaixo, "N itens · pagamento · total ›": toque para ver os itens. O botão redondo com o logo do WhatsApp abre a conversa com a loja, como antes.
 - No topo, "‹ Cardápio" volta para o cardápio.
+
+## Nova via da comanda ao editar (14/12, D157)
+
+- No quadro, edite um pedido que já foi impresso e está em Novo ou Em preparo e toque em "Salvar alterações": aparece "Gostaria de imprimir uma nova via?".
+- "Imprimir nova via": a comanda sai de novo com "PEDIDO ALTERADO". "Não imprimir": o pedido é salvo e nada é impresso.

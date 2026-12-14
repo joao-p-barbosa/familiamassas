@@ -1817,6 +1817,12 @@ conferir('O cliente recebe pelo WhatsApp o resumo como ficou', [
     count($falsoWhats->enviadas) - $antes, str_contains($msgEd, "Seu pedido #{$nd($pedidoCd['id'])} foi alterado"), str_contains($msgEd, '2x Monte sua massa'),
     str_contains($msgEd, 'Tiramisù'), str_contains($msgEd, 'Pagamento: Dinheiro (troco para R$ 200,00), na retirada'),
 ], [1, true, true, false, true]);
+$repo->reivindicarImpressao($pedidoCd['id'], 'estacao-teste');   // a via nova saiu
+$semVia = $pedidos->editar($pedidoCd['id'], ['itens' => [array_merge($penne, ['quantidade' => 2])], 'imprimir' => false]);
+conferir('D157: quem editou escolheu não imprimir: a comanda que já saiu continua valendo (não volta para a fila)', $semVia['impresso_em'] !== null, true);
+$comVia = $pedidos->editar($pedidoCd['id'], ['itens' => [array_merge($penne, ['quantidade' => 2])], 'imprimir' => true]);
+conferir('D157: escolheu imprimir: a comanda volta para a fila', $comVia['impresso_em'], null);
+$pdoQr->exec('DELETE FROM whatsapp_envios_pendentes');
 $pedidos->editar($pedidoCd['id'], ['itens' => [$penne]]);
 $pedidos->editar($pedidoCd['id'], ['itens' => [$penne, $tiramisuCd]]);
 conferir('Duas edições antes do envio: um aviso só (o texto sai com o pedido como estiver)', array_column($avisosWa->pendentes(), 'tipo'), ['editado']);
