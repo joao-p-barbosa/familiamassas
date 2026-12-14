@@ -129,7 +129,12 @@ final class TempoDePreparo
     /** @return list<array{id:int, criado:int, inicio:?int, previsao:?int, pratos:list<int>}> */
     private static function fila(\PDO $pdo): array
     {
-        $consulta = $pdo->prepare('SELECT id, status, criado_em, status_atualizado_em, previsao_minutos FROM pedidos WHERE status IN (?, ?) ORDER BY id');
+        // Pedido do salão cuja conta já foi fechada não está mais na cozinha, mesmo que o status tenha ficado em Novo ou
+        // Em preparo (a atendente fecha a conta sem andar com o pedido, e o quadro deixa de mostrá-lo). Sem este filtro,
+        // esses pedidos ficavam na fila para sempre e empurravam a previsão do cardápio para horas.
+        $consulta = $pdo->prepare('SELECT p.id, p.status, p.criado_em, p.status_atualizado_em, p.previsao_minutos FROM pedidos p
+                                   LEFT JOIN atendimentos a ON a.id = p.atendimento_id
+                                   WHERE p.status IN (?, ?) AND (p.atendimento_id IS NULL OR a.status = \'aberto\') ORDER BY p.id');
         $consulta->execute(self::CONTADOS);
         $linhas = $consulta->fetchAll();
         if ($linhas === []) {

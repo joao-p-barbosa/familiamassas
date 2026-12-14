@@ -42,6 +42,11 @@ export const rotuloDoTipo = (pedido) => (pedido.tipo === 'local' && pedido.mesa 
 
 export const ORIGENS = { cardapio: 'Cardápio', whatsapp: 'WhatsApp', balcao: 'Salão', ifood: 'iFood' };
 export const PAGAMENTOS = { pix: 'Pix', cartao: 'Cartão', dinheiro: 'Dinheiro', caixa: 'Na conta' };
+/** Cartão: crédito ou débito (a maquininha precisa saber). */
+export const TIPOS_DE_CARTAO = { credito: 'Crédito', debito: 'Débito' };
+/** "Pix", "Cartão de crédito", "Cartão de débito" ou só "Cartão" (pedido antigo ou do bot, sem o tipo). */
+export const rotuloDoPagamento = (forma, cartaoTipo) =>
+  forma === 'cartao' && TIPOS_DE_CARTAO[cartaoTipo] ? `Cartão de ${TIPOS_DE_CARTAO[cartaoTipo].toLowerCase()}` : PAGAMENTOS[forma] ?? forma;
 /** "No caixa" é só do salão (a atendente cobra no caixa): o cliente do cardápio escolhe uma destas. */
 export const PAGAMENTOS_DO_CLIENTE = ['pix', 'cartao', 'dinheiro'];
 

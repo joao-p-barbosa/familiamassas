@@ -348,3 +348,9 @@ Como testar (no celular do motoboy, com 2 ou mais pedidos na rota):
 
 Ainda não: GPS ao vivo para a loja e o cliente (etapa 4), Central de Entregas (etapa 5) e histórico (etapa 6).
 
+## Previsão, comanda, troco e cartão (13/12, D149)
+
+- **Previsão do cardápio:** com só os pedidos do quadro na cozinha, o "Fica pronto a partir de X min" volta ao normal (15 a 30 min). Pedido do salão de conta fechada não conta mais, mesmo parado em Novo.
+- **Comanda do Monte sua massa:** monte um prato com Frango (Proteínas) e imprima; o Frango sai uma vez só, em Proteínas, sem a linha "Recheios: Frango".
+- **Troco no Fechar mesa:** marque tudo, escolha Dinheiro e digite um valor maior (ex.: R$ 100,00 numa conta de R$ 79,80): aparece "Troco: R$ 20,20" e o botão Receber libera. O recebimento grava o dinheiro pelo valor da conta. Com Cartão ou Pix acima do valor continua "Passou".
+- **Crédito ou débito:** no cardápio (entrega ou retirada), escolha Cartão: aparece "Crédito ou débito?" e o pedido só segue com a escolha. A comanda sai "PAGAMENTO: CARTÃO DE CRÉDITO"; o quadro e o acompanhamento mostram "Cartão de crédito". Na edição do pedido e no Fechar mesa vale o mesmo (no Fechar mesa, o campo aparece embaixo da forma Cartão).

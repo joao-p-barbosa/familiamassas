@@ -549,7 +549,12 @@ conferir('Os grupos saem na ordem do cadastro (D119): o grupo novo, por último 
 Banco::conexao()->exec("UPDATE ingredientes SET ordem = -1 WHERE nome = 'Orégano'");
 conferir('Grupo movido para cima no cadastro sai antes na comanda (D119)', array_column(Comanda::checklist($comOregano), 'titulo')[2] ?? null, 'Tempero (quanto quiser)');
 Banco::conexao()->exec("DELETE FROM ingredientes WHERE nome = 'Orégano'");
-$linhasLista = Comanda::linhas(['id' => 7, 'tipo' => 'retirada', 'mesa' => null, 'origem' => 'cardapio', 'criado_em' => '2026-11-20T12:00:00Z', 'cliente_nome' => 'Ana', 'cliente_telefone' => '',
+// Mesmo nome em dois grupos (Carne seca em Proteínas e em Recheios): a escolha sai só no grupo do id dela, uma vez.
+Banco::conexao()->exec("INSERT INTO ingredientes (nome, grupo, preco_extra_centavos, ordem) VALUES ('Carne seca', 'Recheios', 0, 998)");
+$duplicado = array_values(array_filter($marcadas(Comanda::checklist($montagemLista)), static fn (array $s): bool => in_array('Carne seca', $s[1], true)));
+conferir('Ingrediente com o mesmo nome em outro grupo não se repete na comanda (Proteínas e Recheios)', array_column($duplicado, 0), ['Proteínas']);
+Banco::conexao()->exec("DELETE FROM ingredientes WHERE nome = 'Carne seca' AND grupo = 'Recheios'");
+$linhasLista =Comanda::linhas(['id' => 7, 'tipo' => 'retirada', 'mesa' => null, 'origem' => 'cardapio', 'criado_em' => '2026-11-20T12:00:00Z', 'cliente_nome' => 'Ana', 'cliente_telefone' => '',
     'observacoes' => '', 'taxa_entrega_centavos' => 0, 'total_centavos' => 0, 'pagamento' => 'pix', 'troco_para_centavos' => null,
     'itens' => [['nome' => 'Monte seu prato', 'quantidade' => 2, 'preco_unit_centavos' => 0, 'observacoes' => '', 'montagem' => $montagemLista]]], ['nome_loja' => 'X', 'com_preco' => false]);
 $textoLista = $texto($linhasLista);
