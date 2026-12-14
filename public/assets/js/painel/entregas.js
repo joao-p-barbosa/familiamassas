@@ -18,11 +18,14 @@ import { plural, reais, hora } from '../shared/formato.js';
 import { carregarLeaflet, camadasDoMapa } from '../cardapio/mapa.js';
 import { recipienteDaTela, mostrarErro, confirmar } from './casca.js';
 import { limparConsulta } from './roteador.js';
+import { ligarGps, desligarGps, estadoDoGps, metros } from './rastreio.js';
+import { pinoHtml } from './pinos.js';
 
 const raiz = recipienteDaTela();
 const ATUALIZA_MS = 15000;   // o status de cada pedido (em preparo → pronto) muda na cozinha: a tela confere sozinha
 
-let dados = null;            // {entregador, estado, numeros, loja, rota}
+let dados = null;            // {entregador, estado, numeros, loja, rota, gps, ocorrencias} (com as ações guardadas por cima)
+let crus = null;             // a última resposta do servidor, sem as ações guardadas
 let desenhado = '';          // o último JSON desenhado: a atualização só redesenha se algo mudou
 let relogio = 0;
 let montada = false;
@@ -35,6 +38,7 @@ let arrastando = false;      // um item da lista de "Reordenar" está sendo arra
 async function carregar() {
   try {
     aplicar(await api('/api/entregador'));
+    mandarAcoesGuardadas();
   } catch (erro) {
     if (!dados) desenharFalha();
     mostrarErro(erro);
@@ -42,8 +46,10 @@ async function carregar() {
 }
 
 function aplicar(novos) {
-  dados = novos;
-  const json = JSON.stringify(novos);
+  crus = novos;
+  dados = comAcoesGuardadas(novos);
+  acompanharGps();
+  const json = JSON.stringify(dados);
   if (json === desenhado) return;
   desenhado = json;
   // Enquanto o entregador reordena, a lista não é redesenhada (nem perde o foco das setas): ao sair, a tela usa o mais novo.
@@ -51,10 +57,140 @@ function aplicar(novos) {
 }
 
 const montando = () => !dados.rota || dados.rota.status === 'montando';
-const emRota = () => dados?.rota?.status === 'em_rota';
+/** Na rua: a rota saiu (em rota) ou está voltando para a loja (D151). */
+const emRota = () => ['em_rota', 'retornando'].includes(dados?.rota?.status);
+const retornando = () => dados?.rota?.status === 'retornando';
 const paradas = () => (dados?.rota?.paradas ?? []).filter((p) => p.pedido);
 const entregue = (parada) => parada.status === 'entregue';
-const pendentes = () => paradas().filter((p) => !entregue(p));
+const comOcorrencia = (parada) => parada.status === 'ocorrencia';
+const resolvida = (parada) => parada.status !== 'pendente';
+const pendentes = () => paradas().filter((p) => !resolvida(p));
+
+// ---------- Sem sinal (D151): a entrega e a ocorrência ficam guardadas no celular e vão quando a internet volta ----------
+// A tela já mostra o cartão como entregue (com "Aguardando sinal"); o servidor recebe a hora do toque, não a do envio.
+
+const ACOES = 'fm_entregas_acoes';
+const acoesGuardadas = () => {
+  try {
+    const l = JSON.parse(localStorage.getItem(ACOES) ?? '[]');
+    return Array.isArray(l) ? l : [];
+  } catch {
+    return [];
+  }
+};
+const guardarAcoes = (l) => {
+  try {
+    localStorage.setItem(ACOES, JSON.stringify(l));
+  } catch {
+    // sem espaço no aparelho: a ação não fica guardada (o aviso de erro já apareceu)
+  }
+};
+
+function comAcoesGuardadas(d) {
+  const acoes = acoesGuardadas();
+  if (!acoes.length || !d?.rota) return d;
+  const copia = structuredClone(d);
+  for (const a of acoes) {
+    const p = copia.rota.paradas.find((x) => x.id === a.parada);
+    if (!p || p.status === 'entregue') continue;
+    if (a.tipo === 'entregue') {
+      Object.assign(p, { status: 'entregue', concluida_em: a.corpo.em, observacao: a.corpo.observacao ?? p.observacao });
+    } else if (p.status === 'pendente') {
+      Object.assign(p, { status: 'ocorrencia', concluida_em: a.corpo.em, observacao: a.corpo.observacao ?? null,
+        ocorrencia: { tipo: a.corpo.tipo, rotulo: d.ocorrencias?.[a.corpo.tipo] ?? a.corpo.tipo } });
+    }
+    p.aguardando = true;
+  }
+  return copia;
+}
+
+let mandandoAcoes = false;
+async function mandarAcoesGuardadas() {
+  const acoes = acoesGuardadas();
+  if (mandandoAcoes || !acoes.length) return;
+  mandandoAcoes = true;
+  let novos = null;
+  try {
+    for (const a of acoes) {
+      try {
+        novos = await api(`/api/entregador/paradas/${a.parada}/${a.tipo}`, { metodo: 'POST', corpo: a.corpo });
+      } catch (erro) {
+        if (erro?.codigo === 'rede') break;   // ainda sem sinal: tenta de novo depois
+        avisar(`Pedido #${a.numero}: ${erro.message}`, { tipo: 'erro' });   // a loja mudou algo (cancelou): esta ação cai
+      }
+      guardarAcoes(acoesGuardadas().filter((x) => x.chave !== a.chave));
+    }
+  } finally {
+    mandandoAcoes = false;
+  }
+  if (novos && montada) {
+    desenhado = '';
+    aplicar(novos);
+    if (!acoesGuardadas().length) avisar('O sinal voltou: o que ficou guardado foi enviado.');
+  }
+}
+
+/** A entrega ou a ocorrência: vai na hora; sem sinal, fica guardada e a tela segue como se tivesse ido. */
+async function mandarAcao(acao, botao, mensagem) {
+  botao?.setAttribute('aria-busy', 'true');
+  try {
+    const novos = await api(`/api/entregador/paradas/${acao.parada}/${acao.tipo}`, { metodo: 'POST', corpo: acao.corpo });
+    fecharDetalhe();
+    selecionada = null;   // o foco vai para a próxima que falta
+    desenhado = '';
+    aplicar(novos);
+    avisar(mensagem);
+  } catch (erro) {
+    botao?.removeAttribute('aria-busy');
+    if (erro?.codigo === 'rede') {
+      guardarAcoes([...acoesGuardadas(), { ...acao, chave: novaChave() }]);
+      fecharDetalhe();
+      selecionada = null;
+      desenhado = '';
+      aplicar(crus);
+      avisar('Sem sinal: ficou guardado neste celular e vai sozinho quando a internet voltar.');
+      return;
+    }
+    mostrarErro(erro);
+    carregar();
+  }
+}
+
+// ---------- GPS durante a rota (D151) ----------
+
+function acompanharGps() {
+  if (dados?.rota && emRota()) {
+    ligarGps({ segundos: dados.gps?.intervalo_segundos, mudou: aoMudarGps });
+  } else {
+    desligarGps();
+  }
+}
+
+/** O GPS deu posição nova (ou perdeu o sinal): só os pedaços que dependem dele mudam. */
+function aoMudarGps() {
+  if (!montada || !raiz.querySelector('.entregas')) return;
+  const g = estadoDoGps();
+  if (g.erro && localizacao !== g.erro) mostrarLocalizacao(g.erro);
+  else if (!g.erro && g.ultima && localizacao !== 'ok') mostrarLocalizacao('ok');
+  const gps = raiz.querySelector('#entregas-gps');
+  if (gps) gps.innerHTML = gpsHtml();
+  const distancia = raiz.querySelector('#entregas-distancia');
+  if (distancia) distancia.textContent = distanciaTexto();
+  desenharVoce();
+}
+
+/** "a 350 m" / "a 1,2 km" */
+const distanciaCurta = (m) => (m < 1000 ? `${Math.max(10, Math.round(m / 10) * 10)} m` : `${(m / 1000).toFixed(1).replace('.', ',')} km`);
+
+/** A linha embaixo do título em rota: a próxima entrega e a distância de onde o entregador está. */
+function distanciaTexto() {
+  const vez = paradaDaVez();
+  if (!vez) return '';
+  const faltam = pendentes().length;
+  const g = estadoDoGps();
+  const longe = vez.pedido.ponto && g.ultima ? ` está a ${distanciaCurta(metros(g.ultima, vez.pedido.ponto))} de você` : '';
+  return `#${vez.pedido.numero} ${vez.pedido.cliente.nome.split(' ')[0]}${longe}${faltam > 1 ? ` · faltam ${faltam}` : ''}`;
+}
 /** Em rota, a entrega da vez: a do cartão em foco, se ainda falta entregar; senão a próxima da ordem. */
 function paradaDaVez() {
   const ps = pendentes();
@@ -112,7 +248,7 @@ function desenharFalha() {
 
 function estadoHtml(d) {
   if (d.estado === 'em_rota') {
-    return `<span class="disponibilidade disponibilidade--rota"><span class="disponibilidade__ponto" aria-hidden="true"></span>Em rota</span>`;
+    return `<span class="disponibilidade disponibilidade--rota"><span class="disponibilidade__ponto" aria-hidden="true"></span>${d.rota?.status === 'retornando' ? 'Voltando' : 'Em rota'}</span>`;
   }
   const ligado = d.estado === 'disponivel';
   return `
@@ -157,26 +293,28 @@ function cartaoHtml(parada, i, proximaId) {
   const c = cobrancaDe(p.cobranca);
   const km = p.distancia_km !== null ? `${String(p.distancia_km).replace('.', ',')} km` : '';
   const feita = entregue(parada);
-  const rota = feita ? '' : linkDoMapa(p);
-  const classes = ['cartao-parada', parada.id === selecionada ? 'cartao-parada--ativo' : '', feita ? 'cartao-parada--entregue' : ''].filter(Boolean).join(' ');
+  const oc = comOcorrencia(parada);
+  const rota = resolvida(parada) ? '' : linkDoMapa(p);
+  const classes = ['cartao-parada', parada.id === selecionada ? 'cartao-parada--ativo' : '', feita ? 'cartao-parada--entregue' : '', oc ? 'cartao-parada--ocorrencia' : ''].filter(Boolean).join(' ');
   return `
     <li class="${classes}" data-parada="${parada.id}">
       <p class="cartao-parada__cab">
-        <span class="cartao-parada__ordem" aria-hidden="true">${feita ? icone('check', 14) : i + 1}</span>
+        <span class="cartao-parada__ordem" aria-hidden="true">${feita ? icone('check', 14) : oc ? '!' : i + 1}</span>
         <span class="cartao-parada__pedido">#${esc(p.numero)}</span>
-        ${feita
+        ${parada.aguardando ? '<span class="parada__status" data-tom="alerta">Aguardando sinal</span>' : feita
           ? `<span class="parada__status" data-tom="sucesso">${esc(entregueAs(parada))}</span>`
+          : oc ? `<span class="parada__status" data-tom="alerta">${esc(parada.ocorrencia.rotulo)}</span>`
           : emRota() ? '' /* em rota, todos "saíram para entrega": o cartão só marca a próxima */
           : `<span class="parada__status" data-tom="${TOM_DO_STATUS[p.status] ?? ''}">${esc(p.status_rotulo)}</span>`}
         ${parada.id === proximaId ? '<span class="selo selo--acento">Próxima</span>' : ''}
         <span class="cartao-parada__km">${p.ponto ? esc(km) : '<span class="cartao-parada__sem-ponto">Sem ponto no mapa</span>'}</span>
       </p>
       <h3 class="cartao-parada__nome">
-        <button type="button" class="cartao-parada__abrir" data-detalhe="${parada.id}">${esc(p.cliente.nome)}<span class="so-leitor">: ${i + 1}ª parada, pedido #${esc(p.numero)}${feita ? ', entregue' : ''}. Ver tudo</span></button>
+        <button type="button" class="cartao-parada__abrir" data-detalhe="${parada.id}">${esc(p.cliente.nome)}<span class="so-leitor">: ${i + 1}ª parada, pedido #${esc(p.numero)}${feita ? ', entregue' : oc ? `, ocorrência: ${esc(parada.ocorrencia.rotulo)}` : ''}. Ver tudo</span></button>
       </h3>
       <p class="cartao-parada__linha">${esc([p.endereco.linha1 || 'Endereço não informado', p.endereco.bairro].filter(Boolean).join(' · '))}</p>
       <p class="cartao-parada__linha cartao-parada__cobrar${c.pago ? ' cartao-parada__cobrar--pago' : ''}">
-        ${icone(FORMAS[p.cobranca.forma] ?? 'dinheiro', 16)}<span>${cobrancaCurtaHtml(c)}${p.taxa_a_confirmar && !c.pago && !feita ? ' <span class="parada__alerta">· taxa a confirmar</span>' : ''}</span>
+        ${icone(FORMAS[p.cobranca.forma] ?? 'dinheiro', 16)}<span>${cobrancaCurtaHtml(c)}${p.taxa_a_confirmar && !c.pago && !resolvida(parada) ? ' <span class="parada__alerta">· taxa a confirmar</span>' : ''}</span>
       </p>
       ${rota ? `<a class="botao botao--secundario botao--icone cartao-parada__navegar" href="${esc(rota)}" target="_blank" rel="noopener" aria-label="Abrir no mapa: ${esc(p.cliente.nome)}" title="Abrir no mapa">${icone('navegar', 20)}</a>` : ''}
     </li>`;
@@ -236,6 +374,7 @@ function desenharFolhaRota() {
           <h2 class="folha-rota__titulo" id="titulo-rota">Nova ordem</h2>
           <p class="folha-rota__previsao" role="status">${n ? `${plural(n, 'pedido mudou', 'pedidos mudaram')} de lugar` : 'Nada mudou ainda'}</p>
         </div>
+        ${dados.rota?.ordem_fonte === 'manual' ? `<button type="button" class="botao botao--fantasma botao--p" data-acao="sugerir-ordem">${icone('ordem', 18)}<span>Usar a sugerida</span></button>` : ''}
       </div>
       <div class="folha-rota__acoes">
         <button type="button" class="botao botao--secundario" data-acao="cancelar-ordem">Cancelar</button>
@@ -246,9 +385,10 @@ function desenharFolhaRota() {
   const ps = paradas();
   const reordenar = montando() && ps.length > 1;
   const feitas = ps.filter(entregue).length;
-  const titulo = emRota()
-    ? `Em rota <span>· ${feitas} de ${ps.length} ${ps.length === 1 ? 'entregue' : 'entregues'}</span>`
-    : `Minha rota${ps.length ? ` <span>· ${plural(ps.length, 'pedido', 'pedidos')}</span>` : ''}`;
+  let titulo = `Minha rota${ps.length ? ` <span>· ${plural(ps.length, 'pedido', 'pedidos')}</span>` : ''}`;
+  if (retornando()) titulo = 'Voltando para a loja';
+  else if (emRota() && !pendentes().length) titulo = 'Entregas feitas';
+  else if (emRota()) titulo = `Em rota <span>· ${feitas} de ${ps.length} ${ps.length === 1 ? 'entregue' : 'entregues'}</span>`;
   folha.innerHTML = `
     <div class="folha-rota__quem">
       <div class="folha-rota__identidade">
@@ -261,7 +401,7 @@ function desenharFolhaRota() {
     <div class="folha-rota__rota">
       <div>
         <h2 class="folha-rota__titulo" id="titulo-rota">${titulo}</h2>
-        ${previsaoHtml(ps)}
+        ${emRota() ? naRuaHtml(ps) : previsaoHtml(ps)}
       </div>
       ${reordenar ? `<button type="button" class="botao botao--secundario botao--p" data-acao="reordenar">${icone('ordem', 18)}<span>Reordenar</span></button>` : ''}
     </div>
@@ -281,7 +421,46 @@ function previsaoHtml(ps) {
   } else if (ps.some((p) => p.pedido.ponto)) {
     texto = 'Linha reta no mapa: o caminho pelas ruas não respondeu agora.';
   }
+  if (texto && r && montando() && ps.length > 1) texto += r.ordem_fonte === 'manual' ? ' · sua ordem' : ' · ordem sugerida';
   return texto ? `<p class="folha-rota__previsao">${esc(texto)}</p>` : '';
+}
+
+/**
+ * Em rota, embaixo do título: a próxima e a distância de onde o entregador está; com tudo resolvido, o resumo e, se houve
+ * ocorrência, o que ele leva de volta para a loja.
+ */
+function naRuaHtml(ps) {
+  if (pendentes().length) return `<p class="folha-rota__previsao" id="entregas-distancia">${esc(distanciaTexto())}</p>`;
+  const feitas = ps.filter(entregue).length;
+  const voltam = ps.filter(comOcorrencia);
+  const minutos = dados.rota.iniciada_em ? Math.max(1, Math.round((Date.now() - new Date(dados.rota.iniciada_em).getTime()) / 60000)) : null;
+  const resumo = [plural(feitas, 'entregue', 'entregues'), voltam.length ? plural(voltam.length, 'com ocorrência', 'com ocorrência') : '', minutos ? `${minutos} min na rua` : '']
+    .filter(Boolean).join(' · ');
+  return `
+    <p class="folha-rota__previsao">${esc(resumo)}</p>
+    ${voltam.length ? `<p class="folha-rota__volta">${icone('alerta', 14)}<span>Leve de volta: ${voltam.map((p) => `#${esc(p.pedido.numero)} (${esc(p.ocorrencia.rotulo)})`).join(', ')}</span></p>` : ''}`;
+}
+
+/** "Usar a sugerida" (D150): o servidor refaz a sequência pela loja e pelos clientes e a ordem do entregador é deixada de lado. */
+async function sugerirOrdem(botao) {
+  botao.setAttribute('aria-busy', 'true');
+  try {
+    const novos = await api('/api/entregador/rota/sugerir', { metodo: 'POST' });
+    edicao = null;
+    desenhado = '';
+    aplicar(novos);
+    avisar('Voltou para a ordem sugerida.');
+  } catch (erro) {
+    botao.removeAttribute('aria-busy');
+    if (erro?.codigo === 'rede') {
+      avisar(erro.message, { tipo: 'erro' });
+      return;
+    }
+    edicao = null;
+    mostrarErro(erro);
+    desenhado = '';
+    carregar();
+  }
 }
 
 /**
@@ -300,20 +479,32 @@ function acaoPrincipalHtml(ps) {
       </div>`;
   }
   const vez = paradaDaVez();
-  if (!vez) return '';
+  if (!vez) {
+    // Tudo resolvido (D151): volta para a loja e, chegando, encerra. O GPS continua até encerrar.
+    const loja = dados.loja ? `https://www.google.com/maps/dir/?api=1&destination=${dados.loja.lat},${dados.loja.lng}` : '';
+    const acao = retornando()
+      ? `<button type="button" class="botao" data-acao="encerrar">${icone('loja', 20)}<span>Cheguei na loja</span></button>`
+      : `<button type="button" class="botao" data-acao="voltar">${icone('moto', 20)}<span>Voltar para a loja</span></button>`;
+    return `
+      <div class="folha-rota__acoes${loja ? '' : ' folha-rota__acoes--uma'}">
+        ${loja ? `<a class="botao botao--secundario folha-rota__secundaria" href="${esc(loja)}" target="_blank" rel="noopener" aria-label="Ir até a loja no mapa" title="Ir até a loja no mapa">${icone('navegar', 20)}<span>Ir até a loja</span></a>` : ''}
+        ${acao}
+      </div>`;
+  }
   const rota = linkDoMapa(vez.pedido);
   return `
     <div class="folha-rota__acoes${rota ? '' : ' folha-rota__acoes--uma'}">
       ${rota ? `<a class="botao botao--secundario folha-rota__secundaria" href="${esc(rota)}" target="_blank" rel="noopener" aria-label="Ir até lá no mapa" title="Ir até lá no mapa">${icone('navegar', 20)}<span>Ir até lá</span></a>` : ''}
       <button type="button" class="botao" data-concluir="${vez.id}">${icone('check', 20)}<span>Concluir entrega #${esc(vez.pedido.numero)}</span></button>
-    </div>`;
+    </div>
+    <button type="button" class="folha-rota__ocorrencia" data-ocorrencia="${vez.id}">${icone('alerta', 16)}Não deu para entregar o #${esc(vez.pedido.numero)}</button>`;
 }
 
 // ---------- O mapa ----------
 // Mapa | Satélite | Híbrido (como no Gregório). A loja é o ponto de saída e de volta; os clientes são pinos numerados na ordem.
 // A linha vem do servidor (pelas ruas); sem ela, os pontos são ligados em linha reta tracejada.
 
-const mapa = { L: null, map: null, camada: null, pinos: new Map(), assinatura: '' };
+const mapa = { L: null, map: null, camada: null, voce: null, pinos: new Map(), assinatura: '' };
 const CENTRO_PADRAO = [-23.5505, -46.6333];
 const corDoTema = (nome, padrao) => getComputedStyle(document.documentElement).getPropertyValue(nome).trim() || padrao;
 
@@ -335,23 +526,41 @@ async function iniciarMapa() {
     L.control.zoom({ position: 'topright', zoomInTitle: 'Aproximar', zoomOutTitle: 'Afastar' }).addTo(mapa.map);
   }
   mapa.camada = L.layerGroup().addTo(mapa.map);
+  mapa.voce = L.layerGroup().addTo(mapa.map);
   mapa.assinatura = '';
   desenharMapa();
+  desenharVoce();
+}
+
+/** Onde o entregador está (D151): o ponto azul do GPS, com o círculo da precisão quando ela é boa. Só durante a rota. */
+function desenharVoce() {
+  const { L, map, voce } = mapa;
+  if (!map || !voce) return;
+  voce.clearLayers();
+  const g = estadoDoGps();
+  if (!g.ativo || !g.ultima) return;
+  const onde = [g.ultima.lat, g.ultima.lng];
+  if (g.ultima.precisao && g.ultima.precisao <= 150) {
+    L.circle(onde, { radius: g.ultima.precisao, color: corDoTema('--cor-info', '#1d4f7c'), weight: 1, opacity: 0.5, fillOpacity: 0.12, interactive: false }).addTo(voce);
+  }
+  L.marker(onde, {
+    icon: L.divIcon({ className: 'rota-voce-caixa', html: '<span class="rota-voce" aria-hidden="true"></span>', iconSize: [22, 22], iconAnchor: [11, 11] }),
+    title: `Você (GPS às ${hora(g.ultima.em)})`,
+    alt: 'Você',
+    keyboard: false,
+    zIndexOffset: 800,
+  }).addTo(voce);
 }
 
 // O pino (D148, no lugar da bolinha): a gota com a ponta no endereço e um miolo branco com o número da parada. A cor diz o
 // estado: escuro (falta ir), a cor do mapa (o cliente em foco), cinza com ✓ (entregue); a loja é a gota vermelha da marca.
-const GOTA = 'M16 1C7.7 1 1 7.6 1 15.7c0 10.2 12.6 23.4 14 24.9a1.4 1.4 0 0 0 2 0C18.4 39.1 31 25.9 31 15.7 31 7.6 24.3 1 16 1z';
+// (pinos.js: o mesmo pino da Central de entregas)
 
-function pinoHtml(miolo, classe = '') {
-  return `<span class="rota-pino${classe ? ` ${classe}` : ''}"><svg class="rota-pino__gota" viewBox="0 0 32 42" aria-hidden="true"><path d="${GOTA}"/><circle cx="16" cy="15.5" r="10.5"/></svg><span class="rota-pino__miolo">${miolo}</span></span>`;
-}
-
-function pinoIcone(n, { ativo = false, feito = false } = {}) {
-  const classe = feito ? 'rota-pino--feito' : ativo ? 'rota-pino--ativo' : '';
+function pinoIcone(n, { ativo = false, feito = false, ocorrencia = false } = {}) {
+  const classe = ocorrencia ? 'rota-pino--ocorrencia' : feito ? 'rota-pino--feito' : ativo ? 'rota-pino--ativo' : '';
   return mapa.L.divIcon({
     className: 'rota-pino-caixa',
-    html: pinoHtml(feito ? icone('check', 14) : n, [classe, ativo && feito ? 'rota-pino--foco' : ''].filter(Boolean).join(' ')),
+    html: pinoHtml(ocorrencia ? '!' : feito ? icone('check', 14) : n, [classe, ativo && (feito || ocorrencia) ? 'rota-pino--foco' : ''].filter(Boolean).join(' ')),
     iconSize: [32, 42],
     iconAnchor: [16, 41],   // a ponta da gota fica no endereço
   });
@@ -377,15 +586,16 @@ function desenharMapa() {
     const ponto = parada.pedido.ponto;
     if (!ponto) return;
     const ativo = parada.id === selecionada;
-    const feito = !edicao && entregue(parada);
+    const feito = !edicao && resolvida(parada);
+    const ocorrencia = !edicao && comOcorrencia(parada);
     const marcador = L.marker([ponto.lat, ponto.lng], {
-      icon: pinoIcone(i + 1, { ativo, feito }),
-      title: `${i + 1}. ${parada.pedido.cliente.nome}${feito ? ' (entregue)' : ''}`,
-      alt: `${i + 1}ª parada${feito ? ', entregue' : ''}`,
+      icon: pinoIcone(i + 1, { ativo, feito, ocorrencia }),
+      title: `${i + 1}. ${parada.pedido.cliente.nome}${ocorrencia ? ` (${parada.ocorrencia.rotulo})` : feito ? ' (entregue)' : ''}`,
+      alt: `${i + 1}ª parada${ocorrencia ? ', ocorrência' : feito ? ', entregue' : ''}`,
       keyboard: false,   // pelo teclado, os cartões fazem o mesmo
       zIndexOffset: zDoPino(ativo, feito),
     }).on('click', () => selecionar(parada.id, { rolar: true })).addTo(mapa.camada);
-    mapa.pinos.set(parada.id, { marcador, n: i + 1, feito });
+    mapa.pinos.set(parada.id, { marcador, n: i + 1, feito, ocorrencia });
     pontos.push([ponto.lat, ponto.lng]);
   });
 
@@ -443,9 +653,9 @@ function enquadrarRota(animar = true) {
 const zDoPino = (ativo, feito) => (ativo ? 500 : feito ? -50 : 0);
 
 function destacarPino() {
-  for (const [id, { marcador, n, feito }] of mapa.pinos) {
+  for (const [id, { marcador, n, feito, ocorrencia }] of mapa.pinos) {
     const ativo = id === selecionada;
-    marcador.setIcon(pinoIcone(n, { ativo, feito }));
+    marcador.setIcon(pinoIcone(n, { ativo, feito, ocorrencia }));
     marcador.setZIndexOffset(zDoPino(ativo, feito));
   }
 }
@@ -638,6 +848,12 @@ function discavel(digitos) {
   return d;
 }
 
+/** O mesmo destino no Waze (D151): quem prefere o Waze não precisa copiar o endereço. */
+function linkDoWaze(pedido) {
+  if (pedido.ponto) return `https://waze.com/ul?ll=${pedido.ponto.lat},${pedido.ponto.lng}&navigate=yes`;
+  return `https://waze.com/ul?q=${encodeURIComponent([pedido.endereco.linha1, pedido.endereco.bairro].filter(Boolean).join(', '))}&navigate=yes`;
+}
+
 function linkDoMapa(pedido) {
   const destino = pedido.ponto
     ? `${pedido.ponto.lat},${pedido.ponto.lng}`
@@ -676,6 +892,7 @@ function cobrancaCurtaHtml(c) {
 function cabecalhoHtml(p, parada = null) {
   const status = parada && entregue(parada)
     ? `<span class="parada__status" data-tom="sucesso">${esc(entregueAs(parada))}</span>`
+    : parada && comOcorrencia(parada) ? '<span class="parada__status" data-tom="alerta">Ocorrência</span>'
     : `<span class="parada__status" data-tom="${TOM_DO_STATUS[p.status] ?? ''}">${esc(p.status_rotulo)}</span>`;
   return `
     <span class="parada__cab">
@@ -765,6 +982,7 @@ function criarDetalhe() {
   document.body.append(detalhe);
   delegar(detalhe, 'click', '[data-tirar]', (_e, botao) => tirar(botao));
   delegar(detalhe, 'click', '[data-concluir]', (_e, botao) => concluir(Number(botao.dataset.concluir), botao));
+  delegar(detalhe, 'click', '[data-ocorrencia]', (_e, botao) => registrarOcorrencia(Number(botao.dataset.ocorrencia), botao));
 }
 
 function abrirDetalhe(id) {
@@ -789,9 +1007,10 @@ function desenharDetalhe() {
   const parada = ps[i];
   const p = parada.pedido;
   const feita = entregue(parada);
-  const rota = feita ? '' : linkDoMapa(p);
+  const oc = comOcorrencia(parada);
+  const rota = resolvida(parada) ? '' : linkDoMapa(p);
   // Na rua, "Concluir entrega" é a ação do pedido e o mapa vira a segunda; montando a rota, o mapa é a única.
-  const concluirAqui = emRota() && !feita;
+  const concluirAqui = emRota() && !resolvida(parada);
   detalhe.querySelector('#detalhe-titulo').textContent = `${i + 1}ª parada`;
   detalhe.querySelector('#detalhe-corpo').innerHTML = `
     <article class="parada parada--detalhe">
@@ -799,8 +1018,13 @@ function desenharDetalhe() {
       ${clienteHtml(p)}
       ${enderecoHtml(p)}
       ${cobrancaHtml(p)}
+      ${oc ? `<p class="parada__ocorrencia">${icone('alerta', 18)}<span><strong>${esc(parada.ocorrencia.rotulo)}</strong>${parada.observacao ? ` · ${esc(parada.observacao)}` : ''}${parada.concluida_em ? ` · ${esc(hora(parada.concluida_em))}` : ''}</span></p>` : ''}
+      ${feita && parada.observacao ? `<p class="parada__obs"><span>Observação da entrega:</span> ${esc(parada.observacao)}</p>` : ''}
       ${concluirAqui ? `<button type="button" class="botao botao--bloco parada__concluir" data-concluir="${parada.id}">${icone('check', 20)}Concluir entrega</button>` : ''}
       ${rota ? `<a class="botao botao--bloco${concluirAqui ? ' botao--secundario' : ''} parada__mapa" href="${esc(rota)}" target="_blank" rel="noopener">${icone('navegar', 20)}Abrir no mapa</a>` : ''}
+      ${rota ? `<a class="botao botao--bloco botao--secundario parada__mapa" href="${esc(linkDoWaze(p))}" target="_blank" rel="noopener">${icone('externo', 18)}Abrir no Waze</a>` : ''}
+      ${concluirAqui ? `<button type="button" class="botao botao--bloco botao--fantasma parada__ocorrer" data-ocorrencia="${parada.id}">${icone('alerta', 18)}Não deu para entregar</button>` : ''}
+      ${oc && emRota() && !parada.aguardando ? `<button type="button" class="botao botao--bloco botao--secundario parada__concluir" data-concluir="${parada.id}">${icone('check', 20)}O cliente apareceu: entreguei</button>` : ''}
       ${contatoHtml(p)}
       ${itensHtml(p)}
       ${montando() ? `<button type="button" class="parada__remover" data-tirar="${parada.id}" data-numero="${esc(p.numero)}">${icone('lixeira', 16)}Remover da rota</button>` : ''}
@@ -816,17 +1040,24 @@ delegar(raiz, 'click', '[data-acao="centralizar"]', () => enquadrarRota());
 delegar(raiz, 'click', '[data-acao="reordenar"]', () => entrarEmEdicao());
 delegar(raiz, 'click', '[data-acao="cancelar-ordem"]', () => sairDaEdicao());
 delegar(raiz, 'click', '[data-acao="salvar-ordem"]', (_e, botao) => salvarOrdem(botao));
+delegar(raiz, 'click', '[data-acao="sugerir-ordem"]', (_e, botao) => sugerirOrdem(botao));
 delegar(raiz, 'click', '[data-mover]', (_e, botao) => mover(Number(botao.closest('.ordem__item').dataset.parada), Number(botao.dataset.mover)));
 delegar(raiz, 'click', '[data-detalhe]', (_e, botao) => abrirDetalhe(Number(botao.dataset.detalhe)));
 delegar(raiz, 'click', '[data-acao="sair"]', (_e, botao) => sair(botao));
 delegar(raiz, 'click', '[data-concluir]', (_e, botao) => concluir(Number(botao.dataset.concluir), botao));
+delegar(raiz, 'click', '[data-ocorrencia]', (_e, botao) => registrarOcorrencia(Number(botao.dataset.ocorrencia), botao));
+delegar(raiz, 'click', '[data-acao="voltar"]', (_e, botao) => voltar(botao));
+delegar(raiz, 'click', '[data-acao="encerrar"]', (_e, botao) => encerrar(botao));
 
 /** Sair para entrega (D148): a rota começa, os pedidos vão para "Saiu para entrega" e a lista não muda mais. */
 async function sair(botao) {
-  const n = paradas().length;
+  const ps = paradas();
+  const r = dados.rota;
+  const trajeto = r && r.km_previsto !== null ? `${String(r.km_previsto).replace('.', ',')} km e uns ${r.min_previsto} min, ida e volta. ` : '';
   const ok = await confirmar({
-    titulo: `Sair para entrega com ${plural(n, 'pedido', 'pedidos')}?`,
-    texto: 'Os pedidos passam para “Saiu para entrega” e os clientes recebem o aviso. Depois de sair, a rota não muda mais: um pedido novo fica para a próxima.',
+    titulo: `Sair para entrega com ${plural(ps.length, 'pedido', 'pedidos')}?`,
+    texto: `${trajeto}Os clientes recebem o aviso de “Saiu para entrega” e, depois de sair, a rota não muda mais. Nesta ordem:`,
+    lista: ps.map((p) => [`#${p.pedido.numero} ${p.pedido.cliente.nome}`, p.pedido.endereco?.bairro].filter(Boolean).join(' · ')),
     confirmar: 'Sair agora',
   });
   if (!ok) return;
@@ -844,30 +1075,154 @@ async function sair(botao) {
   }
 }
 
-/** Concluir a entrega (D148): confirma lembrando o que cobrar; na última, a rota fecha e a tela volta a montar outra. */
+/**
+ * Concluir a entrega (D148): confirma lembrando o que cobrar, com observação opcional (D151: "deixei com o porteiro"). A rota não
+ * fecha sozinha: com tudo resolvido, a folha oferece "Voltar para a loja".
+ */
 async function concluir(id, botao) {
   const parada = paradas().find((p) => p.id === id);
   if (!parada || entregue(parada)) return;
   const p = parada.pedido;
-  const ok = await confirmar({
+  const r = await perguntar({
     titulo: `Entregou o pedido #${p.numero}?`,
-    texto: `${p.cliente.nome}. ${cobrancaDe(p.cobranca).lembrete}`,
+    corpo: `<p>${esc(p.cliente.nome)}. ${esc(cobrancaDe(p.cobranca).lembrete)}</p>${campoObservacao('Ex.: deixei com o porteiro')}`,
     confirmar: 'Entreguei',
+    ler: (campos) => ({ observacao: campos.observacao.value.trim() }),
   });
-  if (!ok) return;
-  botao?.setAttribute('aria-busy', 'true');
+  if (!r) return;
+  await mandarAcao({ tipo: 'entregue', parada: id, numero: p.numero, corpo: { observacao: r.observacao || null, em: new Date().toISOString() } },
+    botao, `Pedido #${p.numero} entregue.`);
+}
+
+/** Não deu para entregar (D151): o tipo, uma observação (obrigatória em "Outro"). O pedido não vira entregue. */
+async function registrarOcorrencia(id, botao) {
+  const parada = paradas().find((p) => p.id === id);
+  if (!parada || resolvida(parada)) return;
+  const p = parada.pedido;
+  const tipos = Object.entries(dados.ocorrencias ?? {});
+  const r = await perguntar({
+    titulo: `O que aconteceu no pedido #${p.numero}?`,
+    corpo: `
+      <p class="ocorrencia__dica">O pedido não é marcado como entregue. A loja vê na hora o que aconteceu e decide o que fazer.</p>
+      <fieldset class="ocorrencia__tipos">
+        <legend class="so-leitor">O que aconteceu</legend>
+        ${tipos.map(([valor, rotulo]) => `<label class="ocorrencia__tipo"><input type="radio" name="tipo" value="${esc(valor)}"><span>${esc(rotulo)}</span></label>`).join('')}
+      </fieldset>
+      ${campoObservacao('Ex.: portão fechado e ninguém atende o telefone', 'Observação <span class="campo__opcional">(obrigatória em "Outro")</span>')}`,
+    confirmar: 'Registrar',
+    ler: (campos) => {
+      const tipo = campos.tipo.value;
+      const observacao = campos.observacao.value.trim();
+      if (!tipo) return { erro: 'Escolha o que aconteceu.', campo: 'tipo' };
+      if (tipo === 'outro' && !observacao) return { erro: 'Conte em poucas palavras o que aconteceu.', campo: 'observacao' };
+      return { tipo, observacao };
+    },
+  });
+  if (!r) return;
+  await mandarAcao({ tipo: 'ocorrencia', parada: id, numero: p.numero, corpo: { tipo: r.tipo, observacao: r.observacao || null, em: new Date().toISOString() } },
+    botao, `Ocorrência do pedido #${p.numero} registrada. A loja já está vendo.`);
+}
+
+/** Com algo guardado sem sinal, voltar e encerrar esperam: o servidor ainda acha que falta entrega. */
+function esperandoSinal() {
+  if (!acoesGuardadas().length) return false;
+  avisar('Espere o sinal voltar: ainda há entregas guardadas neste celular.', { tipo: 'erro' });
+  mandarAcoesGuardadas();
+  return true;
+}
+
+async function voltar(botao) {
+  if (esperandoSinal()) return;
+  botao.setAttribute('aria-busy', 'true');
   try {
-    const novos = await api(`/api/entregador/paradas/${id}/entregue`, { metodo: 'POST' });
-    fecharDetalhe();
-    selecionada = null;   // o foco vai para a próxima que falta
     desenhado = '';
-    aplicar(novos);
-    avisar(novos.rota ? `Pedido #${p.numero} entregue.` : 'Rota concluída: todas as entregas feitas. Volte para a loja.');
+    aplicar(await api('/api/entregador/rota/voltar', { metodo: 'POST' }));
+    avisar('Boa volta! A loja acompanha você até chegar.');
   } catch (erro) {
-    botao?.removeAttribute('aria-busy');
+    botao.removeAttribute('aria-busy');
     mostrarErro(erro);
     carregar();
   }
+}
+
+async function encerrar(botao) {
+  if (esperandoSinal()) return;
+  const voltam = paradas().filter(comOcorrencia);
+  const ok = await confirmar({
+    titulo: 'Chegou na loja?',
+    texto: `A rota é encerrada e o GPS desliga.${voltam.length ? ' Entregue no balcão o que voltou:' : ''}`,
+    lista: voltam.map((p) => `#${p.pedido.numero} ${p.pedido.cliente.nome} · ${p.ocorrencia.rotulo}`),
+    confirmar: 'Encerrar rota',
+  });
+  if (!ok) return;
+  botao.setAttribute('aria-busy', 'true');
+  try {
+    const r = await api('/api/entregador/rota/encerrar', { metodo: 'POST' });
+    desenhado = '';
+    selecionada = null;
+    aplicar(r);
+    const e = r.encerrada;
+    const km = e?.km !== null && e?.km !== undefined ? `, ${String(e.km).replace('.', ',')} km` : '';
+    avisar(e ? `Rota encerrada: ${plural(e.entregues, 'entrega', 'entregas')}${e.ocorrencias ? ` e ${plural(e.ocorrencias, 'ocorrência', 'ocorrências')}` : ''}${km}.` : 'Rota encerrada.');
+  } catch (erro) {
+    botao.removeAttribute('aria-busy');
+    mostrarErro(erro);
+    carregar();
+  }
+}
+
+// Uma pergunta com campos (a observação da entrega, o tipo da ocorrência): devolve os valores lidos, ou null se voltou.
+let dialogoAcao = null;
+
+function campoObservacao(exemplo, rotulo = 'Observação <span class="campo__opcional">(opcional)</span>') {
+  return `
+    <label class="campo entregas-acao__obs">
+      <span class="campo__rotulo">${rotulo}</span>
+      <textarea class="entrada" name="observacao" rows="2" maxlength="300" placeholder="${esc(exemplo)}"></textarea>
+    </label>`;
+}
+
+function perguntar({ titulo, corpo, confirmar: rotulo, ler }) {
+  if (!dialogoAcao) {
+    dialogoAcao = document.createElement('dialog');
+    dialogoAcao.className = 'folha folha--central entregas-acao';
+    dialogoAcao.setAttribute('aria-labelledby', 'acao-titulo');
+    document.body.append(dialogoAcao);
+  }
+  dialogoAcao.innerHTML = `
+    <form class="entregas-acao__form" novalidate>
+      <header class="folha__topo">
+        <h2 class="folha__titulo" id="acao-titulo">${esc(titulo)}</h2>
+        <button type="button" class="botao botao--fantasma botao--icone" data-fechar aria-label="Fechar">${icone('fechar')}</button>
+      </header>
+      <div class="folha__corpo">
+        ${corpo}
+        <p class="campo__erro" id="acao-erro" role="alert" hidden></p>
+      </div>
+      <footer class="folha__rodape folha__rodape--acoes">
+        <button type="button" class="botao botao--secundario" data-fechar>Voltar</button>
+        <button type="submit" class="botao">${esc(rotulo)}</button>
+      </footer>
+    </form>`;
+  return new Promise((resolver) => {
+    let resposta = null;
+    const form = dialogoAcao.querySelector('form');
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const r = ler(form.elements);
+      if (r?.erro) {
+        const aviso = form.querySelector('#acao-erro');
+        aviso.textContent = r.erro;
+        aviso.hidden = false;
+        const alvo = form.elements[r.campo];
+        (alvo instanceof RadioNodeList ? alvo[0] : alvo)?.focus();
+        return;
+      }
+      resposta = r;
+      fecharFolha(dialogoAcao);
+    });
+    abrirFolha(dialogoAcao, { aoFechar: () => resolver(resposta) });
+  });
 }
 
 delegar(raiz, 'change', '[data-acao="disponivel"]', async (_e, caixa) => {
@@ -904,8 +1259,8 @@ async function tirar(botao) {
 }
 
 // ---------- Localização ----------
-// A loja e o cliente acompanham a entrega pela posição do celular (etapas seguintes). Aqui a tela só garante que a permissão
-// está dada e que o GPS responde, e explica como ligar. A posição não sai do celular nesta etapa.
+// Antes de sair, a tela só garante que a permissão está dada e que o GPS responde, e explica como ligar. Na rua (D151), o
+// rastreio.js manda a posição para a loja; fora da rota a posição não sai do celular.
 let localizacao = 'verificando';   // verificando | ok | pedir | bloqueada | desligada | sem_suporte
 let permissao = null;
 
@@ -918,6 +1273,13 @@ const TEXTOS_DA_LOCALIZACAO = {
 
 /** O estado do GPS ao lado dos números do dia (curto). Quando falta algo, quem fala é a faixa logo abaixo (e só ela). */
 function gpsHtml() {
+  const g = estadoDoGps();
+  if (g.ativo && !g.erro) {
+    // Na rua (D151): a hora da última posição que chegou à loja; sem sinal, quantas esperam neste celular.
+    if (g.semSinal) return `<span data-tom="alerta">Sem sinal${g.pendentes ? ` · ${plural(g.pendentes, 'posição guardada', 'posições guardadas')}` : ''}</span>`;
+    if (g.enviadaEm) return `<span data-tom="ok">Loja vê você · ${esc(hora(g.enviadaEm.toISOString()))}</span>`;
+    return '<span data-tom="neutro">Ligando o GPS…</span>';
+  }
   if (localizacao === 'ok') return '<span data-tom="ok">GPS ligado</span>';
   if (localizacao === 'verificando') return '<span data-tom="neutro">Conferindo o GPS…</span>';
   return '';
@@ -1227,6 +1589,7 @@ export async function montar({ consulta } = {}) {
     if (document.visibilityState === 'visible' && !leitorAberto) carregar();
   }, ATUALIZA_MS);
   document.addEventListener('visibilitychange', aoVoltarParaATela);
+  window.addEventListener('online', mandarAcoesGuardadas);
 
   // Veio pelo QR lido com a câmera do próprio celular (/e/{código} → /painel/entregas?incluir=…).
   const codigo = consulta?.get('incluir') ?? '';
@@ -1244,7 +1607,10 @@ export function desmontar() {
   montada = false;
   clearInterval(relogio);
   document.removeEventListener('visibilitychange', aoVoltarParaATela);
+  window.removeEventListener('online', mandarAcoesGuardadas);
   if (dialogo?.open) fecharFolha(dialogo);
+  if (dialogoAcao?.open) fecharFolha(dialogoAcao);
+  // O GPS continua com a rota na rua mesmo fora desta tela (o entregador pode abrir outra do painel no caminho).
   fecharDetalhe();
   desligarCamera();
 }

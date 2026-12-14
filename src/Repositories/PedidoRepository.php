@@ -122,6 +122,17 @@ final class PedidoRepository
         Banco::conexao()->prepare('UPDATE pedidos SET entregador_id = ?, atualizado_em = ? WHERE id = ?')->execute([$entregadorId, Relogio::agora(), $id]);
     }
 
+    /**
+     * O ponto no mapa achado pelo endereço escrito (D150), quando o pedido entra numa rota sem ponto. Só preenche o que estava
+     * vazio: o pin que o cliente mandou nunca é trocado. false = o pedido já tinha ponto.
+     */
+    public function preencherPonto(int $id, float $lat, float $lng): bool
+    {
+        $sql = Banco::conexao()->prepare('UPDATE pedidos SET entrega_lat = ?, entrega_lng = ?, atualizado_em = ? WHERE id = ? AND entrega_lat IS NULL AND entrega_lng IS NULL');
+        $sql->execute([round($lat, 6), round($lng, 6), Relogio::agora(), $id]);
+        return $sql->rowCount() === 1;
+    }
+
     /** Alguma unidade deste pedido já foi cancelada na tela Vendas (D101)? Então os itens não são mais trocados. */
     public function temItemCancelado(int $id): bool
     {

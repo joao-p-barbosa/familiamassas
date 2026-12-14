@@ -38,6 +38,8 @@
   --cor-troco: #a84300;               /* o troco na cobrança da entrega (laranja); o valor a cobrar vai no sucesso */
   --cor-mapa: #25313d;                /* a rota e o pino em foco no mapa: as imagens do mapa são as mesmas em todo tema */
   --cor-mapa-loja: #a8323c;           /* o pino da loja no mapa (ícone branco) */
+  --cor-mapa-alerta: #a84300;          /* o pino de ocorrência no mapa (D151, "!" branco) */
+  --cor-mapa-voce: #1f5fbf;           /* o ponto do GPS do entregador no mapa (D151) */
 
   --cor-foco: #171c21;
   --cor-veu: rgb(23 28 33 / 0.5);

@@ -553,7 +553,8 @@ CREATE TABLE rotas (
   iniciada_em   TEXT,
   retorno_em    TEXT,
   encerrada_em  TEXT,
-  atualizado_em TEXT NOT NULL
+  atualizado_em TEXT NOT NULL,
+  km_percorrido DOUBLE PRECISION                     -- pelo GPS, calculado ao encerrar (D151)
 );
 CREATE INDEX idx_rotas_entregador ON rotas (entregador_id, status);
 CREATE UNIQUE INDEX idx_rotas_uma_aberta ON rotas (entregador_id) WHERE status IN ('montando', 'em_rota', 'retornando');
@@ -570,7 +571,8 @@ CREATE TABLE rota_paradas (
   incluida_em  TEXT NOT NULL,
   concluida_em TEXT,
   observacao   TEXT,
-  foto         TEXT
+  foto         TEXT,
+  ocorrencia   TEXT                                -- o tipo, quando não deu para entregar (D151)
 );
 CREATE UNIQUE INDEX idx_paradas_pedido_ativo ON rota_paradas (pedido_id) WHERE ativa = 1;
 CREATE INDEX idx_paradas_rota ON rota_paradas (rota_id, ordem);
@@ -603,6 +605,7 @@ CREATE TABLE entregador_posicoes (
   recebida_em   TEXT NOT NULL
 );
 CREATE INDEX idx_posicoes_entregador ON entregador_posicoes (entregador_id, registrada_em);
+CREATE INDEX idx_posicoes_rota ON entregador_posicoes (rota_id, registrada_em);
 
 -- Disponível ou indisponível, escolhido pelo entregador ("em rota" sai da rota aberta).
 CREATE TABLE entregador_estado (

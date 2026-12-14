@@ -2980,6 +2980,43 @@ label.comanda-forma {
 .rota-pino--loja {
   --pino-cor: var(--cor-mapa-loja);
 }
+.rota-pino--ocorrencia {
+  --pino-cor: var(--cor-mapa-alerta);
+}
+.rota-pino--ocorrencia .rota-pino__miolo {
+  font-weight: 800;
+}
+/* Você (D151): o ponto do GPS, com um anel que pulsa devagar (parado quando a pessoa pediu menos movimento). */
+.rota-voce-caixa {
+  background: none;
+  border: 0;
+}
+.rota-voce {
+  position: relative;
+  display: block;
+  width: 22px;
+  height: 22px;
+  border: 3px solid #ffffff;
+  border-radius: 50%;
+  background: var(--cor-mapa-voce);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.45);
+}
+.rota-voce::after {
+  content: "";
+  position: absolute;
+  inset: -8px;
+  border-radius: 50%;
+  border: 2px solid var(--cor-mapa-voce);
+  opacity: 0;
+  animation: rota-voce 2.4s var(--curva-saida, ease-out) infinite;
+}
+@keyframes rota-voce {
+  from { transform: scale(0.6); opacity: 0.7; }
+  to { transform: scale(1.4); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rota-voce::after { animation: none; }
+}
 
 /* Por cima do mapa, embaixo: enquadrar, a faixa de cartões e a folha da rota. O espaço vazio entre eles deixa o mapa ser arrastado. */
 .entregas__baixo {
@@ -3165,6 +3202,14 @@ label.comanda-forma {
   background: var(--cor-sucesso-suave);
   color: var(--cor-sucesso);
 }
+.cartao-parada--ocorrencia .cartao-parada__ordem {
+  background: var(--cor-alerta-suave);
+  color: var(--cor-alerta);
+  font-weight: 800;
+}
+.cartao-parada--ocorrencia .cartao-parada__cobrar,
+.cartao-parada--ocorrencia .cartao-parada__valor,
+.cartao-parada--ocorrencia .cartao-parada__troco,
 .cartao-parada--entregue .cartao-parada__nome,
 .cartao-parada--entregue .cartao-parada__cobrar,
 .cartao-parada--entregue .cartao-parada__valor,
@@ -3713,6 +3758,110 @@ label.comanda-forma {
   font-size: var(--texto-3);
 }
 
+/* Ocorrência (D151): o que aconteceu, no detalhe do pedido. */
+.parada__ocorrencia {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--e-2);
+  padding: var(--e-3);
+  border-radius: var(--raio-1);
+  background: var(--cor-alerta-suave);
+  color: var(--cor-alerta);
+  font-size: var(--texto-3);
+}
+.parada__ocorrencia svg {
+  flex: none;
+  margin-top: 0.125rem;
+}
+.parada__ocorrer {
+  color: var(--cor-texto-2);
+}
+
+/* Na rua (D151): "Não deu para entregar" fica abaixo da ação principal, discreto mas com área de toque inteira. */
+.folha-rota__ocorrencia {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--e-1);
+  width: 100%;
+  min-height: var(--toque);
+  margin-top: calc(var(--e-2) * -1);
+  border: 0;
+  border-radius: var(--raio-1);
+  background: none;
+  color: var(--cor-texto-2);
+  font: inherit;
+  font-size: var(--texto-3);
+  font-weight: 600;
+  cursor: pointer;
+}
+.folha-rota__ocorrencia:hover {
+  color: var(--cor-texto);
+}
+.folha-rota__ocorrencia:focus-visible {
+  outline: 2px solid var(--cor-foco);
+  outline-offset: -2px;
+}
+.folha-rota__volta {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--e-1);
+  margin-top: var(--e-1);
+  font-size: var(--texto-2);
+  font-weight: 600;
+  color: var(--cor-alerta);
+}
+.folha-rota__volta svg {
+  flex: none;
+  margin-top: 0.15rem;
+}
+
+/* As perguntas da rua (D151): concluir com observação e registrar ocorrência. */
+.entregas-acao__form {
+  display: contents;
+}
+.entregas-acao .folha__corpo {
+  display: grid;
+  gap: var(--e-4);
+}
+.ocorrencia__dica {
+  color: var(--cor-texto-2);
+  font-size: var(--texto-3);
+}
+.ocorrencia__tipos {
+  display: grid;
+  gap: var(--e-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.ocorrencia__tipo {
+  display: flex;
+  align-items: center;
+  gap: var(--e-3);
+  min-height: 3rem;
+  padding: 0 var(--e-4);
+  border: 1px solid var(--cor-borda-forte);
+  border-radius: var(--raio-1);
+  background: var(--cor-superficie);
+  font-weight: 600;
+  cursor: pointer;
+}
+.ocorrencia__tipo input {
+  width: 1.25rem;
+  height: 1.25rem;
+  margin: 0;
+  accent-color: var(--cor-acento);
+}
+.ocorrencia__tipo:has(input:checked) {
+  border-color: var(--cor-acento);
+  box-shadow: inset 0 0 0 1px var(--cor-acento);
+}
+.ocorrencia__tipo:has(input:focus-visible) {
+  outline: 2px solid var(--cor-foco);
+  outline-offset: 1px;
+}
+
 /* Ações: contato lado a lado, a navegação embaixo (a principal), remover discreto. */
 .parada__contato {
   display: grid;
@@ -3868,4 +4017,415 @@ label.comanda-forma {
 }
 .leitor .folha__rodape--acoes > :only-child {
   grid-column: 1 / -1;
+}
+
+/* ---------- Central de entregas (D152) ----------
+   Para o balcão, no computador: os números do dia em cima; embaixo, a lista de entregadores (quem está na rua primeiro) ao
+   lado do mapa grande. O detalhe abre no próprio cartão, sem trocar de tela. Cor só onde há estado: o azul do ponto do
+   entregador (o mesmo do app dele), o verde da rota, o laranja da ocorrência e do GPS parado. */
+.central__cabecalho {
+  margin-bottom: var(--e-3);
+}
+.central__vivo-ponto {
+  display: inline-block;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-right: 0.4rem;
+  border-radius: 50%;
+  background: var(--cor-sucesso);
+  vertical-align: 0.05em;
+}
+.central__vivo-ponto--fora {
+  background: var(--cor-alerta);
+}
+.central .abas {
+  margin-bottom: var(--e-4);
+}
+.central__indicadores {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr));
+}
+.central__indicadores .ind {
+  padding: var(--e-3) var(--e-4);
+}
+.central__indicadores .ind__valor {
+  font-size: var(--texto-6);
+}
+.ind--alerta {
+  border-color: var(--cor-alerta);
+  background: var(--cor-alerta-suave);
+}
+.ind--alerta .ind__rotulo,
+.ind--alerta .ind__sub {
+  color: var(--cor-alerta);
+}
+.central__painel {
+  display: grid;
+  gap: var(--e-4);
+}
+@media (min-width: 64rem) {
+  .central__painel {
+    grid-template-columns: minmax(20rem, 24rem) 1fr;
+    align-items: start;
+  }
+}
+.central__lista {
+  display: grid;
+  gap: var(--e-3);
+  min-width: 0;
+}
+@media (min-width: 64rem) {
+  .central__lista {
+    max-height: calc(100dvh - 15rem);
+    overflow-y: auto;
+    padding-right: var(--e-1);
+  }
+}
+.central__entregadores {
+  display: grid;
+  gap: var(--e-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.central__vazio {
+  display: flex;
+  gap: var(--e-3);
+  align-items: flex-start;
+  padding: var(--e-4);
+  border: 1px dashed var(--cor-borda-forte);
+  border-radius: var(--raio-2);
+  color: var(--cor-texto-2);
+}
+.central-ent {
+  border: 1px solid var(--cor-borda);
+  border-radius: var(--raio-2);
+  background: var(--cor-superficie);
+  transition: border-color var(--dur-1) ease, box-shadow var(--dur-1) ease;
+}
+.central-ent--aberto {
+  border-color: var(--cor-acento);
+  box-shadow: inset 0 0 0 1px var(--cor-acento);
+}
+.central-ent__cab {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: var(--e-3);
+  width: 100%;
+  min-height: 3.5rem;
+  padding: var(--e-3) var(--e-4);
+  border: 0;
+  border-radius: var(--raio-2);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.central-ent__cab:focus-visible {
+  outline: 2px solid var(--cor-foco);
+  outline-offset: -2px;
+}
+.central-ent__avatar {
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 50%;
+  background: var(--cor-superficie-2);
+  color: var(--cor-texto-2);
+  font-size: var(--texto-2);
+  font-weight: 800;
+}
+.central-ent__avatar--rua {
+  background: var(--cor-mapa-voce);
+  color: #ffffff;
+}
+.central-ent__quem {
+  display: grid;
+  min-width: 0;
+}
+.central-ent__nome {
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.central-ent__linha {
+  font-size: var(--texto-2);
+  color: var(--cor-texto-2);
+}
+.central-ent__extra,
+.central-ent__gps {
+  display: flex;
+  align-items: center;
+  gap: var(--e-1);
+  margin: 0 var(--e-4);
+  padding-left: calc(2.25rem + var(--e-3));
+  font-size: var(--texto-2);
+}
+.central-ent__extra {
+  display: block;
+  color: var(--cor-texto);
+}
+.central-ent__gps {
+  padding-bottom: var(--e-3);
+  font-weight: 600;
+}
+.central-ent__extra + .central-ent__gps {
+  margin-top: 0.15rem;
+}
+.central-ent__gps[data-tom="ok"] {
+  color: var(--cor-texto-2);
+}
+.central-ent__gps[data-tom="alerta"] {
+  color: var(--cor-alerta);
+}
+.central-ent__eta {
+  font-variant-numeric: tabular-nums;
+  color: var(--cor-texto-2);
+}
+.central-ent__detalhe {
+  display: grid;
+  gap: var(--e-3);
+  margin: 0 var(--e-4) var(--e-4);
+  padding-top: var(--e-3);
+  border-top: 1px solid var(--cor-borda);
+}
+.central-ent__detalhe .botao {
+  justify-self: start;
+}
+.central-ent__nada {
+  font-size: var(--texto-3);
+  color: var(--cor-texto-2);
+}
+.central-ent__fatos {
+  display: grid;
+  gap: var(--e-1);
+  margin: 0;
+  font-size: var(--texto-3);
+}
+.central-ent__fatos > div {
+  display: grid;
+  grid-template-columns: 8.5rem 1fr;
+  gap: var(--e-2);
+}
+.central-ent__fatos dt {
+  color: var(--cor-texto-2);
+}
+.central-ent__fatos dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.central-ent__paradas {
+  display: grid;
+  gap: var(--e-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.central-parada {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--e-3);
+  align-items: start;
+  font-size: var(--texto-3);
+}
+.central-parada__marca {
+  display: grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 50%;
+  background: var(--cor-superficie-2);
+  color: var(--cor-texto);
+  font-size: var(--texto-1);
+  font-weight: 800;
+}
+.central-parada--proxima .central-parada__marca {
+  background: var(--cor-mapa);
+  color: #ffffff;
+}
+.central-parada--entregue .central-parada__marca {
+  background: var(--cor-sucesso-suave);
+  color: var(--cor-sucesso);
+}
+.central-parada--ocorrencia .central-parada__marca {
+  background: var(--cor-alerta-suave);
+  color: var(--cor-alerta);
+}
+.central-parada__texto {
+  display: grid;
+  min-width: 0;
+}
+.central-parada__texto > span {
+  color: var(--cor-texto-2);
+}
+.central-parada__situacao {
+  font-weight: 600;
+}
+.central-parada--entregue .central-parada__situacao {
+  color: var(--cor-sucesso);
+}
+.central-parada--ocorrencia .central-parada__situacao {
+  color: var(--cor-alerta);
+}
+.central-parada--proxima .central-parada__situacao {
+  color: var(--cor-texto);
+}
+.central__mapa-caixa {
+  position: relative;
+  isolation: isolate;   /* as camadas do Leaflet ficam aqui dentro */
+  min-width: 0;
+  border: 1px solid var(--cor-borda);
+  border-radius: var(--raio-2);
+  overflow: hidden;
+  background: var(--cor-superficie-2);
+}
+.central__mapa {
+  height: 55dvh;
+  min-height: 22rem;
+}
+@media (min-width: 64rem) {
+  .central__mapa {
+    height: calc(100dvh - 15rem);
+    min-height: 28rem;
+  }
+}
+.central__mapa-falha {
+  display: flex;
+  gap: var(--e-2);
+  align-items: center;
+  padding: var(--e-4);
+  color: var(--cor-texto-2);
+}
+/* O entregador no mapa: as iniciais no azul do ponto do app dele; GPS parado fica cinza. */
+.central-moto-caixa {
+  background: none;
+  border: 0;
+}
+.central-moto {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 3px solid #ffffff;
+  border-radius: 50%;
+  background: var(--cor-mapa-voce);
+  color: #ffffff;
+  font: 800 12px/1 var(--fonte-texto);
+  box-shadow: 0 1px 5px rgb(0 0 0 / 0.45);
+}
+.central-moto--parado {
+  background: #6f7873;
+}
+.central-moto--foco {
+  transform: scale(1.15);
+  box-shadow: 0 0 0 3px var(--cor-mapa-voce), 0 1px 5px rgb(0 0 0 / 0.45);
+}
+.parada__status[data-tom="perigo"] {
+  color: var(--cor-perigo);
+}
+
+/* Pedidos (E4): a busca e a tabela; no celular a tabela rola de lado. */
+.central__busca {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--e-3);
+  margin-bottom: var(--e-4);
+}
+.central__busca-texto {
+  flex: 1 1 14rem;
+}
+.central__abrir-pedido {
+  min-height: var(--toque);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--cor-acento-tinta);
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+.central__tabela td {
+  vertical-align: middle;
+}
+.central-pedido {
+  display: grid;
+  gap: var(--e-3);
+}
+.central-pedido__end,
+.central-pedido__dica {
+  display: flex;
+  gap: var(--e-2);
+  align-items: flex-start;
+  color: var(--cor-texto-2);
+  font-size: var(--texto-3);
+}
+.central-pedido__dica {
+  padding: var(--e-3);
+  border-radius: var(--raio-1);
+  background: var(--cor-superficie-2);
+}
+.central-pedido__end svg,
+.central-pedido__dica svg {
+  flex: none;
+  margin-top: 0.15rem;
+}
+.central-pedido__titulo {
+  font-size: var(--texto-4);
+  font-weight: 700;
+}
+.central-linha {
+  display: grid;
+  gap: var(--e-2);
+  margin: 0;
+  padding: 0 0 0 var(--e-3);
+  border-left: 2px solid var(--cor-borda);
+  list-style: none;
+  font-size: var(--texto-3);
+}
+.central-linha__item {
+  display: grid;
+  grid-template-columns: 3.25rem 1fr;
+  gap: var(--e-2);
+}
+.central-linha__hora {
+  color: var(--cor-texto-2);
+  font-variant-numeric: tabular-nums;
+}
+.central-linha__item--ocorrencia strong {
+  color: var(--cor-alerta);
+}
+.central-linha__item--entregou strong {
+  color: var(--cor-sucesso);
+}
+.central-linha__quem {
+  color: var(--cor-texto-2);
+}
+
+/* Histórico da Central (D153) */
+.central__filtros {
+  padding: var(--e-4);
+}
+.central__filtros .campo {
+  flex: 1 1 10rem;
+}
+.central__bloco {
+  margin-bottom: var(--e-4);
+}
+.central__tabela .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.central__tabela tbody th {
+  font-weight: 600;
+  text-align: left;
+}
+.central__historico .indicadores {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.75rem), 1fr));
 }

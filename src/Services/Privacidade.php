@@ -17,7 +17,8 @@ use App\Repositories\PedidoRepository;
  *     mapa e observação. O pedido em si (itens, valores, datas) fica: é o faturamento da loja;
  *   * o JSON original do iFood perde o cliente (nome, CPF da nota, telefone) e o endereço depois de 30 dias;
  *   * cadastro de cliente sem pedido no mesmo prazo dos pedidos, conversa do WhatsApp parada há 90 dias, pedido pelo chat
- *     largado há 7 dias e tentativas de login (com o IP) de mais de 7 dias são apagados.
+ *     largado há 7 dias e tentativas de login (com o IP) de mais de 7 dias são apagados;
+ *   * posições do GPS do entregador com mais de LGPD_DIAS_GPS dias (padrão 7) são apagadas (D151); a distância andada fica na rota.
  *   (O registro das mensagens já sai com 30 dias, D62, e o uso da IA com 180, D70.)
  *
  * Titular: a pessoa pede pelo WhatsApp da loja; o proprietário procura pelo telefone na tela Privacidade, baixa os dados ou
@@ -37,6 +38,13 @@ final class Privacidade
     {
         $dias = (int) Config::get('app.lgpd_dias_pedidos');
         return $dias >= 30 ? $dias : 365;   // menos de 30 dias atrapalharia reclamação e troca; vazio ou inválido = 365
+    }
+
+    /** As posições do GPS do entregador (D151): LGPD_DIAS_GPS, padrão 7 dias, mínimo 1. */
+    public static function diasDoGps(): int
+    {
+        $dias = (int) Config::get('app.lgpd_dias_gps');
+        return $dias >= 1 ? $dias : 7;
     }
 
     /** Roda a guarda no máximo uma vez por dia (data da loja). Nunca derruba quem chamou. */
@@ -108,6 +116,10 @@ final class Privacidade
         $sql = $pdo->prepare('DELETE FROM tentativas_login WHERE atualizado_em < ? AND (bloqueado_ate IS NULL OR bloqueado_ate < ?)');
         $sql->execute([$antes(self::DIAS_TENTATIVAS_LOGIN), gmdate('Y-m-d H:i:s', $agora)]);
         $r['tentativas_login'] = $sql->rowCount();
+
+        $sql = $pdo->prepare('DELETE FROM entregador_posicoes WHERE registrada_em < ?');
+        $sql->execute([$antes(self::diasDoGps())]);
+        $r['gps'] = $sql->rowCount();
 
         return $r;
     }

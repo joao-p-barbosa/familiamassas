@@ -354,3 +354,50 @@ Ainda não: GPS ao vivo para a loja e o cliente (etapa 4), Central de Entregas (
 - **Comanda do Monte sua massa:** monte um prato com Frango (Proteínas) e imprima; o Frango sai uma vez só, em Proteínas, sem a linha "Recheios: Frango".
 - **Troco no Fechar mesa:** marque tudo, escolha Dinheiro e digite um valor maior (ex.: R$ 100,00 numa conta de R$ 79,80): aparece "Troco: R$ 20,20" e o botão Receber libera. O recebimento grava o dinheiro pelo valor da conta. Com Cartão ou Pix acima do valor continua "Passou".
 - **Crédito ou débito:** no cardápio (entrega ou retirada), escolha Cartão: aparece "Crédito ou débito?" e o pedido só segue com a escolha. A comanda sai "PAGAMENTO: CARTÃO DE CRÉDITO"; o quadro e o acompanhamento mostram "Cartão de crédito". Na edição do pedido e no Fechar mesa vale o mesmo (no Fechar mesa, o campo aparece embaixo da forma Cartão).
+## Ordem sugerida da rota (11/12, D150, etapa 3): o sistema monta a sequência
+
+Como testar (motoboy, rota montando, loja marcada no mapa nas Configurações):
+- **Sugestão:** inclua 3 ou mais pedidos em bairros de lados diferentes da loja. A ordem que aparece passa por um lado e depois pelo outro (não vai e volta), e a linha embaixo diz "… km · … min, ida e volta · ordem sugerida".
+- **Sua ordem:** em Reordenar, mude e salve: a linha passa a dizer "· sua ordem". Um pedido incluído depois entra no fim, sem bagunçar a sequência.
+- **Voltar:** em Reordenar, "Usar a sugerida" refaz a ordem do sistema.
+- **Endereço digitado:** um pedido sem pin (cliente não marcou no mapa) ganha o ponto pelo endereço ao entrar na rota; se não achar, continua "Sem ponto no mapa" e fica por último.
+- **Sair:** a confirmação mostra o trajeto (km e minutos) e a lista numerada na ordem final. Depois de sair, não dá mais para reordenar.
+
+Ainda não: GPS ao vivo (etapa 4), Central de Entregas (etapa 5) e histórico (etapa 6).
+
+## A rota na rua (11/12, D151, etapa 4): GPS, ocorrência e volta para a loja
+
+Como testar (celular do motoboy, localização ligada, rota com 2 ou mais pedidos):
+- **Sair:** o GPS liga sozinho. Embaixo do nome aparece "Loja vê você · 14:32" (a hora da última posição que chegou) e, no mapa, o ponto azul. A linha da rota diz "#12 Maria está a 1,2 km de você · faltam 2".
+- **Navegar:** "Ir até lá" abre o Google Maps; no detalhe do pedido também há "Abrir no Waze".
+- **Concluir:** a confirmação lembra o que cobrar e aceita uma observação (opcional).
+- **Não deu para entregar:** abaixo do botão verde. Escolha o que aconteceu (em "Outro", escreva). O cartão fica laranja com "!", o pedido continua "Saiu para entrega" no quadro. Se o cliente aparecer, abra o pedido e toque "O cliente apareceu: entreguei".
+- **Sem sinal:** em modo avião, conclua uma entrega: o cartão fica "Aguardando sinal" e, quando a internet volta, ela vai sozinha (com a hora do toque). As posições do GPS também esperam.
+- **Fim:** com tudo resolvido, "Entregas feitas" mostra o resumo e o que levar de volta; "Voltar para a loja" e, chegando, "Cheguei na loja" encerra (o GPS desliga). Na tela aparecem as entregas, as ocorrências e os km andados.
+- **Configurações:** "GPS do entregador a cada (s)", de 10 a 60 (padrão 15).
+
+Limite conhecido: com a tela apagada ou outro app na frente, o celular pode parar o GPS da página. A tela fica acesa durante a rota; o teste em Android e iPhone de verdade continua pendente.
+
+
+## Central de entregas (11/12, D152, etapa 5)
+
+Como testar (painel, como dono ou atendente; um entregador na rua):
+- **Menu Operação → Central de entregas.** Os cinco números do dia no alto; "Com ocorrência" fica laranja quando há alguma.
+- **Entregadores:** cada cartão mostra a próxima entrega, a previsão de chegada pelas ruas e a hora da última posição. Clique para abrir o detalhe; "Ver no mapa" centraliza a moto.
+- **Mapa:** a moto com a sigla, o rastro pontilhado do GPS, a linha prevista e os pinos (✓ entregue, ! ocorrência, número para os que faltam). A tela se atualiza sozinha (a cada 5 s ou o intervalo de Configurações).
+- **Pedidos:** escolha o dia, busque pelo número ou nome e abra a entrega para ver o histórico.
+
+## Histórico das entregas (11/12, D153, etapa 6)
+
+Como testar (painel → Central de entregas → Histórico):
+- Abre com os últimos 7 dias: rotas, entregues, ocorrências, tempo médio por rota e por entrega, distância pelo GPS. "—" quando não há medida (rota sem GPS, rota ainda na rua).
+- **Desempenho por entregador** e a lista das **rotas**: clique na saída para ver as entregas da rota com o tempo de cada uma; clique no número do pedido para o histórico.
+- **Filtros:** datas, entregador e situação (encerradas, na rua, com ocorrência).
+
+## O cliente acompanha a entrega (14/12, D154, etapa 7)
+
+Como testar (rota com 3 pedidos, o motoboy com o GPS ligado, e o link de cada pedido aberto num celular):
+- **Terceiro da rota:** no topo, a animação da moto e "Carlos está fazendo outras entregas na região. Faltam 2 entregas antes da sua. O mapa aparece quando for a vez do seu pedido." Sem mapa.
+- **Próximo:** o mapa toma o lugar da animação, com a moto; "Seu pedido é o próximo" e "Chega em cerca de 7 min · 3,5 km pelas ruas". A cada posição nova a moto anda no mapa (o mapa não pisca). Se o GPS parar por mais de 2 min, o mapa sai e volta a animação.
+- **Ocorrência:** "Carlos tentou entregar seu pedido" com o aviso para falar com a loja.
+- **Cartão no app do motoboy:** pedido com Cartão de crédito mostra "Cobrar R$ … no cartão de crédito (leve a maquininha)".

@@ -16,6 +16,7 @@ use App\Repositories\RotaRepository;
  * da comanda (ou pelo número do dia, quando o papel não lê). Quem decide se um pedido pode ir para a rota é o servidor.
  * D147: o mapa da rota (a loja e a linha pelas ruas, loja → clientes → loja) e a troca da sequência dos clientes.
  * D148: sair para entrega e concluir cada entrega (os pedidos andam no quadro e o cliente é avisado).
+ * D151: a rota na rua: ocorrência (não deu para entregar), voltar para a loja, encerrar e o GPS do celular durante a rota.
  *
  * Toda operação é da pessoa logada: a rota é sempre a dela (nunca vem um id de rota do navegador).
  */
@@ -23,6 +24,18 @@ final class EntregaService
 {
     /** Pedido nessas etapas pode entrar numa rota (o motoboy pode pegar o saco antes de a cozinha marcar "Pronto" no quadro). */
     private const PODE_ENTRAR = ['novo', 'em_preparo', 'pronto', 'saiu_entrega'];
+
+    /** Os tipos de ocorrência (D151): o que o entregador escolhe quando não deu para entregar. */
+    public const OCORRENCIAS = [
+        'cliente_ausente' => 'Cliente ausente',
+        'endereco_incorreto' => 'Endereço incorreto',
+        'recusou' => 'Cliente recusou o pedido',
+        'sem_acesso' => 'Problema de acesso ao endereço',
+        'outro' => 'Outro',
+    ];
+
+    /** De quanto em quanto tempo o celular manda a posição (D151): ajustável nas Configurações, de 10 a 60 s. */
+    public const GPS_PADRAO_SEGUNDOS = 15;
 
     /** O QR da comanda leva "<site>/e/<codigo>"; o código do pedido tem 16 letras de 0 a f. */
     private const CODIGO = '/(?:^|\/e\/)([0-9a-f]{16})(?:[\/?#]|$)/';
@@ -46,7 +59,14 @@ final class EntregaService
             'numeros' => $this->rotas->numerosDoDia($id),
             'loja' => $this->pontoDaLoja(),
             'rota' => $rota === null ? null : $this->rotaCompleta($rota),
+            'gps' => ['intervalo_segundos' => self::intervaloDoGps()],
+            'ocorrencias' => self::OCORRENCIAS,
         ];
+    }
+
+    public static function intervaloDoGps(): int
+    {
+        return max(10, min(60, (new \App\Repositories\ConfigRepository())->inteiro('gps_intervalo_segundos', self::GPS_PADRAO_SEGUNDOS)));
     }
 
     public function definirDisponivel(array $usuario, mixed $disponivel): array
@@ -95,7 +115,27 @@ final class EntregaService
             $this->conferirSePodeEntrar($this->pedidos->porId((int) $pedido['id']) ?? $pedido, $entregadorId);
             throw new ErroHttp(409, 'em_outra_rota', 'Outra pessoa acabou de incluir este pedido.');
         }
-        $this->refazerLinha($entregadorId);
+        $this->darPontoPeloEndereco($pedido);
+        $this->organizar($entregadorId);
+        return $this->inicio($usuario);
+    }
+
+    /**
+     * Volta para a ordem sugerida pelo sistema (D150): o entregador mexeu na sequência e quer a do sistema de novo. Só antes de
+     * sair; a mesma conta da inclusão (menor tempo total, da loja e de volta).
+     */
+    public function sugerir(array $usuario): array
+    {
+        $entregadorId = (int) $usuario['id'];
+        $rota = $this->rotas->abertaDe($entregadorId);
+        if ($rota === null) {
+            throw ErroHttp::naoEncontrado('Você não tem rota aberta.');
+        }
+        if ($rota['status'] !== 'montando') {
+            throw self::rotaComecou('Sua rota já começou: a ordem fica como está.');
+        }
+        $this->organizar($entregadorId, true);
+        Banco::transacao(fn (\PDO $pdo): bool => $this->rotas->registrarEvento($pdo, 'sugeriu-' . $rota['id'] . '-' . bin2hex(random_bytes(6)), 'sugeriu', $entregadorId, (int) $rota['id'], null));
         return $this->inicio($usuario);
     }
 
@@ -128,7 +168,7 @@ final class EntregaService
             $this->rotas->reordenar($pdo, (int) $rota['id'], $ids);
             $this->rotas->registrarEvento($pdo, 'ordem-' . $rota['id'] . '-' . bin2hex(random_bytes(6)), 'reordenou', $entregadorId, (int) $rota['id'], null, ['paradas' => $ids]);
         });
-        $this->refazerLinha($entregadorId);
+        $this->refazerLinha((int) $rota['id'], $this->paradasComPonto((int) $rota['id']));
         return $this->inicio($usuario);
     }
 
@@ -148,7 +188,7 @@ final class EntregaService
             throw ErroHttp::naoEncontrado('Este pedido não está na sua rota.');
         }
         Banco::transacao(fn (\PDO $pdo): bool => $this->rotas->registrarEvento($pdo, 'tirou-' . $paradaId . '-' . bin2hex(random_bytes(4)), 'tirou', $entregadorId, (int) $rota['id'], $removido));
-        $this->refazerLinha($entregadorId);
+        $this->organizar($entregadorId);
         return $this->inicio($usuario);
     }
 
@@ -196,13 +236,196 @@ final class EntregaService
     }
 
     /**
-     * Concluir a entrega (D148): a parada fica "entregue" e o pedido "Concluído" no quadro (o cliente é avisado). Com a última,
-     * a rota fecha e o entregador pode montar a próxima. O mesmo toque repetido não conclui duas vezes.
+     * Concluir a entrega (D148): a parada fica "entregue" e o pedido "Concluído" no quadro (o cliente é avisado). A parada que
+     * teve ocorrência também pode ser entregue depois (o cliente apareceu). D151: observação opcional e a hora do toque ($dados
+     * ['em'], quando chega depois, sem sinal). A rota não fecha sozinha: com tudo resolvido, o entregador volta para a loja.
+     * O mesmo toque repetido não conclui duas vezes.
      */
-    public function concluir(array $usuario, int $paradaId): array
+    public function concluir(array $usuario, int $paradaId, array $dados = []): array
     {
+        [$rota, $parada] = $this->paradaNaRua($usuario, $paradaId, 'Toque em "Sair para entrega" antes de concluir.');
+        if ($parada['status'] === 'entregue') {
+            return $this->inicio($usuario);
+        }
+        $observacao = self::observacao($dados['observacao'] ?? null);
+        $pedido = $this->pedidos->porId($parada['pedido_id']);
+        if ($pedido !== null && $pedido['status'] === 'cancelado') {
+            throw new ErroHttp(409, 'pedido_cancelado', 'O pedido #' . Comanda::numero($pedido) . ' foi cancelado. Fale com a loja antes de entregar.');
+        }
+        $quando = self::quando($dados['em'] ?? null, $rota);
         $entregadorId = (int) $usuario['id'];
-        $rota = $this->rotas->abertaDe($entregadorId);
+        $feito = Banco::transacao(function (\PDO $pdo) use ($rota, $parada, $entregadorId, $quando, $observacao): bool {
+            if (!$this->rotas->concluirParada($pdo, $parada['id'], (int) $rota['id'], $quando, $observacao)) {
+                return false;
+            }
+            $this->rotas->registrarEvento($pdo, 'entregou-' . $parada['id'], 'entregou', $entregadorId, (int) $rota['id'], $parada['pedido_id'],
+                $observacao === null ? [] : ['observacao' => $observacao], $quando);
+            return true;
+        });
+        if ($feito && $pedido !== null) {
+            $this->moverPedido($pedido, 'concluido', $usuario);
+        }
+        return $this->inicio($usuario);
+    }
+
+    /**
+     * Ocorrência (D151): não deu para entregar. A parada sai das pendentes com o tipo e a observação, o pedido continua "Saiu
+     * para entrega" (nunca vira entregue sozinho) e a loja vê na Central. "Outro" pede a observação.
+     */
+    public function ocorrencia(array $usuario, int $paradaId, array $dados): array
+    {
+        $tipo = $dados['tipo'] ?? null;
+        if (!is_string($tipo) || !isset(self::OCORRENCIAS[$tipo])) {
+            throw ErroHttp::validacao(['tipo' => 'Escolha o que aconteceu.']);
+        }
+        $observacao = self::observacao($dados['observacao'] ?? null);
+        if ($tipo === 'outro' && $observacao === null) {
+            throw ErroHttp::validacao(['observacao' => 'Conte em poucas palavras o que aconteceu.']);
+        }
+        [$rota, $parada] = $this->paradaNaRua($usuario, $paradaId, 'Toque em "Sair para entrega" antes de registrar.');
+        if ($parada['status'] !== 'pendente') {
+            return $this->inicio($usuario);
+        }
+        $quando = self::quando($dados['em'] ?? null, $rota);
+        $entregadorId = (int) $usuario['id'];
+        Banco::transacao(function (\PDO $pdo) use ($rota, $parada, $entregadorId, $tipo, $observacao, $quando): void {
+            if ($this->rotas->registrarOcorrencia($pdo, $parada['id'], (int) $rota['id'], $tipo, $observacao, $quando)) {
+                $this->rotas->registrarEvento($pdo, 'ocorrencia-' . $parada['id'], 'ocorrencia', $entregadorId, (int) $rota['id'], $parada['pedido_id'],
+                    ['tipo' => $tipo, 'observacao' => $observacao], $quando);
+            }
+        });
+        return $this->inicio($usuario);
+    }
+
+    /** Voltar para a loja (D151): só com todas as entregas resolvidas (entregues ou com ocorrência). O GPS continua. */
+    public function voltar(array $usuario): array
+    {
+        $rota = $this->rotaNaRua($usuario);
+        if ($rota['status'] === 'retornando') {
+            return $this->inicio($usuario);
+        }
+        $entregadorId = (int) $usuario['id'];
+        Banco::transacao(function (\PDO $pdo) use ($rota, $entregadorId): void {
+            $faltam = $this->rotas->contarPendentes($pdo, (int) $rota['id']);
+            if ($faltam > 0) {
+                throw new ErroHttp(409, 'entregas_pendentes', $faltam === 1 ? 'Ainda falta 1 entrega.' : "Ainda faltam {$faltam} entregas.");
+            }
+            if ($this->rotas->iniciarRetorno($pdo, (int) $rota['id'])) {
+                $this->rotas->registrarEvento($pdo, 'voltou-' . $rota['id'], 'voltou', $entregadorId, (int) $rota['id'], null);
+            }
+        });
+        return $this->inicio($usuario);
+    }
+
+    /**
+     * Encerrar a rota na loja (D151): guarda a hora e a distância andada, para o GPS e libera o entregador para a próxima. Os
+     * pedidos com ocorrência continuam "Saiu para entrega" no quadro, para a loja decidir (cancelar ou mandar de novo).
+     */
+    public function encerrar(array $usuario): array
+    {
+        $rota = $this->rotaNaRua($usuario);
+        $entregadorId = (int) $usuario['id'];
+        Banco::transacao(function (\PDO $pdo) use ($rota, $entregadorId): void {
+            $faltam = $this->rotas->contarPendentes($pdo, (int) $rota['id']);
+            if ($faltam > 0) {
+                throw new ErroHttp(409, 'entregas_pendentes', $faltam === 1 ? 'Ainda falta 1 entrega.' : "Ainda faltam {$faltam} entregas.");
+            }
+            if ($this->rotas->encerrar($pdo, (int) $rota['id'])) {
+                $this->rotas->registrarEvento($pdo, 'encerrou-' . $rota['id'], 'encerrou', $entregadorId, (int) $rota['id'], null);
+            }
+        });
+        return $this->inicio($usuario) + ['encerrada' => $this->resumoDaRota((int) $rota['id'])];
+    }
+
+    /** O resumo da rota que acabou de fechar, para a tela do entregador. */
+    private function resumoDaRota(int $rotaId): array
+    {
+        $rota = $this->rotas->porId($rotaId);
+        $ps = $this->rotas->paradas($rotaId);
+        $inicio = $rota['iniciada_em'] === null ? null : strtotime($rota['iniciada_em']);
+        $fim = $rota['encerrada_em'] === null ? null : strtotime($rota['encerrada_em']);
+        return [
+            'entregues' => count(array_filter($ps, static fn (array $p): bool => $p['status'] === 'entregue')),
+            'ocorrencias' => count(array_filter($ps, static fn (array $p): bool => $p['status'] === 'ocorrencia')),
+            'minutos' => $inicio !== null && $fim !== null ? (int) round(($fim - $inicio) / 60) : null,
+            'km' => $rota['km_percorrido'],
+        ];
+    }
+
+    /**
+     * O GPS do celular durante a rota (D151). Vem uma lista: a posição da vez e as que ficaram guardadas sem sinal. Cada uma vai
+     * para a rota em que o entregador estava naquela hora; posição fora de rota (antes de sair, depois de encerrar) é descartada:
+     * a loja só acompanha quem está na rua. Posição inválida, do futuro ou de mais de 24 h é ignorada, e duas com menos de
+     * 5 s de diferença viram uma (o celular não enche o banco). "ativa": false diz ao celular para desligar o envio.
+     */
+    public function posicoes(array $usuario, array $dados): array
+    {
+        $lista = $dados['pontos'] ?? null;
+        if (!is_array($lista) || !array_is_list($lista) || $lista === [] || count($lista) > 200) {
+            throw ErroHttp::validacao(['pontos' => 'Mande de 1 a 200 posições.']);
+        }
+        $entregadorId = (int) $usuario['id'];
+        $agora = time();
+        $validos = [];
+        foreach ($lista as $p) {
+            $lat = is_array($p) ? ($p['lat'] ?? null) : null;
+            $lng = is_array($p) ? ($p['lng'] ?? null) : null;
+            $t = is_array($p) && is_string($p['em'] ?? null) ? strtotime($p['em']) : false;
+            if (!is_int($lat) && !is_float($lat) || !is_int($lng) && !is_float($lng) || abs($lat) > 90 || abs($lng) > 180
+                || ($lat == 0 && $lng == 0) || $t === false || $t > $agora + 120 || $t < $agora - 86400) {
+                continue;
+            }
+            $num = static fn (mixed $v, float $max): ?float => (is_int($v) || is_float($v)) && $v >= 0 && $v <= $max ? round((float) $v, 1) : null;
+            $validos[] = ['lat' => (float) $lat, 'lng' => (float) $lng, 'precisao_m' => $num($p['precisao'] ?? null, 100000), 'velocidade' => $num($p['velocidade'] ?? null, 100), 't' => min($t, $agora)];
+        }
+        usort($validos, static fn (array $a, array $b): int => $a['t'] <=> $b['t']);
+        $rotas = $this->rotas->rotasNaRuaDe($entregadorId);
+        $ultima = $this->rotas->ultimaPosicaoEm($entregadorId);
+        $ultimoT = $ultima === null ? 0 : (int) strtotime($ultima . ' UTC');
+        $aceitos = [];
+        foreach ($validos as $p) {
+            if ($p['t'] - $ultimoT < 5) {
+                continue;
+            }
+            $rotaId = null;
+            foreach ($rotas as $r) {
+                $fim = $r['fim'] === null ? PHP_INT_MAX : strtotime($r['fim'] . ' UTC') + 60;
+                if ($p['t'] >= strtotime($r['inicio'] . ' UTC') - 60 && $p['t'] <= $fim) {
+                    $rotaId = $r['id'];
+                }
+            }
+            if ($rotaId === null) {
+                continue;
+            }
+            $aceitos[] = ['rota_id' => $rotaId, 'lat' => $p['lat'], 'lng' => $p['lng'], 'precisao_m' => $p['precisao_m'], 'velocidade' => $p['velocidade'], 'registrada_em' => gmdate('Y-m-d H:i:s', $p['t'])];
+            $ultimoT = $p['t'];
+        }
+        $this->rotas->gravarPosicoes($entregadorId, $aceitos);
+        $aberta = $this->rotas->abertaDe($entregadorId);
+        return [
+            'gravadas' => count($aceitos),
+            'ativa' => $aberta !== null && $aberta['status'] !== 'montando',
+            'intervalo_segundos' => self::intervaloDoGps(),
+        ];
+    }
+
+    /** A rota que já saiu (em rota ou voltando) da pessoa logada. */
+    private function rotaNaRua(array $usuario): array
+    {
+        $rota = $this->rotas->abertaDe((int) $usuario['id']);
+        if ($rota === null) {
+            throw ErroHttp::naoEncontrado('Você não tem rota aberta.');
+        }
+        if ($rota['status'] === 'montando') {
+            throw new ErroHttp(409, 'rota_nao_saiu', 'Toque em "Sair para entrega" primeiro.');
+        }
+        return $rota;
+    }
+
+    /** @return array{0: array, 1: array} a rota que já saiu e a parada dela (nunca de outra pessoa) */
+    private function paradaNaRua(array $usuario, int $paradaId, string $antesDeSair): array
+    {
+        $rota = $this->rotas->abertaDe((int) $usuario['id']);
         if ($rota === null) {
             throw ErroHttp::naoEncontrado('Você não tem rota aberta.');
         }
@@ -216,29 +439,34 @@ final class EntregaService
             throw ErroHttp::naoEncontrado('Este pedido não está na sua rota.');
         }
         if ($rota['status'] === 'montando') {
-            throw new ErroHttp(409, 'rota_nao_saiu', 'Toque em "Sair para entrega" antes de concluir.');
+            throw new ErroHttp(409, 'rota_nao_saiu', $antesDeSair);
         }
-        if ($parada['status'] !== 'pendente') {
-            return $this->inicio($usuario);
+        return [$rota, $parada];
+    }
+
+    /** Observação do entregador: até 300 letras; vazia = null. */
+    private static function observacao(mixed $texto): ?string
+    {
+        if ($texto !== null && !is_string($texto)) {
+            throw ErroHttp::validacao(['observacao' => 'A observação tem de ser um texto.']);
         }
-        $pedido = $this->pedidos->porId($parada['pedido_id']);
-        if ($pedido !== null && $pedido['status'] === 'cancelado') {
-            throw new ErroHttp(409, 'pedido_cancelado', 'O pedido #' . Comanda::numero($pedido) . ' foi cancelado. Fale com a loja antes de entregar.');
+        $texto = trim(preg_replace('/\s+/u', ' ', (string) $texto) ?? '');
+        return $texto === '' ? null : mb_substr($texto, 0, 300);
+    }
+
+    /**
+     * A hora em que o entregador tocou (ISO do celular), quando a ação chega depois, sem sinal. Nunca no futuro nem antes de a
+     * rota sair; inválida = agora.
+     */
+    private static function quando(mixed $em, array $rota): string
+    {
+        $agora = time();
+        $t = is_string($em) ? strtotime($em) : false;
+        $inicio = $rota['iniciada_em'] === null ? $agora : (int) strtotime($rota['iniciada_em']);
+        if ($t === false || $t > $agora) {
+            $t = $agora;
         }
-        Banco::transacao(function (\PDO $pdo) use ($rota, $parada, $entregadorId): void {
-            if (!$this->rotas->concluirParada($pdo, $parada['id'], (int) $rota['id'])) {
-                return;
-            }
-            $this->rotas->registrarEvento($pdo, 'entregou-' . $parada['id'], 'entregou', $entregadorId, (int) $rota['id'], $parada['pedido_id']);
-            if ($this->rotas->contarPendentes($pdo, (int) $rota['id']) === 0) {
-                $this->rotas->encerrar($pdo, (int) $rota['id']);
-                $this->rotas->registrarEvento($pdo, 'encerrou-' . $rota['id'], 'encerrou', $entregadorId, (int) $rota['id'], null);
-            }
-        });
-        if ($pedido !== null) {
-            $this->moverPedido($pedido, 'concluido', $usuario);
-        }
-        return $this->inicio($usuario);
+        return gmdate('Y-m-d H:i:s', max($t, $inicio));
     }
 
     /**
@@ -271,24 +499,72 @@ final class EntregaService
      * Refaz a linha da rota aberta: sai da loja, passa pelos clientes na ordem e volta (D147). Cliente sem ponto no mapa fica
      * de fora da linha. Sem resposta do OSRM, a linha fica vazia e o app liga os pontos em linha reta.
      */
-    private function refazerLinha(int $entregadorId): void
+    /**
+     * Arruma a rota que está sendo montada depois de incluir ou tirar (D150): enquanto o entregador não mexeu na ordem, ela é a
+     * sugerida (SequenciaDaRota); depois que ele mexeu ("manual"), a dele fica e o pedido novo entra no fim. $forcar: o botão
+     * "Usar a ordem sugerida". Cliente sem ponto no mapa vai para o fim, na ordem em que estava. Por último, a linha pelas ruas.
+     */
+    private function organizar(int $entregadorId, bool $forcar = false): void
     {
         $rota = $this->rotas->abertaDe($entregadorId);
         if ($rota === null) {
             return;
         }
-        $pontos = [];
-        foreach ($this->rotas->paradas((int) $rota['id']) as $p) {
+        $paradas = $this->paradasComPonto((int) $rota['id']);
+        if ($rota['status'] === 'montando' && ($forcar || $rota['ordem_fonte'] !== 'manual')) {
+            $comPonto = array_values(array_filter($paradas, static fn (array $p): bool => $p['lat'] !== null));
+            $semPonto = array_values(array_filter($paradas, static fn (array $p): bool => $p['lat'] === null));
+            $sugestao = SequenciaDaRota::sugerir($comPonto, $this->pontoDaLoja());
+            $ids = [...$sugestao['ids'], ...array_column($semPonto, 'id')];
+            Banco::transacao(fn (\PDO $pdo) => $this->rotas->reordenar($pdo, (int) $rota['id'], $ids, $sugestao['fonte']));
+            $porId = array_column($paradas, null, 'id');
+            $paradas = array_map(static fn (int $id): array => $porId[$id], $ids);
+        }
+        $this->refazerLinha((int) $rota['id'], $paradas);
+    }
+
+    /** @return list<array{id: int, lat: ?float, lng: ?float}> as paradas da rota, na ordem, com o ponto do pedido no mapa */
+    private function paradasComPonto(int $rotaId): array
+    {
+        $lista = [];
+        foreach ($this->rotas->paradas($rotaId) as $p) {
             $pedido = $this->pedidos->porId($p['pedido_id']);
-            if ($pedido !== null && $pedido['entrega_lat'] !== null && $pedido['entrega_lng'] !== null) {
-                $pontos[] = ['lat' => (float) $pedido['entrega_lat'], 'lng' => (float) $pedido['entrega_lng']];
+            $tem = $pedido !== null && $pedido['entrega_lat'] !== null && $pedido['entrega_lng'] !== null;
+            $lista[] = ['id' => $p['id'], 'lat' => $tem ? (float) $pedido['entrega_lat'] : null, 'lng' => $tem ? (float) $pedido['entrega_lng'] : null];
+        }
+        return $lista;
+    }
+
+    /**
+     * Geocodificação (D150): o pedido que entra na rota sem ponto no mapa (endereço digitado, mapa que não achou na hora do
+     * pedido) ganha o ponto pelo endereço escrito, com a mesma busca da taxa por distância (D115: na cidade da loja, nada a
+     * mais de 60 km). Só preenche o vazio; não achou, o cartão continua avisando "Sem ponto no mapa".
+     */
+    private function darPontoPeloEndereco(array $pedido): void
+    {
+        if ($pedido['entrega_lat'] !== null || trim((string) $pedido['endereco_rua']) === '') {
+            return;
+        }
+        $ponto = (new TaxaDeEntrega())->pontoDoEndereco((string) $pedido['endereco_rua'], (string) $pedido['endereco_numero'], (string) $pedido['endereco_bairro']);
+        if ($ponto !== null) {
+            $this->pedidos->preencherPonto((int) $pedido['id'], $ponto['lat'], $ponto['lng']);
+        }
+    }
+
+    /** A linha pelas ruas: loja → clientes com ponto, na ordem → loja. */
+    private function refazerLinha(int $rotaId, array $paradas): void
+    {
+        $pontos = [];
+        foreach ($paradas as $p) {
+            if ($p['lat'] !== null) {
+                $pontos[] = ['lat' => $p['lat'], 'lng' => $p['lng']];
             }
         }
         $loja = $this->pontoDaLoja();
         if ($loja !== null && $pontos !== []) {
             $pontos = [$loja, ...$pontos, $loja];
         }
-        $this->rotas->guardarLinha((int) $rota['id'], LinhaDaRota::calcular($pontos));
+        $this->rotas->guardarLinha($rotaId, LinhaDaRota::calcular($pontos));
     }
 
     // ---------- Regras ----------
@@ -404,6 +680,7 @@ final class EntregaService
             'status' => $rota['status'],
             'criada_em' => $rota['criada_em'],
             'iniciada_em' => $rota['iniciada_em'],
+            'retorno_em' => $rota['retorno_em'],
             'ordem_fonte' => $rota['ordem_fonte'],
             // Pelas ruas (OSRM): loja → clientes → loja. null: o app liga os pontos em linha reta.
             'linha' => is_array($linha) ? $linha : null,
@@ -414,6 +691,8 @@ final class EntregaService
                 'ordem' => $p['ordem'],
                 'status' => $p['status'],
                 'concluida_em' => $p['concluida_em'],
+                'ocorrencia' => $p['ocorrencia'] === null ? null : ['tipo' => $p['ocorrencia'], 'rotulo' => self::OCORRENCIAS[$p['ocorrencia']] ?? $p['ocorrencia']],
+                'observacao' => $p['observacao'],
                 'pedido' => $pedidos[$p['pedido_id']] === null ? null : self::resumo($pedidos[$p['pedido_id']]),
             ], $paradas)),
         ];
@@ -472,10 +751,18 @@ final class EntregaService
         $valor = 'R$ ' . number_format($total / 100, 2, ',', '.');
         return match ($pedido['pagamento']) {
             'dinheiro' => self::emDinheiro($total, $pedido['troco_para_centavos'] === null ? null : (int) $pedido['troco_para_centavos'], $valor),
-            'cartao' => ['forma' => 'cartao', 'valor_centavos' => $total, 'troco_centavos' => null, 'texto' => "Cobrar {$valor} no cartão (leve a maquininha)"],
+            'cartao' => ['forma' => 'cartao', 'valor_centavos' => $total, 'troco_centavos' => null, 'cartao_tipo' => self::tipoDoCartao($pedido),
+                'texto' => 'Cobrar ' . $valor . ' no cartão' . match (self::tipoDoCartao($pedido)) { 'credito' => ' de crédito', 'debito' => ' de débito', default => '' } . ' (leve a maquininha)'],
             'pix' => ['forma' => 'pix', 'valor_centavos' => $total, 'troco_centavos' => null, 'texto' => "Cobrar {$valor} no Pix, pela maquininha"],
             default => ['forma' => (string) $pedido['pagamento'], 'valor_centavos' => $total, 'troco_centavos' => null, 'texto' => "Cobrar {$valor}"],
         };
+    }
+
+    /** Crédito ou débito (D149): a maquininha precisa saber. Pedido antigo ou do bot do WhatsApp vem sem o tipo. */
+    private static function tipoDoCartao(array $pedido): ?string
+    {
+        $tipo = $pedido['cartao_tipo'] ?? null;
+        return in_array($tipo, ['credito', 'debito'], true) ? $tipo : null;
     }
 
     private static function emDinheiro(int $total, ?int $trocoPara, string $valor): array

@@ -35,7 +35,7 @@ final class LinhaDaRota
             return null;
         }
         $coordenadas = implode(';', array_map(static fn (array $p): string => sprintf('%.6F,%.6F', $p['lng'], $p['lat']), $pontos));
-        $corpo = self::http(self::servidor() . '/route/v1/driving/' . $coordenadas . '?overview=full&geometries=geojson');
+        $corpo = self::pedir(self::servidor() . '/route/v1/driving/' . $coordenadas . '?overview=full&geometries=geojson');
         $dados = $corpo === null ? null : json_decode($corpo, true);
         $rota = is_array($dados) && ($dados['code'] ?? '') === 'Ok' ? ($dados['routes'][0] ?? null) : null;
         if (!is_array($rota) || ($rota['geometry']['type'] ?? '') !== 'LineString' || !is_array($rota['geometry']['coordinates'] ?? null)
@@ -59,7 +59,8 @@ final class LinhaDaRota
         ];
     }
 
-    private static function http(string $url): ?string
+    /** Um GET ao OSRM (também usado pela ordem sugerida, D150). null: sem resposta. */
+    public static function pedir(string $url): ?string
     {
         if (self::$transporte !== null) {
             return (self::$transporte)($url);
@@ -72,7 +73,7 @@ final class LinhaDaRota
         ]]);
         $resposta = @file_get_contents($url, false, $contexto);
         if ($resposta === false) {
-            error_log('[linha-da-rota] sem resposta de ' . (string) parse_url($url, PHP_URL_HOST));
+            error_log('[rota] sem resposta do OSRM em ' . (string) parse_url($url, PHP_URL_HOST));
             return null;
         }
         return $resposta;
