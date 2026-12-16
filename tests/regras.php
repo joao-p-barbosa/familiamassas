@@ -61,6 +61,18 @@ if ($emPg) {
     });
 }
 
+/**
+ * Comando de um processo filho do PHP (testes de corrida). O -d extension=pdo_sqlite só entra quando o php.ini não carrega a
+ * extensão sozinho: pedir de novo uma extensão já carregada imprime "Module already loaded" na saída e estraga a resposta.
+ * @return list<string>
+ */
+function phpFilho(string $codigo): array
+{
+    static $carregaSozinho = null;
+    $carregaSozinho ??= trim((string) shell_exec(escapeshellarg(PHP_BINARY) . ' -r "echo extension_loaded(\'pdo_sqlite\') ? 1 : 0;"')) === '1';
+    return array_merge([PHP_BINARY], $carregaSozinho ? [] : ['-d', 'extension=pdo_sqlite'], ['-r', $codigo]);
+}
+
 $falhas = 0;
 $total = 0;
 function conferir(string $descricao, mixed $obtido, mixed $esperado): void
@@ -1320,7 +1332,7 @@ foreach (range(1, 5) as $n) {
     $codigoFilho = 'require ' . var_export(dirname(__DIR__) . '/src/bootstrap.php', true) . ';' . $ajustesFilhos
         . ' try { (new App\Services\PedidoService())->criar(' . var_export($mesa("Corrida {$n}", ['acao' => 'entrar', 'atendimento_id' => $cheia]), true) . '); echo "ok"; }'
         . ' catch (App\Core\ErroHttp $e) { echo $e->codigo; } catch (Throwable $e) { echo "ERRO: " . $e->getMessage(); }';
-    $filhos[] = [proc_open([PHP_BINARY, '-d', 'extension=pdo_sqlite', '-r', $codigoFilho], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $canaisFilho), $canaisFilho];
+    $filhos[] = [proc_open(phpFilho($codigoFilho), [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $canaisFilho), $canaisFilho];
 }
 $respostasFilhos = [];
 foreach ($filhos as [$processoFilho, $canaisFilho]) {
@@ -2926,7 +2938,7 @@ $abrirEmParalelo = static function (array $config, int $quantos = 8): array {
         . ' catch (Throwable $e) { echo "ERRO: " . $e->getMessage(); }';
     $filhos = [];
     for ($i = 0; $i < $quantos; $i++) {
-        $filhos[] = [proc_open([PHP_BINARY, '-d', 'extension=pdo_sqlite', '-r', $codigo], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $canais), $canais];
+        $filhos[] = [proc_open(phpFilho($codigo), [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $canais), $canais];
     }
     $respostas = [];
     foreach ($filhos as [$processo, $canais]) {

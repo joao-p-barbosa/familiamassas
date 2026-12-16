@@ -1,21 +1,81 @@
 name: Deploy VPS
 
-# Todo push na main (merge de PR incluído) atualiza a VPS. "Run workflow" na aba Actions refaz o deploy sem commit novo.
+# Todo push na main (merge de PR incluído) atualiza a VPS, depois do portão de testes (D160). "Run workflow" na aba Actions
+# refaz o deploy sem commit novo. Num PR para a main roda só o portão: o resultado aparece no PR antes do merge.
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
-# Merges seguidos entram na fila em vez de atropelar o deploy em andamento.
+# Merges seguidos entram na fila em vez de atropelar o deploy em andamento. Os PRs têm fila própria.
 concurrency:
-  group: deploy-vps
+  group: ${{ github.event_name == 'pull_request' && format('testes-{0}', github.ref) || 'deploy-vps' }}
   cancel-in-progress: false
 
 permissions:
   contents: read
 
 jobs:
+  # Portão (D160): sintaxe de todo PHP e as suítes, no PHP 8.3 da produção. Falhou? Nada é publicado.
+  php:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    container: php:8.3-cli-bookworm   # a mesma versão da imagem da VPS; já traz pdo_sqlite, mbstring, curl e openssl
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      # Só os testes usam o zip (conferem o pacote do driver da impressora); a imagem da VPS não precisa dele.
+      - name: Extensão zip
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends libzip-dev > /dev/null
+          docker-php-ext-install zip > /dev/null
+
+      - name: Sintaxe (php -l)
+        run: |
+          falhou=0
+          while IFS= read -r -d '' arquivo; do
+            php -l "$arquivo" > /dev/null || falhou=1
+          done < <(find . -name '*.php' -not -path './conector/*' -not -path './.git/*' -print0)
+          exit $falhou
+
+      - name: Regras (SQLite)
+        run: php tests/regras.php
+
+      - name: Integrações (sem rede)
+        run: php tests/integracoes.php
+
+  js:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22   # a do conector na VPS (deploy/vps/Dockerfile)
+          cache: npm
+          cache-dependency-path: conector/package-lock.json
+
+      - name: Preço, tempo e contraste (navegador)
+        run: |
+          node tests/preco.test.mjs
+          node tests/tempo.test.mjs
+          node tests/contraste.mjs
+
+      - name: Conector do WhatsApp
+        working-directory: conector
+        run: |
+          npm ci
+          npm test
+
   deploy:
+    needs: [php, js]
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
