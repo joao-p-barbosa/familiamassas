@@ -77,11 +77,33 @@ final class Banco
         $pdo = new PDO('sqlite:' . $arquivo, null, null, $opcoes);
         $pdo->exec('PRAGMA busy_timeout = 8000');   // primeiro de tudo: quem chega junto espera a vez em vez de falhar
         $pdo->exec('PRAGMA foreign_keys = ON');
-        $pdo->exec('PRAGMA journal_mode = WAL');   // leitura e escrita ao mesmo tempo sem travar
+        self::ligarWal($pdo);   // leitura e escrita ao mesmo tempo sem travar
         self::$pdo = $pdo;
 
         self::prepararEsquema($pdo, $arquivo);
         return $pdo;
+    }
+
+    /**
+     * O modo WAL fica gravado no arquivo: só o primeiro acesso precisa mudar. Mudar o modo pede o arquivo só para si, e nisso
+     * o SQLite não espera o busy_timeout: com vários acessos ao mesmo tempo num banco novo, quem chegava junto recebia
+     * "database is locked" na hora (D161; aparecia no Linux do CI em cerca de 1 de cada 10 acessos). Agora tenta de novo por até 8 s.
+     */
+    private static function ligarWal(PDO $pdo): void
+    {
+        for ($esperou = 0; ; $esperou += 50) {
+            try {
+                if (strtolower((string) $pdo->query('PRAGMA journal_mode')->fetchColumn()) !== 'wal') {
+                    $pdo->exec('PRAGMA journal_mode = WAL');
+                }
+                return;
+            } catch (\PDOException $e) {
+                if ($esperou >= 8000 || !str_contains($e->getMessage(), 'locked')) {
+                    throw $e;
+                }
+                usleep(50_000);
+            }
+        }
     }
 
     /** @param array<int,mixed> $opcoes */
