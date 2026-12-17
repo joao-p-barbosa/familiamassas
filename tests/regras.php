@@ -733,12 +733,38 @@ Sessao::renovarMarcaDaSenha($maria['id']);
 conferir('Quem troca a própria senha continua logado nesta sessão', Sessao::usuario()['id'] ?? null, $maria['id']);
 unset($_SESSION['usuario'], $_SESSION['marca_senha']);
 conferir('Bloqueio de login cresce: 4 erros nada; 5ª 5 min; 10ª 15 min; 15ª 1 h; 20ª 6 h', array_map([App\Repositories\UsuarioRepository::class, 'segundosDeBloqueio'], [4, 5, 10, 15, 20]), [0, 300, 900, 3600, 21600]);
-foreach (range(1, 10) as $_) {
-    $usuariosRepo->registrarFalha('teste:progressivo');
+// D161: a tentativa é reservada antes de conferir a senha. O bloqueio vencido é simulado mexendo na linha direto no banco.
+$linhaDoLimite = static function (string $chave): array {
+    $sql = Banco::conexao()->prepare('SELECT tentativas, bloqueado_ate FROM tentativas_login WHERE chave = ?');
+    $sql->execute([$chave]);
+    return $sql->fetch() ?: [];
+};
+$vencerBloqueio = static fn (string $chave) => Banco::conexao()->prepare('UPDATE tentativas_login SET bloqueado_ate = ? WHERE chave = ?')
+    ->execute([gmdate('Y-m-d H:i:s', time() - 1), $chave]);
+$reservas = array_map(fn () => $usuariosRepo->reservarTentativa(['teste:progressivo']), range(1, 6));
+conferir('Reserva: as 5 primeiras são conferidas, a 5ª já marca 5 min e a 6ª é recusada sem contar', [
+    array_map('is_null', $reservas), (int) $linhaDoLimite('teste:progressivo')['tentativas'],
+], [[true, true, true, true, true, false], 5]);
+foreach (range(6, 10) as $_) {
+    $vencerBloqueio('teste:progressivo');
+    $usuariosRepo->reservarTentativa(['teste:progressivo']);
 }
-$ate = strtotime((string) $usuariosRepo->bloqueadoAte('teste:progressivo') . ' UTC');
-conferir('Na 10ª tentativa errada o bloqueio é de 15 minutos', $ate > time() + 800 && $ate <= time() + 900, true);
+$ate = strtotime((string) $linhaDoLimite('teste:progressivo')['bloqueado_ate'] . ' UTC');
+conferir('Bloqueio vencido libera a próxima, e na 10ª tentativa o bloqueio é de 15 minutos', $ate > time() + 800 && $ate <= time() + 900, true);
 $usuariosRepo->limparFalhas('teste:progressivo');
+conferir('Entrada certa limpa a chave: a próxima tentativa conta do zero', [$usuariosRepo->reservarTentativa(['teste:progressivo']), $linhaDoLimite('teste:progressivo')['tentativas']], [null, 1]);
+Banco::conexao()->prepare('UPDATE tentativas_login SET tentativas = 4, atualizado_em = ? WHERE chave = ?')->execute([gmdate('Y-m-d H:i:s', time() - 90000), 'teste:progressivo']);
+$usuariosRepo->reservarTentativa(['teste:progressivo']);
+conferir('Erros de mais de 24 h não somam: a contagem recomeça em 1', [(int) $linhaDoLimite('teste:progressivo')['tentativas'], $linhaDoLimite('teste:progressivo')['bloqueado_ate']], [1, null]);
+$usuariosRepo->limparFalhas('teste:progressivo');
+foreach (range(1, 5) as $_) {
+    $usuariosRepo->reservarTentativa(['teste:ip-bloqueado']);
+}
+conferir('Uma chave bloqueada (o IP) recusa a tentativa e não conta nada na outra (o login)', [
+    $usuariosRepo->reservarTentativa(['teste:ip-bloqueado', 'teste:login-livre']) !== null, $linhaDoLimite('teste:login-livre')['tentativas'] ?? 0,
+], [true, 0]);
+$usuariosRepo->limparFalhas('teste:ip-bloqueado');
+$usuariosRepo->limparFalhas('teste:login-livre');
 conferir('Login trocado: o novo entra, o antigo não; login de outra pessoa é recusado', [
     $gestao->atualizar($maria['id'], ['login' => 'Maria.S'], $proprietario)['login'], $usuariosRepo->porLogin('maria.souza'), $usuariosRepo->porLogin('maria.s') !== null,
     array_keys(camposDoErro(fn () => $gestao->atualizar($maria['id'], ['login' => 'admin'], $proprietario))),
@@ -1344,6 +1370,31 @@ foreach ($filhos as [$processoFilho, $canaisFilho]) {
 }
 $contagemFilhos = array_count_values($respostasFilhos);
 conferir('Última vaga disputada por 5 processos ao mesmo tempo: um entra, os outros 4 recebem "comanda cheia"', [$contagemFilhos['ok'] ?? 0, $contagemFilhos['comanda_cheia'] ?? 0, count($comandasRepo->participantes($cheia)), array_diff(array_keys($contagemFilhos), ['ok', 'comanda_cheia'])], [1, 4, 10, []]);
+
+// D161: rajada de login. 20 processos reservam ao mesmo tempo na mesma chave nova: só 5 podem conferir a senha, como em sequência.
+// Todos esperam o mesmo instante de largada (os processos levam tempo para subir e, sem isso, chegariam quase em fila).
+$largada = microtime(true) + 3;
+$filhos = [];
+foreach (range(1, 20) as $_) {
+    $codigoFilho = 'require ' . var_export(dirname(__DIR__) . '/src/bootstrap.php', true) . ';' . $ajustesFilhos
+        . ' App\Core\Banco::conexao(); time_sleep_until(' . var_export($largada, true) . ');'
+        . ' try { echo (new App\Repositories\UsuarioRepository())->reservarTentativa(["ip:203.0.113.77", "login:rajada"]) === null ? "livre" : "barrado"; }'
+        . ' catch (Throwable $e) { echo "ERRO: " . $e->getMessage(); }';
+    $filhos[] = [proc_open(phpFilho($codigoFilho), [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $canaisFilho), $canaisFilho];
+}
+$respostasFilhos = [];
+foreach ($filhos as [$processoFilho, $canaisFilho]) {
+    $respostasFilhos[] = trim((string) stream_get_contents($canaisFilho[1]));
+    fclose($canaisFilho[1]);
+    stream_get_contents($canaisFilho[2]);
+    fclose($canaisFilho[2]);
+    proc_close($processoFilho);
+}
+$contagemFilhos = array_count_values($respostasFilhos);
+$contagemDaRajada = Banco::conexao()->query("SELECT chave, tentativas FROM tentativas_login WHERE chave IN ('ip:203.0.113.77', 'login:rajada') ORDER BY chave")->fetchAll(PDO::FETCH_KEY_PAIR);
+conferir('Rajada de 20 logins em paralelo: 5 conferem a senha, 15 são recusados, e cada chave conta 5', [
+    $contagemFilhos['livre'] ?? 0, $contagemFilhos['barrado'] ?? 0, array_diff(array_keys($contagemFilhos), ['livre', 'barrado']), array_map('intval', $contagemDaRajada),
+], [5, 15, [], ['ip:203.0.113.77' => 5, 'login:rajada' => 5]]);
 $salao->definirEntradas($c2, false);
 conferir('Porta fechada pela atendente: some da lista e ninguém entra', [array_column($comandasRepo->abertas(), 'id'), codigoDoErro(fn () => $pedidos->criar($mesa('Lucas', ['acao' => 'entrar', 'atendimento_id' => $c2])))], [[], '409 comanda_fechada']);
 $salao->definirEntradas($c2, true);
