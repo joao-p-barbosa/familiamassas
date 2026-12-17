@@ -8,6 +8,7 @@ use App\Core\ErroHttp;
 use App\Core\Requisicao;
 use App\Core\Resposta;
 use App\Core\Sessao;
+use App\Helpers\Imagem;
 use App\Repositories\CardapioRepository;
 use App\Services\PrecoService;
 use App\Services\TempoDePreparo;
@@ -153,7 +154,7 @@ final class AdminCardapioController
 
     /**
      * POST /api/admin/upload (multipart: "imagem" e, nas fotos do cardápio, "miniatura"). As duas já chegam reduzidas pelo navegador
-     * (D103: foto até 960 px, miniatura até 240 px). A miniatura fica com o mesmo nome e "-mini" (abc.webp → abc-mini.webp).
+     * (D103: foto até 960 px, miniatura até 240 px). O servidor regrava as duas com o GD (D163). A miniatura fica com o mesmo nome e "-mini" (abc.webp → abc-mini.webp).
      */
     public function upload(Requisicao $req): void
     {
@@ -166,12 +167,16 @@ final class AdminCardapioController
         }
         $base = bin2hex(random_bytes(12));
         $nome = "{$base}.{$extensao}";
-        $arquivos = [$nome => $_FILES['imagem']['tmp_name']] + ($mini !== null ? ["{$base}-mini.{$extensao}" => $_FILES['miniatura']['tmp_name']] : []);
+        // D163: grava a foto regravada pelo GD, nunca o arquivo como chegou (tira EXIF, localização e o que vier escondido).
+        $arquivos = [$nome => Imagem::regravar((string) file_get_contents($_FILES['imagem']['tmp_name']), $tipo)];
+        if ($mini !== null) {
+            $arquivos["{$base}-mini.{$extensao}"] = Imagem::regravar((string) file_get_contents($_FILES['miniatura']['tmp_name']), $tipo);
+        }
         if (Banco::driver() === 'pgsql') {
             // Hospedagem com disco temporário: a foto fica no banco e é entregue por GET /uploads/{nome}.
             $imagens = new ImagemRepository();
-            foreach ($arquivos as $destino => $origem) {
-                $imagens->guardar($destino, $tipo, (string) file_get_contents($origem));
+            foreach ($arquivos as $destino => $dados) {
+                $imagens->guardar($destino, $tipo, $dados);
             }
             $imagens->apagarSemUso();   // fotos trocadas, de itens apagados e logos antigas saem do banco
             Resposta::json(['caminho' => '/uploads/' . $nome], 201);
@@ -181,8 +186,8 @@ final class AdminCardapioController
         if (!is_dir($pasta)) {
             mkdir($pasta, 0775, true);
         }
-        foreach ($arquivos as $destino => $origem) {
-            if (!move_uploaded_file($origem, $pasta . '/' . $destino)) {
+        foreach ($arquivos as $destino => $dados) {
+            if (file_put_contents($pasta . '/' . $destino, $dados) === false) {
                 throw new ErroHttp(500, 'upload_falhou', 'Não conseguimos salvar a imagem. Tente de novo.');
             }
         }

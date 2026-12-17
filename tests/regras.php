@@ -743,6 +743,36 @@ conferir('Sessão de antes do teto (sem a hora do login) continua e passa a cont
 $_SESSION['entrou_em'] = '2026-01-01';
 conferir('Hora do login em formato inválido derruba a sessão', Sessao::usuario(), null);
 unset($_SESSION['usuario'], $_SESSION['marca_senha'], $_SESSION['entrou_em']);
+// D163: a foto enviada é regravada pelo GD. Sai sem EXIF, sem texto escondido e sem bytes depois do fim da imagem.
+$desenhar = static function (int $largura, int $altura, string $tipo): string {
+    $tela = imagecreatetruecolor($largura, $altura);
+    imagealphablending($tela, false);
+    imagesavealpha($tela, true);
+    imagefilledrectangle($tela, 0, 0, $largura - 1, $altura - 1, imagecolorallocatealpha($tela, 200, 40, 40, 0));
+    imagefilledrectangle($tela, 0, 0, intdiv($largura, 2), $altura - 1, imagecolorallocatealpha($tela, 0, 0, 0, 127));   // metade transparente
+    ob_start();
+    match ($tipo) { 'image/jpeg' => imagejpeg($tela), 'image/png' => imagepng($tela), 'image/webp' => imagewebp($tela) };
+    return (string) ob_get_clean();
+};
+$segredo = 'GPS-23.5505S-46.6333W';
+$exif = "Exif\0\0MM\0*\0\0\0\x08" . $segredo;
+$jpegSujo = substr_replace($desenhar(40, 30, 'image/jpeg'), "\xFF\xE1" . pack('n', strlen($exif) + 2) . $exif, 2, 0) . '<?php echo 1; ?>';
+$pngLimpo = $desenhar(40, 30, 'image/png');
+$texto = "Comment\0" . $segredo;
+$pngSujo = substr($pngLimpo, 0, 33) . pack('N', strlen($texto)) . 'tEXt' . $texto . pack('N', crc32('tEXt' . $texto)) . substr($pngLimpo, 33) . '<?php echo 1; ?>';
+$webpLimpo = $desenhar(40, 30, 'image/webp');
+$webpSujo = $webpLimpo . $segredo;
+$jpegFinal = App\Helpers\Imagem::regravar($jpegSujo, 'image/jpeg');
+$pngFinal = App\Helpers\Imagem::regravar($pngSujo, 'image/png');
+$webpFinal = App\Helpers\Imagem::regravar($webpSujo, 'image/webp');
+conferir('O arquivo de teste chega sujo (EXIF, texto e código no fim)', [str_contains($jpegSujo, $segredo), str_contains($pngSujo, $segredo), str_contains($webpSujo, $segredo)], [true, true, true]);
+conferir('Foto regravada: sem a localização, sem o texto e sem o código colado no fim', [str_contains($jpegFinal . $pngFinal . $webpFinal, $segredo), str_contains($jpegFinal . $pngFinal . $webpFinal, '<?php'), str_contains($jpegFinal, 'Exif')], [false, false, false]);
+conferir('Foto regravada: mesmo formato e mesmo tamanho em pixels', array_map(static fn (string $b): array => [getimagesizefromstring($b)['mime'], getimagesizefromstring($b)[0], getimagesizefromstring($b)[1]], [$jpegFinal, $pngFinal, $webpFinal]), [['image/jpeg', 40, 30], ['image/png', 40, 30], ['image/webp', 40, 30]]);
+$pixel = static function (string $bytes): array { $i = imagecreatefromstring($bytes); return [imagecolorsforindex($i, imagecolorat($i, 5, 5))['alpha'], imagecolorsforindex($i, imagecolorat($i, 35, 5))['alpha']]; };
+conferir('PNG e WebP com fundo transparente continuam transparentes', [$pixel($pngFinal), $pixel($webpFinal)], [[127, 0], [127, 0]]);
+conferir('Foto que diz ser JPG mas é PNG é recusada', codigoDoErro(fn () => App\Helpers\Imagem::regravar($pngLimpo, 'image/jpeg')), '422 validacao');
+conferir('Foto acima de 2400 px é recusada antes de abrir (evita a imagem que estoura a memória)', codigoDoErro(fn () => App\Helpers\Imagem::regravar($desenhar(2401, 10, 'image/png'), 'image/png')), '422 validacao');
+conferir('Lixo com cabeçalho de imagem é recusado', codigoDoErro(fn () => App\Helpers\Imagem::regravar(substr($pngLimpo, 0, 40), 'image/png')), '422 validacao');
 conferir('Bloqueio de login cresce: 4 erros nada; 5ª 5 min; 10ª 15 min; 15ª 1 h; 20ª 6 h', array_map([App\Repositories\UsuarioRepository::class, 'segundosDeBloqueio'], [4, 5, 10, 15, 20]), [0, 300, 900, 3600, 21600]);
 // D161: a tentativa é reservada antes de conferir a senha. O bloqueio vencido é simulado mexendo na linha direto no banco.
 $linhaDoLimite = static function (string $chave): array {

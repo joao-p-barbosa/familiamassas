@@ -8,10 +8,12 @@
 # ---------- PHP-FPM ----------
 FROM php:8.3-fpm-bookworm AS php
 # pdo_pgsql precisa da libpq para compilar (libpq-dev) e para rodar (libpq5, que fica).
+# gd regrava as fotos enviadas (D163): compila com as -dev e roda com libpng16, libjpeg62 e libwebp7, que ficam.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends libpq5 libpq-dev \
- && docker-php-ext-install pdo_pgsql opcache \
- && apt-get purge -y libpq-dev && apt-get autoremove -y \
+ && apt-get install -y --no-install-recommends libpq5 libpq-dev libpng16-16 libpng-dev libjpeg62-turbo libjpeg62-turbo-dev libwebp7 libwebp-dev \
+ && docker-php-ext-configure gd --with-jpeg --with-webp \
+ && docker-php-ext-install pdo_pgsql opcache gd \
+ && apt-get purge -y libpq-dev libpng-dev libjpeg62-turbo-dev libwebp-dev && apt-get autoremove -y \
  && rm -rf /var/lib/apt/lists/* \
  && mv "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini" \
  && rm -f /usr/local/etc/php-fpm.d/zz-docker.conf
