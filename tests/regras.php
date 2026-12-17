@@ -731,7 +731,18 @@ $_SESSION['marca_senha'] = $usuariosRepo->marcaDaSenha($maria['id']);
 $gestao->definirSenha($maria['id'], ['senha' => 'trocada-por-ela-2']);
 Sessao::renovarMarcaDaSenha($maria['id']);
 conferir('Quem troca a própria senha continua logado nesta sessão', Sessao::usuario()['id'] ?? null, $maria['id']);
-unset($_SESSION['usuario'], $_SESSION['marca_senha']);
+// D162: teto de 12 h desde o login, mesmo com uso contínuo.
+$_SESSION['entrou_em'] = time() - Sessao::TETO_SEGUNDOS + 60;
+conferir('Sessão com 11h59 desde o login ainda vale', Sessao::usuario()['id'] ?? null, $maria['id']);
+$_SESSION['entrou_em'] = time() - Sessao::TETO_SEGUNDOS - 1;
+conferir('Sessão com mais de 12 h desde o login cai, mesmo em uso', [Sessao::usuario(), isset($_SESSION['usuario']), isset($_SESSION['entrou_em'])], [null, false, false]);
+$_SESSION['usuario'] = ['id' => $maria['id'], 'nome' => 'Maria S.', 'login' => 'maria.souza', 'perfil' => 'atendente'];
+$_SESSION['marca_senha'] = $usuariosRepo->marcaDaSenha($maria['id']);
+unset($_SESSION['entrou_em']);
+conferir('Sessão de antes do teto (sem a hora do login) continua e passa a contar agora', [Sessao::usuario()['id'] ?? null, abs(($_SESSION['entrou_em'] ?? 0) - time()) <= 2], [$maria['id'], true]);
+$_SESSION['entrou_em'] = '2026-01-01';
+conferir('Hora do login em formato inválido derruba a sessão', Sessao::usuario(), null);
+unset($_SESSION['usuario'], $_SESSION['marca_senha'], $_SESSION['entrou_em']);
 conferir('Bloqueio de login cresce: 4 erros nada; 5ª 5 min; 10ª 15 min; 15ª 1 h; 20ª 6 h', array_map([App\Repositories\UsuarioRepository::class, 'segundosDeBloqueio'], [4, 5, 10, 15, 20]), [0, 300, 900, 3600, 21600]);
 // D161: a tentativa é reservada antes de conferir a senha. O bloqueio vencido é simulado mexendo na linha direto no banco.
 $linhaDoLimite = static function (string $chave): array {

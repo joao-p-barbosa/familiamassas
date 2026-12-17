@@ -85,7 +85,7 @@ Pedidos antigos podem ter `"queijo_ralado"` na montagem (a opção foi retirada,
 | `tentativas_login` | `chave` (`ip:...` ou `login:...`), `tentativas`, `bloqueado_ate` | 5 erros seguidos bloqueiam por 5 min. |
 | `configuracoes` | `chave`, `valor` | Nome da loja, tema, horários (JSON), taxa, tempos, endereço do restaurante (destino do "Como chegar"), comanda, polling. |
 
-**Cookies:** `painel` (sessão, 12 h), `painel_menu` (`recolhido` ou `aberto`: o estado do menu lateral, D43) e `fm_pedidos` (acompanhamento na Home, D37).
+**Cookies:** `painel` (sessão: 12 h sem uso e no máximo 12 h desde o login, D162), `painel_menu` (`recolhido` ou `aberto`: o estado do menu lateral, D43) e `fm_pedidos` (acompanhamento na Home, D37).
 
 ## Entregas (D146)
 
