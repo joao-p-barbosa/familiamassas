@@ -7,7 +7,7 @@ Branch: `testes`. Pesquisa feita em 2026-12-18. Plano aprovado em 2026-12-18.
 | Etapa | Situação |
 |---|---|
 | 1. Terreno comum | **Feita** (D165): `App\Integrations\Plataformas` e o bloco `pedido.plataforma`. |
-| 2. Banco | **Feita** (D166): migração 025, testada no SQLite e no Postgres 18. |
+| 2. Banco | **Feita** (D166): migração 025. Testada no SQLite (PHP 8.5 e 8.3) e no Postgres 18 local: regras 736, integrações 164 e migração 12. |
 | 3. Cliente da API e webhook | **Próxima.** Começar por `src/Integrations/Food99/Food99Api.php` e `POST /webhook/99food`. |
 | 4 a 7 | Não começadas. |
 
@@ -19,11 +19,17 @@ Para retomar a Etapa 3:
   - `impressora.js` e `servicos.js`;
   - `PLATAFORMAS` em `shared/pedido.js`;
   - o código de erro `pedido_99food` em `atendimento-enviar.js`.
-- Para testar no Postgres sem o Neon, suba um contêiner descartável e aponte `TEST_DATABASE_URL` para ele:
+- Para testar no Postgres sem o Neon, use um contêiner descartável. **Atenção:** o `.env` vale antes da variável de ambiente, e o `.env` local tem `TEST_DATABASE_URL` apontando para o Neon. Por isso o `.env` precisa ser coberto por um arquivo vazio. Na raiz do projeto, no Git Bash:
   ```
-  docker run -d --rm --name fm-pg-teste -e POSTGRES_PASSWORD=teste -e POSTGRES_DB=fm -p 127.0.0.1:55432:5432 postgres:18-alpine
-  TEST_DATABASE_URL='postgresql://postgres:teste@127.0.0.1:55432/fm?sslmode=disable' php tests/regras.php pg
+  docker run -d --rm --name fm-pg-teste --network fm-teste-net -e POSTGRES_PASSWORD=teste -e POSTGRES_DB=fm postgres:18-alpine
+  touch /tmp/env-vazio
+  MSYS_NO_PATHCONV=1 docker run --rm --network fm-teste-net -v "$(pwd -W):/app" -v /tmp/env-vazio:/app/.env:ro -w /app \
+    -e APP_KEY=<64 caracteres quaisquer> -e TEST_DATABASE_URL='postgresql://postgres:teste@fm-pg-teste:5432/fm?sslmode=disable' \
+    fm-php-teste php tests/regras.php pg
   ```
+  - Antes, crie a rede com `docker network create fm-teste-net`.
+  - `fm-php-teste` é o PHP 8.3 com as extensões da VPS (`pdo_pgsql`, `gd`, `zip`).
+  - Assim, as três suítes no Postgres levam menos de 1 minuto (no Neon, mais de 30).
 - O dono tem acesso de superadministrador ao painel da loja na 99Food (merchant.99app.com). A página de autorização da Etapa 7 só funciona com esse acesso. A conta de desenvolvedor (NDA e qualificação, seção 3) ainda não existe.
 
 ## 1. De onde vêm as informações
