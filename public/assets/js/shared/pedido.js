@@ -55,6 +55,17 @@ export const encerrado = (status) => status === 'concluido' || status === 'cance
 /** Pedido que ainda pode ser editado no painel (a mesma regra do servidor, D125): em andamento, fora do iFood e com a conta aberta. */
 export const podeEditar = (p) => !encerrado(p.status) && p.origem !== 'ifood' && (p.atendimento_id == null || p.conta_aberta === true);
 
+/**
+ * D167: a entrega que a loja faz anda pelo app do entregador. Pronta (aguardando o entregador) ou na rua numa rota aberta, ela
+ * fica sem ação no quadro: é o entregador quem sai e conclui. Volta a ter ação com ocorrência, com a rota encerrada (o pedido
+ * voltou) e quando a loja não tem ninguém que faz entregas (o quadro segue como antes). Entrega feita pelo app (iFood) não entra.
+ */
+export function comOEntregador(p, haEntregador) {
+  if (!haEntregador || p.tipo !== 'entrega' || p.ifood?.entregue_por === 'IFOOD') return false;
+  if (p.status === 'pronto') return true;
+  return p.status === 'saiu_entrega' && p.rota_parada?.ativa === true && p.rota_parada.status !== 'ocorrencia';
+}
+
 /** Próxima etapa do pedido (ou null se não há). */
 export function proximaEtapa(pedido) {
   const fluxo = FLUXOS[pedido.tipo] ?? [];

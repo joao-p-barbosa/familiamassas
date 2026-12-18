@@ -238,7 +238,7 @@ final class EntregaService
     /**
      * Concluir a entrega (D148): a parada fica "entregue" e o pedido "Concluído" no quadro (o cliente é avisado). A parada que
      * teve ocorrência também pode ser entregue depois (o cliente apareceu). D151: observação opcional e a hora do toque ($dados
-     * ['em'], quando chega depois, sem sinal). A rota não fecha sozinha: com tudo resolvido, o entregador volta para a loja.
+     * ['em'], quando chega depois, sem sinal). D167: a última resolvida fecha a rota sozinha (ver terminarSeResolvida).
      * O mesmo toque repetido não conclui duas vezes.
      */
     public function concluir(array $usuario, int $paradaId, array $dados = []): array
@@ -265,7 +265,7 @@ final class EntregaService
         if ($feito && $pedido !== null) {
             $this->moverPedido($pedido, 'concluido', $usuario);
         }
-        return $this->inicio($usuario);
+        return $this->terminarSeResolvida($usuario, (int) $rota['id']);
     }
 
     /**
@@ -294,7 +294,44 @@ final class EntregaService
                     ['tipo' => $tipo, 'observacao' => $observacao], $quando);
             }
         });
-        return $this->inicio($usuario);
+        return $this->terminarSeResolvida($usuario, (int) $rota['id']);
+    }
+
+    /**
+     * D167 (pedido do dono): sem nada pendente, a rota não espera "Voltar para a loja" e "Cheguei na loja". Tudo entregue: ela
+     * encerra na hora (o GPS para e o entregador já pode montar a próxima). Com ocorrência, ela fica "voltando": o pedido volta
+     * na sacola, o cliente continua vendo o aviso, o entregador ainda pode concluir se o cliente aparecer, e um toque em
+     * "Cheguei na loja" encerra. Uma falha aqui não desfaz a entrega já gravada: o botão de encerrar continua na tela.
+     */
+    private function terminarSeResolvida(array $usuario, int $rotaId): array
+    {
+        $entregadorId = (int) $usuario['id'];
+        $encerrou = false;
+        try {
+            $encerrou = Banco::transacao(function (\PDO $pdo) use ($rotaId, $entregadorId): bool {
+                if ($this->rotas->contarPendentes($pdo, $rotaId) > 0) {
+                    return false;
+                }
+                $ocorrencias = $pdo->prepare("SELECT COUNT(*) FROM rota_paradas WHERE rota_id = ? AND status = 'ocorrencia'");
+                $ocorrencias->execute([$rotaId]);
+                $comOcorrencia = (int) $ocorrencias->fetchColumn() > 0;
+                $ocorrencias->closeCursor();
+                if ($comOcorrencia) {
+                    if ($this->rotas->iniciarRetorno($pdo, $rotaId)) {
+                        $this->rotas->registrarEvento($pdo, 'voltou-' . $rotaId, 'voltou', $entregadorId, $rotaId, null);
+                    }
+                    return false;
+                }
+                if (!$this->rotas->encerrar($pdo, $rotaId)) {
+                    return false;
+                }
+                $this->rotas->registrarEvento($pdo, 'encerrou-' . $rotaId, 'encerrou', $entregadorId, $rotaId, null);
+                return true;
+            });
+        } catch (\Throwable $e) {
+            error_log('[entregas] a rota ' . $rotaId . ' não fechou sozinha: ' . $e->getMessage());
+        }
+        return $this->inicio($usuario) + ($encerrou ? ['encerrada' => $this->resumoDaRota($rotaId)] : []);
     }
 
     /** Voltar para a loja (D151): só com todas as entregas resolvidas (entregues ou com ocorrência). O GPS continua. */
