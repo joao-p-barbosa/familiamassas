@@ -254,19 +254,19 @@ function cartaoHtml(p) {
         <span class="cartao-pedido__selos">
           <span class="selo ${SELO_STATUS[p.status]}">${STATUS[p.status].rotulo}</span>
           <span class="selo cartao-pedido__modalidade">${icone(TIPOS[p.tipo].icone, 14)}${esc(rotuloDoTipo(p))}</span>
-          <span class="selo">${esc(ORIGENS[p.origem] ?? p.origem)}${p.ifood ? ` nº ${esc(p.ifood.display_id)}` : ''}</span>
+          <span class="selo">${esc(ORIGENS[p.origem] ?? p.origem)}${p.plataforma ? ` nº ${esc(p.plataforma.display_id)}` : ''}</span>
           ${p.tipo === 'entrega' && p.entregador_id ? `<span class="selo">${icone('moto', 14)}${esc(fonte.entregadores.find((e) => e.id === p.entregador_id)?.nome ?? 'Entregador')}</span>` : ''}
-          ${p.ifood?.falhas ? '<span class="selo selo--alerta">iFood não recebeu a etapa</span>' : ''}
-          ${p.ifood?.alerta ? '<span class="selo selo--alerta">Atenção no iFood</span>' : ''}
-          ${p.ifood && !p.ifood.confirmado && p.status === 'novo' && !p.ifood.simulado ? '<span class="selo selo--alerta">Falta confirmar no iFood</span>' : ''}
-          ${p.ifood?.agendado_para ? `<span class="selo selo--alerta">Agendado ${hora(p.ifood.agendado_para)}</span>` : ''}
+          ${p.plataforma?.falhas ? `<span class="selo selo--alerta">${esc(p.plataforma.nome)} não recebeu a etapa</span>` : ''}
+          ${p.plataforma?.alerta ? `<span class="selo selo--alerta">Atenção no ${esc(p.plataforma.nome)}</span>` : ''}
+          ${p.plataforma && !p.plataforma.confirmado && p.status === 'novo' && !p.plataforma.simulado ? `<span class="selo selo--alerta">Falta confirmar no ${esc(p.plataforma.nome)}</span>` : ''}
+          ${p.plataforma?.agendado_para ? `<span class="selo selo--alerta">Agendado ${hora(p.plataforma.agendado_para)}</span>` : ''}
           ${p.observacoes || p.itens.some((i) => i.observacoes) ? '<span class="selo selo--alerta">Tem observação</span>' : ''}
           ${p.editado_em ? `<span class="selo selo--alerta" title="Alterado às ${hora(p.editado_em)}">Editado</span>` : ''}
         </span>
         <span class="cartao-pedido__itens">${linhasDeItens(p)}</span>
       </button>
       <div class="cartao-pedido__rodape">
-        <span>${p.ifood ? (p.ifood.pago_online ? 'Pago no iFood' : `iFood: cobrar (${PAGAMENTOS[p.pagamento]})`) : rotuloDoPagamento(p.pagamento, p.cartao_tipo)}${preparo}</span>
+        <span>${p.plataforma ? (p.plataforma.pago_online ? `Pago no ${esc(p.plataforma.nome)}` : `${esc(p.plataforma.nome)}: cobrar (${PAGAMENTOS[p.pagamento]})`) : rotuloDoPagamento(p.pagamento, p.cartao_tipo)}${preparo}</span>
         <span class="cartao-pedido__total">${reais(p.total_centavos)}</span>
       </div>
       ${proxima ? `<button type="button" class="botao botao--bloco cartao-pedido__avancar" data-avancar="${proxima}">${ACAO_PARA[proxima]}${icone('seta-dir', 18)}</button>` : ''}

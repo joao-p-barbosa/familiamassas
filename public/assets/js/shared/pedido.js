@@ -40,7 +40,9 @@ export const TIPOS = {
 /** "Entrega", "Retirada", "Mesa 5" ou "Pra viagem": a modalidade do pedido como aparece no cartão. */
 export const rotuloDoTipo = (pedido) => (pedido.tipo === 'local' && pedido.mesa ? `Mesa ${pedido.mesa}` : TIPOS[pedido.tipo]?.rotulo ?? pedido.tipo);
 
-export const ORIGENS = { cardapio: 'Cardápio', whatsapp: 'WhatsApp', balcao: 'Salão', ifood: 'iFood' };
+/** Apps de entrega: o pedido deles chega pronto e só muda no próprio app (a mesma lista de App\\Integrations\\Plataformas). */
+export const PLATAFORMAS = { ifood: 'iFood' };
+export const ORIGENS = { cardapio: 'Cardápio', whatsapp: 'WhatsApp', balcao: 'Salão', ...PLATAFORMAS };
 export const PAGAMENTOS = { pix: 'Pix', cartao: 'Cartão', dinheiro: 'Dinheiro', caixa: 'Na conta' };
 /** Cartão: crédito ou débito (a maquininha precisa saber). */
 export const TIPOS_DE_CARTAO = { credito: 'Crédito', debito: 'Débito' };
@@ -52,8 +54,8 @@ export const PAGAMENTOS_DO_CLIENTE = ['pix', 'cartao', 'dinheiro'];
 
 export const encerrado = (status) => status === 'concluido' || status === 'cancelado';
 
-/** Pedido que ainda pode ser editado no painel (a mesma regra do servidor, D125): em andamento, fora do iFood e com a conta aberta. */
-export const podeEditar = (p) => !encerrado(p.status) && p.origem !== 'ifood' && (p.atendimento_id == null || p.conta_aberta === true);
+/** Pedido que ainda pode ser editado no painel (a mesma regra do servidor, D125): em andamento, fora dos apps e com a conta aberta. */
+export const podeEditar = (p) => !encerrado(p.status) && !PLATAFORMAS[p.origem] && (p.atendimento_id == null || p.conta_aberta === true);
 
 /** Próxima etapa do pedido (ou null se não há). */
 export function proximaEtapa(pedido) {

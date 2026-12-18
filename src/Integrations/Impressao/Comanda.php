@@ -26,19 +26,19 @@ use App\Services\PedidoService;
 final class Comanda
 {
     private const TIPOS = ['entrega' => 'Entrega', 'retirada' => 'Retirada', 'local' => 'Mesa', 'viagem' => 'Pra viagem'];
-    private const ORIGENS = ['cardapio' => 'Cardápio', 'whatsapp' => 'WhatsApp', 'balcao' => 'Salão', 'ifood' => 'iFood'];
+    private const ORIGENS = ['cardapio' => 'Cardápio', 'whatsapp' => 'WhatsApp', 'balcao' => 'Salão'] + \App\Integrations\Plataformas::NOMES;
     private const PAGAMENTOS = ['pix' => 'Pix', 'cartao' => 'Cartão', 'dinheiro' => 'Dinheiro', 'caixa' => 'Na conta'];
     private const CARTAO = ['credito' => 'Crédito', 'debito' => 'Débito'];
 
     /**
-     * @param array<string,mixed> $pedido como o PedidoRepository devolve (com itens e, se do iFood, o bloco "ifood")
+     * @param array<string,mixed> $pedido como o PedidoRepository devolve (com itens e, se veio de um app, o bloco "plataforma")
      * @param array{nome_loja:string, com_preco:bool, reimpressao?:bool} $opcoes
      * @return list<array{t:string, e:string, a?:string, d?:string, o?:bool, c?:string, n?:string}>
      */
     public static function linhas(array $pedido, array $opcoes): array
     {
         $l = [];
-        $ifood = is_array($pedido['ifood'] ?? null) ? $pedido['ifood'] : null;
+        $app = is_array($pedido['plataforma'] ?? null) ? $pedido['plataforma'] : null;   // pedido de app (iFood, 99Food)
         $comPreco = $opcoes['com_preco'];
         $catalogo = null;
 
@@ -50,25 +50,25 @@ final class Comanda
         if (!empty($pedido['editado_em'])) {   // D125: a cozinha sabe que esta comanda substitui a anterior
             $l[] = ['t' => 'PEDIDO ALTERADO · ' . self::hora((string) $pedido['editado_em']), 'e' => 'destaque', 'a' => 'c'];
         }
-        if ($ifood !== null) {
-            $l[] = ['t' => 'iFood nº ' . $ifood['display_id'] . ($ifood['simulado'] ? ' (TESTE)' : ''), 'e' => 'destaque', 'a' => 'c'];
+        if ($app !== null) {
+            $l[] = ['t' => $app['nome'] . ' nº ' . $app['display_id'] . ($app['simulado'] ? ' (TESTE)' : ''), 'e' => 'destaque', 'a' => 'c'];
         }
         $tipo = $pedido['tipo'] === 'local' && $pedido['mesa'] ? 'Mesa ' . $pedido['mesa'] : (self::TIPOS[$pedido['tipo']] ?? $pedido['tipo']);
         $l[] = ['t' => mb_strtoupper($tipo), 'e' => 'caixa', 'a' => 'c'];
-        if ($ifood !== null && $ifood['agendado_para']) {
-            $l[] = ['t' => 'AGENDADO PARA ' . self::dataHora($ifood['agendado_para']), 'e' => 'destaque', 'a' => 'c'];
+        if ($app !== null && $app['agendado_para']) {
+            $l[] = ['t' => 'AGENDADO PARA ' . self::dataHora($app['agendado_para']), 'e' => 'destaque', 'a' => 'c'];
         }
         $l[] = ['t' => self::dataHora((string) $pedido['criado_em']), 'e' => 'pequeno', 'd' => self::ORIGENS[$pedido['origem']] ?? (string) $pedido['origem']];
 
         // ---- Cliente e endereço ----
         $l[] = ['t' => '', 'e' => 'linha'];
         $l[] = ['t' => (string) $pedido['cliente_nome'], 'e' => 'negrito'];
-        // D139: telefone do cliente na entrega e na retirada (a mesa só tem o nome; o iFood já tem o telefone dele logo abaixo).
-        if ($ifood === null && in_array($pedido['tipo'], ['entrega', 'retirada'], true) && (string) $pedido['cliente_telefone'] !== '') {
+        // D139: telefone do cliente na entrega e na retirada (a mesa só tem o nome; o app já tem o telefone dele logo abaixo).
+        if ($app === null && in_array($pedido['tipo'], ['entrega', 'retirada'], true) && (string) $pedido['cliente_telefone'] !== '') {
             $l[] = ['t' => self::telefone((string) $pedido['cliente_telefone']), 'e' => 'normal'];
         }
-        if ($ifood !== null && $ifood['telefone'] !== '') {   // o iFood pede o telefone e o localizador na comanda
-            $l[] = ['t' => $ifood['telefone'] . ($ifood['localizador'] !== '' ? ' · localizador ' . $ifood['localizador'] : ''), 'e' => 'normal'];
+        if ($app !== null && $app['telefone'] !== '') {   // o app pede o telefone e o localizador na comanda
+            $l[] = ['t' => $app['telefone'] . ($app['localizador'] !== '' ? ' · localizador ' . $app['localizador'] : ''), 'e' => 'normal'];
         }
         if ($pedido['tipo'] === 'entrega') {
             $l[] = ['t' => trim($pedido['endereco_rua'] . ', ' . $pedido['endereco_numero'] . ($pedido['endereco_complemento'] ? ' · ' . $pedido['endereco_complemento'] : ''), ', '), 'e' => 'normal'];
@@ -79,12 +79,12 @@ final class Comanda
                 $l[] = ['t' => 'Ref.: ' . $pedido['endereco_referencia'], 'e' => 'normal'];
             }
         }
-        if ($ifood !== null) {
+        if ($app !== null) {
             if ($pedido['tipo'] === 'entrega') {
-                $l[] = ['t' => ($ifood['entregue_por'] ?? '') === 'IFOOD' ? 'Entregador do iFood' : 'Entrega da loja', 'e' => 'negrito'];
+                $l[] = ['t' => $app['entrega_da_plataforma'] ? 'Entregador do ' . $app['nome'] : 'Entrega da loja', 'e' => 'negrito'];
             }
-            if ($ifood['codigo_coleta'] !== '') {
-                $l[] = ['t' => 'Código de coleta: ' . $ifood['codigo_coleta'], 'e' => 'negrito'];
+            if ($app['codigo_coleta'] !== '') {
+                $l[] = ['t' => 'Código de coleta: ' . $app['codigo_coleta'], 'e' => 'negrito'];
             }
         }
 
@@ -121,7 +121,7 @@ final class Comanda
                 }
             }
             if (($item['observacoes'] ?? '') !== '') {
-                $l[] = ['t' => '  ' . ($ifood !== null ? '' : 'OBS: ') . $item['observacoes'], 'e' => 'negrito'];
+                $l[] = ['t' => '  ' . ($app !== null ? '' : 'OBS: ') . $item['observacoes'], 'e' => 'negrito'];
             }
         }
         if (($pedido['observacoes'] ?? '') !== '') {
@@ -130,8 +130,8 @@ final class Comanda
         }
 
         // ---- Valores (D122: sem cliente, telefone e resumo dos itens no fim; ficam a taxa, o total e o pagamento) ----
-        // D118: o total sai sempre (mesmo na comanda sem preço por item). No iFood, quem manda é o "pago ou cobrar".
-        if ($comPreco || $ifood === null) {
+        // D118: o total sai sempre (mesmo na comanda sem preço por item). No app, quem manda é o "pago ou cobrar".
+        if ($comPreco || $app === null) {
             $l[] = ['t' => '', 'e' => 'linha'];
             if ((int) $pedido['taxa_entrega_centavos'] > 0) {
                 $l[] = ['t' => 'Taxa de entrega', 'e' => 'normal', 'd' => self::reais((int) $pedido['taxa_entrega_centavos'])];
@@ -141,20 +141,20 @@ final class Comanda
             $l[] = ['t' => 'TOTAL', 'e' => 'destaque', 'd' => self::reais((int) $pedido['total_centavos'])];
         }
         // A forma de pagamento sai sempre, num quadro (D97): quem entrega ou serve precisa saber se leva a maquininha ou o troco.
-        if ($ifood === null) {
+        if ($app === null) {
             $l[] = ['t' => '', 'e' => 'espaco'];
             $l[] = ['t' => self::pagamentoEmDestaque($pedido), 'e' => 'caixa', 'a' => 'c'];
         }
-        // No iFood, "pago ou cobrar" sai sempre, mesmo na comanda sem preço: é o que evita cobrar duas vezes na porta.
-        if ($ifood !== null) {
+        // No app, "pago ou cobrar" sai sempre, mesmo na comanda sem preço: é o que evita cobrar duas vezes na porta.
+        if ($app !== null) {
             if (!$comPreco) {
                 $l[] = ['t' => '', 'e' => 'linha'];
             }
-            $aCobrar = (int) ($ifood['a_cobrar_centavos'] ?? $pedido['total_centavos']);
-            $l[] = ['t' => $ifood['pago_online'] ? 'PAGO ONLINE - NÃO COBRAR' : 'COBRAR ' . self::reais($aCobrar), 'e' => 'caixa', 'a' => 'c'];
-            $l[] = ['t' => (string) $ifood['pagamento_texto'], 'e' => 'pequeno', 'a' => 'c'];
-            // Cupom e quem paga (iFood ou loja): exigência da homologação do iFood.
-            foreach ($ifood['cupons'] ?? [] as $cupom) {
+            $aCobrar = (int) ($app['a_cobrar_centavos'] ?? $pedido['total_centavos']);
+            $l[] = ['t' => $app['pago_online'] ? 'PAGO ONLINE - NÃO COBRAR' : 'COBRAR ' . self::reais($aCobrar), 'e' => 'caixa', 'a' => 'c'];
+            $l[] = ['t' => (string) $app['pagamento_texto'], 'e' => 'pequeno', 'a' => 'c'];
+            // Cupom e quem paga (app ou loja): exigência da homologação do iFood.
+            foreach ($app['cupons'] ?? [] as $cupom) {
                 $l[] = ['t' => (string) $cupom, 'e' => 'pequeno', 'a' => 'c'];
             }
         }

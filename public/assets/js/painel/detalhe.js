@@ -74,14 +74,14 @@ function desenhar() {
       <div class="detalhe__selos">
         <span class="selo ${SELO_STATUS[p.status]}">${STATUS[p.status].rotulo}</span>
         <span class="selo">${icone(TIPOS[p.tipo].icone, 14)}${esc(rotuloDoTipo(p))}</span>
-        <span class="selo">${esc(ORIGENS[p.origem] ?? p.origem)}${p.ifood ? ` nº ${esc(p.ifood.display_id)}` : ''}</span>
-        ${p.ifood ? `<span class="selo">iFood: ${esc(p.ifood.rotulo)}${p.ifood.simulado ? ' (teste)' : ''}</span>` : ''}
+        <span class="selo">${esc(ORIGENS[p.origem] ?? p.origem)}${p.plataforma ? ` nº ${esc(p.plataforma.display_id)}` : ''}</span>
+        ${p.plataforma ? `<span class="selo">${esc(p.plataforma.nome)}: ${esc(p.plataforma.rotulo)}${p.plataforma.simulado ? ' (teste)' : ''}</span>` : ''}
         <span class="selo">${p.impresso_em ? `Impresso às ${hora(p.impresso_em)}` : 'Comanda não impressa'}</span>
       </div>
 
-      ${p.ifood?.falhas ? `<p class="detalhe__obs">${icone('alerta', 18)}<span><strong>O iFood não recebeu uma etapa deste pedido.</strong> Confira no Gestor de Pedidos do iFood (o motivo está na tela iFood).</span></p>` : ''}
-      ${p.ifood?.alerta ? `<p class="detalhe__obs">${icone('alerta', 18)}<span><strong>Atenção no iFood:</strong> ${esc(p.ifood.alerta)}</span></p>` : ''}
-      ${p.ifood && !p.ifood.confirmado && p.status === 'novo' ? `<p class="detalhe__obs">${icone('relogio', 18)}<span>Este pedido ainda não foi confirmado no iFood.${p.ifood.simulado ? '' : ' Sem confirmação em 8 minutos, o iFood cancela o pedido sozinho.'}</span></p>` : ''}
+      ${p.plataforma?.falhas ? `<p class="detalhe__obs">${icone('alerta', 18)}<span><strong>O ${esc(p.plataforma.nome)} não recebeu uma etapa deste pedido.</strong> Confira no app de pedidos do ${esc(p.plataforma.nome)} (o motivo está na tela ${esc(p.plataforma.nome)}).</span></p>` : ''}
+      ${p.plataforma?.alerta ? `<p class="detalhe__obs">${icone('alerta', 18)}<span><strong>Atenção no ${esc(p.plataforma.nome)}:</strong> ${esc(p.plataforma.alerta)}</span></p>` : ''}
+      ${p.plataforma && !p.plataforma.confirmado && p.status === 'novo' ? `<p class="detalhe__obs">${icone('relogio', 18)}<span>Este pedido ainda não foi confirmado no ${esc(p.plataforma.nome)}.${p.plataforma.simulado ? '' : ` Sem confirmação em ${p.plataforma.prazo_confirmacao_min} minutos, o ${esc(p.plataforma.nome)} cancela o pedido sozinho.`}</span></p>` : ''}
       ${p.observacoes ? `<p class="detalhe__obs">${icone('alerta', 18)}<span><strong>Observação do pedido:</strong> ${esc(p.observacoes)}</span></p>` : ''}
 
       <section class="detalhe__bloco">
@@ -94,11 +94,11 @@ function desenhar() {
               ${item.observacoes ? `<p class="detalhe__obs detalhe__obs--item">${icone('alerta', 16)}<span>${esc(item.observacoes)}</span></p>` : ''}
             </li>`).join('')}
         </ul>
-        ${(p.ifood?.cupons ?? []).map((cupom) => `<p class="detalhe__obs detalhe__obs--item">${icone('info', 16)}<span>${esc(cupom)}</span></p>`).join('')}
+        ${(p.plataforma?.cupons ?? []).map((cupom) => `<p class="detalhe__obs detalhe__obs--item">${icone('info', 16)}<span>${esc(cupom)}</span></p>`).join('')}
         <dl class="totais">
           <div><dt>Subtotal</dt><dd class="numero">${reais(p.subtotal_centavos)}</dd></div>
           ${p.tipo === 'entrega' ? `<div><dt>Taxa de entrega</dt><dd class="numero">${reais(p.taxa_entrega_centavos)}</dd></div>` : ''}
-          ${p.ifood?.taxas_adicionais_centavos ? `<div><dt>Taxas adicionais</dt><dd class="numero">${reais(p.ifood.taxas_adicionais_centavos)}</dd></div>` : ''}
+          ${p.plataforma?.taxas_adicionais_centavos ? `<div><dt>Taxas adicionais</dt><dd class="numero">${reais(p.plataforma.taxas_adicionais_centavos)}</dd></div>` : ''}
           <div class="totais__total"><dt>Total</dt><dd class="numero">${reais(p.total_centavos)}</dd></div>
         </dl>
       </section>
@@ -109,14 +109,14 @@ function desenhar() {
           <div><dt>Nome</dt><dd>${esc(p.cliente_nome)}</dd></div>
           ${zap ? `<div><dt>WhatsApp</dt><dd><a href="${esc(zap)}" target="_blank" rel="noopener">${esc(telefone(p.cliente_telefone))}</a></dd></div>` : ''}
           ${p.tipo === 'entrega' ? `<div><dt>Endereço</dt><dd>${esc(p.endereco_rua)}, ${esc(p.endereco_numero)}${p.endereco_complemento ? ` · ${esc(p.endereco_complemento)}` : ''}<br>${esc(p.endereco_bairro)}${p.endereco_referencia ? `<br>Ref.: ${esc(p.endereco_referencia)}` : ''}${p.entrega_lat !== null && p.entrega_lng !== null ? `<br><a href="${esc(linkDoPonto(p.entrega_lat, p.entrega_lng))}" target="_blank" rel="noopener">${icone('mapa', 14)} Ver o local marcado no mapa</a>` : ''}</dd></div>` : ''}
-          ${p.ifood?.telefone ? `<div><dt>Telefone (iFood)</dt><dd>${esc(p.ifood.telefone)}${p.ifood.localizador ? `, localizador ${esc(p.ifood.localizador)}` : ''}</dd></div>` : ''}
-          ${p.ifood?.codigo_coleta ? `<div><dt>Código de coleta</dt><dd>${esc(p.ifood.codigo_coleta)}</dd></div>` : ''}
-          ${p.ifood?.documento ? `<div><dt>CPF/CNPJ na nota</dt><dd>${esc(p.ifood.documento)}</dd></div>` : ''}
-          ${p.ifood ? `<div><dt>Pagamento</dt><dd>${esc(p.ifood.pagamento_texto)}<br><strong>${p.ifood.pago_online ? 'Não cobrar: já pago no iFood' : `Cobrar ${reais(p.ifood.a_cobrar_centavos ?? p.total_centavos)}`}</strong></dd></div>` : `<div><dt>Pagamento</dt><dd>${rotuloDoPagamento(p.pagamento, p.cartao_tipo)}${p.troco_para_centavos ? `, troco para ${reais(p.troco_para_centavos)} (levar ${reais(p.troco_para_centavos - p.total_centavos)})` : ''}</dd></div>`}
+          ${p.plataforma?.telefone ? `<div><dt>Telefone (${esc(p.plataforma.nome)})</dt><dd>${esc(p.plataforma.telefone)}${p.plataforma.localizador ? `, localizador ${esc(p.plataforma.localizador)}` : ''}</dd></div>` : ''}
+          ${p.plataforma?.codigo_coleta ? `<div><dt>Código de coleta</dt><dd>${esc(p.plataforma.codigo_coleta)}</dd></div>` : ''}
+          ${p.plataforma?.documento ? `<div><dt>CPF/CNPJ na nota</dt><dd>${esc(p.plataforma.documento)}</dd></div>` : ''}
+          ${p.plataforma ? `<div><dt>Pagamento</dt><dd>${esc(p.plataforma.pagamento_texto)}<br><strong>${p.plataforma.pago_online ? `Não cobrar: já pago no ${esc(p.plataforma.nome)}` : `Cobrar ${reais(p.plataforma.a_cobrar_centavos ?? p.total_centavos)}`}</strong></dd></div>` : `<div><dt>Pagamento</dt><dd>${rotuloDoPagamento(p.pagamento, p.cartao_tipo)}${p.troco_para_centavos ? `, troco para ${reais(p.troco_para_centavos)} (levar ${reais(p.troco_para_centavos - p.total_centavos)})` : ''}</dd></div>`}
         </dl>
       </section>
 
-      ${p.tipo === 'entrega' && !p.ifood && p.status !== 'cancelado' ? entregadorHtml(p) : ''}
+      ${p.tipo === 'entrega' && !p.plataforma && p.status !== 'cancelado' ? entregadorHtml(p) : ''}
 
       <section class="detalhe__bloco">
         <h3 class="detalhe__titulo">Histórico</h3>

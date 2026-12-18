@@ -605,8 +605,8 @@ final class EntregaService
         if ($pedido['tipo'] !== 'entrega') {
             throw new ErroHttp(409, 'nao_e_entrega', "O pedido {$n} não é de entrega (é " . ($pedido['tipo'] === 'retirada' ? 'retirada no balcão' : 'do salão') . ').');
         }
-        if (($pedido['ifood']['entregue_por'] ?? '') === 'IFOOD') {
-            throw new ErroHttp(409, 'entrega_ifood', "Quem entrega o pedido {$n} é o próprio iFood.");
+        if (($pedido['plataforma']['entrega_da_plataforma'] ?? false) === true) {
+            throw new ErroHttp(409, 'entrega_' . $pedido['origem'], "Quem entrega o pedido {$n} é o próprio {$pedido['plataforma']['nome']}.");
         }
         if ($pedido['status'] === 'cancelado') {
             throw new ErroHttp(409, 'pedido_cancelado', "O pedido {$n} foi cancelado.");
@@ -654,12 +654,12 @@ final class EntregaService
 
     /**
      * O endereço que o QR da comanda leva ("<site>/e/<codigo>"), ou null quando o pedido não vai com entregador da loja
-     * (retirada, salão, entrega feita pelo iFood, cancelado). O código é o aleatório do pedido: nada de dado pessoal.
+     * (retirada, salão, entrega feita pelo app, cancelado). O código é o aleatório do pedido: nada de dado pessoal.
      */
     public static function enderecoDoQr(array $pedido): ?string
     {
         if (($pedido['tipo'] ?? '') !== 'entrega' || ($pedido['status'] ?? '') === 'cancelado'
-            || (($pedido['ifood']['entregue_por'] ?? '') === 'IFOOD') || preg_match('/^[0-9a-f]{16}$/', (string) ($pedido['codigo'] ?? '')) !== 1) {
+            || (($pedido['plataforma']['entrega_da_plataforma'] ?? false) === true) || preg_match('/^[0-9a-f]{16}$/', (string) ($pedido['codigo'] ?? '')) !== 1) {
             return null;
         }
         return \App\Integrations\WhatsApp\WhatsApp::urlDoSite() . '/e/' . $pedido['codigo'];
@@ -704,8 +704,8 @@ final class EntregaService
      */
     public static function resumo(array $pedido): array
     {
-        $ifood = is_array($pedido['ifood'] ?? null) ? $pedido['ifood'] : null;
-        $fone = (string) ($ifood['telefone'] ?? '') !== '' ? (string) $ifood['telefone'] : (string) $pedido['cliente_telefone'];
+        $app = is_array($pedido['plataforma'] ?? null) ? $pedido['plataforma'] : null;
+        $fone = (string) ($app['telefone'] ?? '') !== '' ? (string) $app['telefone'] : (string) $pedido['cliente_telefone'];
         $digitos = preg_replace('/\D/', '', $fone) ?? '';
         $rua = trim((string) $pedido['endereco_rua']);
         $numero = trim((string) $pedido['endereco_numero']);
@@ -716,11 +716,12 @@ final class EntregaService
             'status' => $pedido['status'],
             'status_rotulo' => PedidoService::ROTULOS[$pedido['status']] ?? $pedido['status'],
             'origem' => $pedido['origem'],
+            'app' => $app['nome'] ?? null,   // pedido de app: telefone mascarado (sem botão de WhatsApp) e localizador do app
             'cliente' => [
                 'nome' => (string) $pedido['cliente_nome'],
                 'telefone' => $digitos,
                 'telefone_texto' => $digitos === '' ? '' : Comanda::telefone($digitos),
-                'localizador' => $ifood['localizador'] ?? null,   // o iFood mascara o telefone: o localizador completa a ligação
+                'localizador' => $app['localizador'] ?? null,   // o app mascara o telefone: o localizador completa a ligação
             ],
             'endereco' => [
                 'linha1' => trim($rua . ($numero !== '' ? ', ' . $numero : '')),
@@ -731,7 +732,7 @@ final class EntregaService
             'ponto' => $pedido['entrega_lat'] !== null && $pedido['entrega_lng'] !== null
                 ? ['lat' => (float) $pedido['entrega_lat'], 'lng' => (float) $pedido['entrega_lng']] : null,
             'distancia_km' => $pedido['entrega_km'] === null ? null : round((float) $pedido['entrega_km'], 1),
-            'cobranca' => self::cobranca($pedido, $ifood),
+            'cobranca' => self::cobranca($pedido, $app),
             'itens' => array_values(array_map(static fn (array $i): string => $i['quantidade'] . 'x ' . Avisos::nomeDoItem($i), $pedido['itens'] ?? [])),
             'observacoes' => trim(str_replace(PedidoService::TAXA_A_CONFIRMAR, '', (string) $pedido['observacoes'])),
             'taxa_a_confirmar' => str_starts_with((string) $pedido['observacoes'], PedidoService::TAXA_A_CONFIRMAR),
@@ -739,14 +740,14 @@ final class EntregaService
     }
 
     /** O que cobrar na porta, em uma frase. A maquininha vai com o entregador (cartão e Pix na porta, decidido em 11/12). */
-    private static function cobranca(array $pedido, ?array $ifood): array
+    private static function cobranca(array $pedido, ?array $app): array
     {
         $total = (int) $pedido['total_centavos'];
-        if ($ifood !== null) {
-            if ($ifood['pago_online'] ?? false) {
-                return ['forma' => 'pago', 'valor_centavos' => 0, 'troco_centavos' => null, 'texto' => 'Pago pelo iFood: não cobrar'];
+        if ($app !== null) {
+            if ($app['pago_online'] ?? false) {
+                return ['forma' => 'pago', 'valor_centavos' => 0, 'troco_centavos' => null, 'texto' => "Pago pelo {$app['nome']}: não cobrar", 'app' => $app['nome']];
             }
-            $total = (int) ($ifood['a_cobrar_centavos'] ?? $total);
+            $total = (int) ($app['a_cobrar_centavos'] ?? $total);
         }
         $valor = 'R$ ' . number_format($total / 100, 2, ',', '.');
         return match ($pedido['pagamento']) {

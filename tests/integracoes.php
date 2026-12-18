@@ -484,14 +484,25 @@ conferir('APP_KEY trocada: secret ilegível, modo simulado e aviso na tela', [$s
 Env::definir('APP_KEY', str_repeat('k', 64));
 $ifood->removerCredenciais();
 
+echo "\nPLATAFORMAS (bloco comum dos apps de entrega)\n";
+conferir('Pedido do iFood leva o bloco "plataforma" com o nome, o prazo e quem entrega; o bloco "ifood" é o mesmo', [
+    $doSimulador['plataforma']['nome'], $doSimulador['plataforma']['prazo_confirmacao_min'], $doSimulador['plataforma']['entrega_da_plataforma'],
+    $doSimulador['plataforma'] === $doSimulador['ifood'],
+], ['iFood', Ifood::PRAZO_CONFIRMACAO_MIN, $doSimulador['ifood']['entregue_por'] === 'IFOOD', true]);
+$doCardapio = $pedidos->porId($pedidoComum());
+conferir('Pedido do cardápio não tem bloco de plataforma', [$doCardapio['plataforma'], $doCardapio['ifood'], App\Integrations\Plataformas::eDePlataforma($doCardapio)], [null, null, false]);
+conferir('Condição SQL "fora dos apps" lista as origens dos apps', App\Integrations\Plataformas::sqlForaDosApps('p.origem'), "p.origem NOT IN ('ifood')");
+$resumoApp = App\Services\EntregaService::resumo($doSimulador);
+conferir('Resumo da entrega: pedido de app leva o nome do app (sem botão de WhatsApp)', [$resumoApp['app'], App\Services\EntregaService::resumo($doCardapio)['app']], ['iFood', null]);
+
 echo "\nCOMANDA EM LINHAS (o que o agente imprime)\n";
 $texto = static fn (array $linhas): string => implode("\n", array_map(static fn (array $l): string => $l['t'] . (isset($l['d']) ? ' | ' . $l['d'] : ''), $linhas));
 $doIfood = $texto(Comanda::linhas($doSimulador, ['nome_loja' => 'Família Massas', 'com_preco' => false]));
 conferir('Comanda do iFood: número do app e "pago online" mesmo sem preços', [str_contains($doIfood, 'iFood nº ' . $doSimulador['ifood']['display_id'] . ' (TESTE)'), str_contains($doIfood, 'PAGO ONLINE - NÃO COBRAR'), str_contains($doIfood, 'TOTAL')], [true, true, false]);
 conferir('Comanda do iFood: cupom com quem paga (exigência da homologação) e sem CPF impresso', [str_contains($doIfood, 'quem paga: iFood R$ 3,00, Loja R$ 2,00'), str_contains($doIfood, '12345678909')], [true, false]);
 $aCobrar = $doSimulador;
-$aCobrar['ifood']['pago_online'] = false;
-$aCobrar['ifood']['a_cobrar_centavos'] = 1234;
+$aCobrar['plataforma']['pago_online'] = false;   // a comanda lê o bloco comum dos apps
+$aCobrar['plataforma']['a_cobrar_centavos'] = 1234;
 conferir('Comanda do iFood a cobrar: o valor é o de payments.pending, não o total', str_contains($texto(Comanda::linhas($aCobrar, ['nome_loja' => 'X', 'com_preco' => false])), 'COBRAR R$ 12,34'), true);
 conferir('Comanda do iFood: código de coleta e quem entrega', [str_contains($doIfood, 'Código de coleta: '), str_contains($doIfood, 'Entregador do iFood')], [true, true]);
 $comum = $pedidos->porId($pedidoComum());

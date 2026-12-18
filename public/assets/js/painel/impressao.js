@@ -28,7 +28,7 @@ export function definirEstacaoAtiva(ativa) {
 
 // ---------- Comanda ----------
 /** D146: entrega da loja leva o QR que o entregador lê no app (o servidor desenha; o iframe espera a imagem antes de imprimir). */
-const levaQr = (pedido) => pedido.tipo === 'entrega' && pedido.status !== 'cancelado' && pedido.ifood?.entregue_por !== 'IFOOD' && /^[0-9a-f]{16}$/.test(pedido.codigo ?? '');
+const levaQr = (pedido) => pedido.tipo === 'entrega' && pedido.status !== 'cancelado' && !pedido.plataforma?.entrega_da_plataforma && /^[0-9a-f]{16}$/.test(pedido.codigo ?? '');
 
 /** HTML da comanda (só o conteúdo, dentro de <div class="comanda">). */
 export function comandaHtml(pedido, { largura = ajustes.comanda_largura_mm, comPreco = ajustes.comanda_mostra_preco, reimpressao = false } = {}) {
@@ -64,44 +64,44 @@ export function comandaHtml(pedido, { largura = ajustes.comanda_largura_mm, comP
   }).join('');
 
   const troco = pedido.pagamento !== 'dinheiro' ? '' : pedido.troco_para_centavos ? `, troco para ${reais(pedido.troco_para_centavos)}` : ', sem troco';
-  // Pedido do iFood: número do app, quem entrega, código de coleta e "pago ou cobrar" (sai mesmo na comanda sem preço).
-  const ifood = pedido.ifood;
-  const doIfood = ifood ? `
-      <p class="comanda__tipo">iFood nº ${esc(ifood.display_id)}${ifood.simulado ? ' (teste)' : ''}</p>
-      ${ifood.agendado_para ? `<p class="comanda__tipo">Agendado para ${dataHora(ifood.agendado_para)}</p>` : ''}` : '';
-  const ifoodCliente = ifood ? `
-        ${pedido.tipo === 'entrega' ? `<p><b>${ifood.entregue_por === 'IFOOD' ? 'Entregador do iFood' : 'Entrega da loja'}</b></p>` : ''}
-        ${ifood.codigo_coleta ? `<p><b>Código de coleta: ${esc(ifood.codigo_coleta)}</b></p>` : ''}` : '';
-  const ifoodPagamento = ifood ? `
+  // Pedido de app (iFood, 99Food): número do app, quem entrega, código de coleta e "pago ou cobrar" (sai mesmo na comanda sem preço).
+  const app = pedido.plataforma;
+  const doApp = app ? `
+      <p class="comanda__tipo">${esc(app.nome)} nº ${esc(app.display_id)}${app.simulado ? ' (teste)' : ''}</p>
+      ${app.agendado_para ? `<p class="comanda__tipo">Agendado para ${dataHora(app.agendado_para)}</p>` : ''}` : '';
+  const appCliente = app ? `
+        ${pedido.tipo === 'entrega' ? `<p><b>${app.entrega_da_plataforma ? `Entregador do ${esc(app.nome)}` : 'Entrega da loja'}</b></p>` : ''}
+        ${app.codigo_coleta ? `<p><b>Código de coleta: ${esc(app.codigo_coleta)}</b></p>` : ''}` : '';
+  const appPagamento = app ? `
       <div class="comanda__bloco">
-        <p class="comanda__tipo">${ifood.pago_online ? 'Pago online - não cobrar' : `Cobrar ${reais(ifood.a_cobrar_centavos ?? pedido.total_centavos)}`}</p>
-        <p class="comanda__via">${esc(ifood.pagamento_texto)}</p>
-        ${(ifood.cupons ?? []).map((cupom) => `<p class="comanda__via">${esc(cupom)}</p>`).join('')}
+        <p class="comanda__tipo">${app.pago_online ? 'Pago online - não cobrar' : `Cobrar ${reais(app.a_cobrar_centavos ?? pedido.total_centavos)}`}</p>
+        <p class="comanda__via">${esc(app.pagamento_texto)}</p>
+        ${(app.cupons ?? []).map((cupom) => `<p class="comanda__via">${esc(cupom)}</p>`).join('')}
       </div>` : '';
   return `
     <div class="comanda ${largura === 58 ? 'comanda--58' : ''} ${['gg', 'xg'].includes(ajustes.comanda_fonte) ? `comanda--${ajustes.comanda_fonte}` : ''}">
       <p class="comanda__loja">${esc(ajustes.nome_loja)}</p>
       <p class="comanda__numero">#${pedido.numero_dia || pedido.id}</p>
       ${pedido.editado_em ? `<p class="comanda__tipo">Pedido alterado · ${hora(pedido.editado_em)}</p>` : ''}
-      ${doIfood}
+      ${doApp}
       <p class="comanda__tipo">${esc(tipo)}</p>
       <p class="comanda__meta"><span>${dataHora(pedido.criado_em)}</span><span>${esc(ORIGENS[pedido.origem] ?? pedido.origem)}</span></p>
       <div class="comanda__bloco">
         <p class="comanda__cliente">${esc(pedido.cliente_nome)}</p>
-        ${!ifood && ['entrega', 'retirada'].includes(pedido.tipo) && pedido.cliente_telefone ? `<p>${esc(formatarTelefone(pedido.cliente_telefone))}</p>` : ''}
-        ${ifood?.telefone ? `<p>${esc(ifood.telefone)}${ifood.localizador ? ` · localizador ${esc(ifood.localizador)}` : ''}</p>` : ''}
-        ${endereco}${ifoodCliente}
+        ${!app && ['entrega', 'retirada'].includes(pedido.tipo) && pedido.cliente_telefone ? `<p>${esc(formatarTelefone(pedido.cliente_telefone))}</p>` : ''}
+        ${app?.telefone ? `<p>${esc(app.telefone)}${app.localizador ? ` · localizador ${esc(app.localizador)}` : ''}</p>` : ''}
+        ${endereco}${appCliente}
       </div>
       <div class="comanda__bloco">${itens}</div>
       ${pedido.observacoes ? `<div class="comanda__bloco"><p class="comanda__obs">OBS DO PEDIDO: ${esc(pedido.observacoes)}</p></div>` : ''}
-      ${comPreco || !ifood ? `
+      ${comPreco || !app ? `
       <div class="comanda__bloco">
         ${pedido.taxa_entrega_centavos ? `<p class="comanda__meta"><span>Taxa de entrega</span><span>${reais(pedido.taxa_entrega_centavos)}</span></p>`
           : (pedido.observacoes ?? '').startsWith('TAXA DE ENTREGA A CONFIRMAR') ? '<p class="comanda__meta"><span>Taxa de entrega</span><span>a confirmar</span></p>' : ''}
         <p class="comanda__total"><span>TOTAL</span><span>${reais(pedido.total_centavos)}</span></p>
       </div>` : ''}
-      ${ifood ? '' : `<p class="comanda__tipo">${pedido.pagamento === 'caixa' ? (pedido.tipo === 'local' ? 'Pagamento na mesa' : 'Pagamento na conta') : `Pagamento: ${esc(rotuloDoPagamento(pedido.pagamento, pedido.cartao_tipo))}${troco}`}</p>`}
-      ${ifoodPagamento}
+      ${app ? '' : `<p class="comanda__tipo">${pedido.pagamento === 'caixa' ? (pedido.tipo === 'local' ? 'Pagamento na mesa' : 'Pagamento na conta') : `Pagamento: ${esc(rotuloDoPagamento(pedido.pagamento, pedido.cartao_tipo))}${troco}`}</p>`}
+      ${appPagamento}
       ${levaQr(pedido) ? `<div class="comanda__qr"><img src="/api/admin/pedidos/${Number(pedido.id)}/qr" alt="" width="123" height="123"><p>Entregador: leia no app</p></div>` : ''}
       ${reimpressao ? `<p class="comanda__via">Reimpressão · ${hora(new Date().toISOString())}</p>` : ''}
     </div>`;
