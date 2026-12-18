@@ -108,6 +108,8 @@ export function comandaHtml(pedido, { largura = ajustes.comanda_largura_mm, comP
 }
 
 // ---------- Fila de impressão (uma comanda por vez) ----------
+/** Larguras de papel aceitas (AgenteImpressao::LARGURAS): cada uma tem o seu css/comanda-papel-{mm}.css. */
+const PAPEIS = [58, 72, 80, 100, 104];
 let fila = Promise.resolve();
 
 function imprimirHtml(html, largura) {
@@ -131,10 +133,11 @@ function imprimirHtml(html, largura) {
       // Rede de segurança: se o navegador não avisar que terminou, a fila segue mesmo assim.
       setTimeout(terminar, 15_000);
     });
-    // @page define o tamanho do papel; margem zero porque a térmica já tem a sua.
+    // O papel (@page com a largura e margem zero, porque a térmica já tem a sua) vem de um arquivo por largura: o iframe
+    // herda a CSP da página, que não aceita <style> no HTML (D164).
     quadro.srcdoc = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Comanda</title>
       <link rel="stylesheet" href="/assets/css/comanda.css">
-      <style>@page { size: ${largura}mm auto; margin: 0; } html, body { margin: 0; padding: 0; }</style>
+      <link rel="stylesheet" href="/assets/css/comanda-papel-${PAPEIS.includes(Number(largura)) ? Number(largura) : 80}.css">
       </head><body>${html}</body></html>`;
     document.body.append(quadro);
   });

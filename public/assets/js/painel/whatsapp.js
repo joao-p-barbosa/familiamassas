@@ -84,7 +84,7 @@ function conectorHtml(s) {
     ? `<p class="campo__ajuda">A última mensagem de cliente chegou em ${dataHora(c.ultima_recebida_em)} (há ${duracao(minutosDesde(c.ultima_recebida_em))}). Se a loja está aberta e os clientes estão escrevendo, o WhatsApp pode ter parado de entregar: no celular da loja, em Aparelhos conectados, desconecte este aparelho e leia o QR code novo.</p>` : '';
   const fila = c.pendentes > 0 ? `
     <p class="campo__ajuda">${plural(c.pendentes, 'aviso de pedido está esperando', 'avisos de pedido estão esperando')} para sair${c.fila_retida ? ' (retidos depois da queda)' : ''}. Avisos com mais de 30 minutos são descartados ao enviar.</p>
-    <div style="display: flex; gap: var(--e-2); flex-wrap: wrap;">
+    <div class="fila">
       ${c.fila_retida ? '<button type="button" class="botao botao--p" data-fila="liberar">Enviar pendentes</button>' : ''}
       <button type="button" class="botao botao--secundario botao--p" data-fila="descartar">Descartar</button>
     </div>` : '';
@@ -93,7 +93,7 @@ function conectorHtml(s) {
       <h2 class="bloco__titulo">WhatsApp por QR code <span class="selo ${c.estado === 'conectado' ? 'selo--sucesso' : 'selo--alerta'}">${ROTULO_CONECTOR[c.estado]}</span></h2>
       <p class="bloco__nota">${icone('info', 16)}<span>${esc(explicacao)}</span></p>
       ${c.estado === 'aguardando_qr' ? (c.qr
-        ? `<img src="${esc(c.qr)}" alt="QR code para conectar o WhatsApp da loja" width="280" height="280" style="background: #fff; padding: var(--e-2); border-radius: var(--raio-2);">`
+        ? `<img src="${esc(c.qr)}" alt="QR code para conectar o WhatsApp da loja" width="280" height="280" class="qr-whatsapp">`
         : '<p class="campo__ajuda">Gerando o QR code…</p>') : ''}
       ${c.estado === 'aguardando_qr' ? parearHtml() : ''}
       ${muda}
@@ -106,15 +106,15 @@ function parearHtml() {
   const codigoValido = pareamento.codigo && Date.now() < pareamento.ate;
   const codigo = codigoValido ? `${pareamento.codigo.slice(0, 4)}-${pareamento.codigo.slice(4)}` : '';
   return `
-    <form id="form-parear" class="campo" style="margin-top: var(--e-4);">
+    <form id="form-parear" class="campo mt-4">
       <span class="campo__rotulo">Ou conecte pelo número de telefone, sem QR code</span>
       <p class="campo__ajuda">Digite o número do celular da loja, com DDD, e peça o código. No celular: WhatsApp → Aparelhos conectados → Conectar um aparelho → <strong>Conectar com número de telefone</strong>, e digite o código que aparecer aqui.</p>
-      <div style="display: flex; gap: var(--e-2); flex-wrap: wrap; align-items: center;">
-        <input class="entrada" name="parear-telefone" type="tel" inputmode="tel" autocomplete="off" placeholder="(21) 99999-9999" value="${esc(pareamento.telefone)}" maxlength="20" aria-label="Número do celular da loja" style="max-width: 16rem;">
+      <div class="fila alinha-centro">
+        <input class="entrada entrada--media" name="parear-telefone" type="tel" inputmode="tel" autocomplete="off" placeholder="(21) 99999-9999" value="${esc(pareamento.telefone)}" maxlength="20" aria-label="Número do celular da loja">
         <button type="submit" class="botao botao--p" ${pareamento.pedindo ? 'disabled' : ''}>${pareamento.pedindo ? 'Pedindo…' : 'Gerar código'}</button>
       </div>
       ${pareamento.erro ? `<p class="campo__ajuda" role="alert">${esc(pareamento.erro)}</p>` : ''}
-      ${codigo ? `<p class="campo__ajuda">Código para digitar no celular (vale por poucos minutos):</p><code class="codigo" style="font-size: 2rem; letter-spacing: 0.15em;">${esc(codigo)}</code>` : ''}
+      ${codigo ? `<p class="campo__ajuda">Código para digitar no celular (vale por poucos minutos):</p><code class="codigo codigo--grande">${esc(codigo)}</code>` : ''}
     </form>`;
 }
 
@@ -210,7 +210,7 @@ function atividadeHtml(s) {
         <div><dt>Pedidos pelo WhatsApp hoje</dt><dd class="numero">${s.pedidos_whatsapp_hoje}</dd></div>
       </dl>
       ${s.fila.length ? `
-        <h3 class="detalhe__titulo" style="margin-top: var(--e-4);">Fila de avisos de status</h3>
+        <h3 class="detalhe__titulo mt-4">Fila de avisos de status</h3>
         <ul class="fila-avisos">${s.fila.map((a) => `
           <li ${a.desistiu ? 'data-erro' : ''}><strong>Pedido #${a.pedido_id}</strong> · ${esc(a.tipo)} · ${esc(a.telefone)} ·
             ${a.desistiu ? 'a fila desistiu' : `tentativa ${a.tentativas + 1} às ${hora(a.proxima_tentativa_em)}`}${a.ultimo_erro ? ` · ${esc(a.ultimo_erro)}` : ''}</li>`).join('')}</ul>` : ''}

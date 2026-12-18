@@ -41,11 +41,11 @@ $estilos = ['cardapio'];
 
     <div id="lista-cardapio" aria-busy="true">
       <!-- Estado de carregamento: aparece até o JavaScript desenhar o cardápio. -->
-      <div class="esqueleto esqueleto--cartao" style="height: 11rem;"></div>
-      <div class="esqueleto esqueleto--linha" style="width: 40%; margin-top: var(--e-8);"></div>
-      <div class="esqueleto esqueleto--cartao" style="margin-top: var(--e-4);"></div>
-      <div class="esqueleto esqueleto--cartao" style="margin-top: var(--e-3);"></div>
-      <div class="esqueleto esqueleto--cartao" style="margin-top: var(--e-3);"></div>
+      <div class="esqueleto esqueleto--cartao esqueleto--a11"></div>
+      <div class="esqueleto esqueleto--linha largura-40 mt-8"></div>
+      <div class="esqueleto esqueleto--cartao mt-4"></div>
+      <div class="esqueleto esqueleto--cartao mt-3"></div>
+      <div class="esqueleto esqueleto--cartao mt-3"></div>
     </div>
     <p class="nota-privacidade"><a href="/privacidade">Privacidade e seus dados</a></p>
   </main>
@@ -76,7 +76,7 @@ $estilos = ['cardapio'];
 </dialog>
 
 <noscript>
-  <p style="padding: 2rem; text-align: center;">Para ver o cardápio e pedir, ative o JavaScript do navegador.</p>
+  <p class="aviso-sem-js">Para ver o cardápio e pedir, ative o JavaScript do navegador.</p>
 </noscript>
 
 <script type="application/json" id="dados-cardapio"><?= json_embutido($dados) ?></script>

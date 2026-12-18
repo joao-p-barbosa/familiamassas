@@ -92,3 +92,13 @@
   border-radius: var(--raio-1);
   box-shadow: inset 0 0 0 1px var(--cor-borda-forte);
 }
+
+/* Amostras de tipografia e componentes, antes em style="..." (D164). */
+.guia__marca { font-size: var(--texto-9); }
+.guia__t-titulo { font-family: var(--fonte-titulo); font-size: var(--texto-8); }
+.guia__t-numero { font-size: var(--texto-6); font-weight: 800; }
+.guia__t-rotulo { font-weight: 650; }
+.guia__t-secundario { font-size: var(--texto-3); color: var(--cor-texto-2); }
+.guia__t-forte { font-weight: 700; }
+.guia__segmentado { min-width: min(22rem, 100%); }
+.guia__vazio { border: 1px dashed var(--cor-borda-forte); border-radius: var(--raio-2); }

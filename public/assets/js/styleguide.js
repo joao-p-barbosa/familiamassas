@@ -1,4 +1,5 @@
 // Guia de estilo: troca de tema ao vivo e demonstração da folha, do aviso e do contador.
+import './shared/estilo.js';   // D164
 import { $, delegar } from './shared/dom.js';
 import { abrirFolha } from './shared/folha.js';
 import { avisar } from './shared/avisos.js';

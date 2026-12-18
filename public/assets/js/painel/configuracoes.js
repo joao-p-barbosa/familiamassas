@@ -36,7 +36,7 @@ const linhaFaixa = (f = { ate_km: '', taxa_centavos: null }) => `
     <button type="button" class="botao botao--fantasma botao--icone" data-raio="tirar" aria-label="Tirar esta faixa">${icone('lixeira', 18)}</button>
   </div>`;
 
-const logoHtml = (caminho) => (caminho ? `<img src="${esc(caminho)}" alt="Logo atual" width="48" height="48" style="object-fit: contain;">` : '');
+const logoHtml = (caminho) => (caminho ? `<img src="${esc(caminho)}" alt="Logo atual" width="48" height="48" class="imagem-contida">` : '');
 
 function raioHtml(r) {
   const temPonto = r.lat !== null && r.lng !== null;
@@ -53,11 +53,11 @@ function raioHtml(r) {
       </div>
       <div id="raio-faixas">${r.faixas.map(linhaFaixa).join('')}</div>
       <div class="impressora__acoes"><button type="button" class="botao botao--secundario botao--p" data-raio="mais">${icone('mais', 16)}Adicionar faixa</button></div>
-      <fieldset class="campo" style="border: 0; padding: 0; margin: var(--e-3) 0 0;">
+      <fieldset class="campo campo--solto mt-3">
         <legend class="campo__rotulo">Mais longe que a última faixa</legend>
         <label class="escolha-simples"><input type="radio" name="raio_alem" value="nao" ${r.alem_centavos === null ? 'checked' : ''}><span>Não entregar</span></label>
         <label class="escolha-simples"><input type="radio" name="raio_alem" value="sim" ${r.alem_centavos !== null ? 'checked' : ''}><span>Entregar, com a taxa de</span></label>
-        <input class="entrada" name="raio_alem_taxa" inputmode="decimal" style="max-width: 9rem;" value="${dinheiro(r.alem_centavos)}" placeholder="Ex.: 12,00" aria-label="Taxa de quem está mais longe (R$)">
+        <input class="entrada entrada--curta" name="raio_alem_taxa" inputmode="decimal" value="${dinheiro(r.alem_centavos)}" placeholder="Ex.: 12,00" aria-label="Taxa de quem está mais longe (R$)">
       </fieldset>
       <span class="campo__erro" id="erro-entrega_raio" hidden></span>
     </section>`;
@@ -112,7 +112,7 @@ function horariosHtml() {
             <input class="entrada" type="time" value="${esc(fecha)}" data-dia="${d}" data-faixa="${f}" data-ponta="1" aria-label="${dia}: fecha às">
             <button type="button" class="botao botao--fantasma botao--icone" data-tirar-faixa="${d},${f}" aria-label="Tirar este horário de ${dia}">${icone('lixeira', 18)}</button>
           </div>`).join('')}
-        ${horarios[d].length < 3 ? `<button type="button" class="botao botao--fantasma botao--p" data-nova-faixa="${d}" style="justify-self: start;">${icone('mais', 16)}${horarios[d].length ? 'Outro horário' : 'Abrir neste dia'}</button>` : ''}
+        ${horarios[d].length < 3 ? `<button type="button" class="botao botao--fantasma botao--p alinha-inicio" data-nova-faixa="${d}">${icone('mais', 16)}${horarios[d].length ? 'Outro horário' : 'Abrir neste dia'}</button>` : ''}
       </div>
     </div>`).join('');
 }
@@ -131,7 +131,7 @@ function desenhar() {
         ${campo('endereco_loja', 'Endereço do restaurante', c.endereco_loja, { extra: 'maxlength="120"', ajuda: 'Aparece na retirada e é o destino do botão "Como chegar ao restaurante" (Google Maps). Escreva como numa busca: rua, número, bairro e cidade.' })}
         <div class="campo">
           <span class="campo__rotulo">Logo da loja</span>
-          <div class="impressora__acoes" style="align-items: center;">
+          <div class="impressora__acoes alinha-centro">
             <span id="logo-previa">${logoHtml(logo)}</span>
             <label class="botao botao--secundario botao--p">${icone('mais', 16)}Enviar a logo<input type="file" id="arquivo-logo" accept="image/png,image/jpeg,image/webp" class="so-leitor"></label>
             <button type="button" class="botao botao--fantasma botao--p" data-tirar-logo ${logo ? '' : 'hidden'}>Tirar a logo</button>
@@ -155,7 +155,7 @@ function desenhar() {
 
       <section class="bloco">
         <h2 class="bloco__titulo">Pedidos</h2>
-        <div style="display: grid;">
+        <div class="grade">
           ${liga('aceita_entrega', 'Entrega', c.aceita_entrega)}
           ${liga('aceita_retirada', 'Retirada na loja', c.aceita_retirada)}
           ${liga('aceita_mesa', 'Mesa (o cliente pede no restaurante, só com o nome)', c.aceita_mesa)}
@@ -165,7 +165,7 @@ function desenhar() {
         <div class="bloco__grade">
           ${campo('area_entrega', 'Área de entrega', c.area_entrega, { extra: 'maxlength="120"', ajuda: 'Texto que o cliente lê ao escolher entrega. A taxa vem das faixas de distância, logo abaixo.' })}
         </div>
-        <h3 class="campo__rotulo" style="margin-top: var(--e-5);">Capacidade da cozinha</h3>
+        <h3 class="campo__rotulo mt-5">Capacidade da cozinha</h3>
         <p class="bloco__nota">A previsão que o cliente vê é a hora em que o pedido fica pronto. Ela sai de uma linha do tempo da cozinha: os pratos entram na ordem dos pedidos e cada um ocupa uma boca pelo tempo de preparo dele (cadastrado em Cardápio › Massas e nos pratos da casa). Bebidas e sobremesas não contam. Quem chega depois não muda a previsão de quem já pediu; quando um pedido sai da cozinha, quem está atrás adianta.</p>
         <div class="bloco__grade">
           ${campo('cozinha_capacidade', 'Pratos ao mesmo tempo', c.cozinha_capacidade, { extra: 'inputmode="numeric"', ajuda: 'Quantos pratos a cozinha prepara juntos (bocas). 0 = sem limite.' })}
@@ -181,7 +181,7 @@ function desenhar() {
           ${TEMAS.map((t) => `
             <label class="tema">
               <input type="radio" name="tema" value="${t.id}" ${c.tema === t.id ? 'checked' : ''}>
-              <span class="tema__amostra" aria-hidden="true">${t.cores.map((cor) => `<span style="background: ${cor}"></span>`).join('')}</span>
+              <span class="tema__amostra" aria-hidden="true">${t.cores.map((cor) => `<span data-fundo="${cor}"></span>`).join('')}</span>
               <span>${t.nome}</span>
             </label>`).join('')}
         </fieldset>

@@ -1,0 +1,3 @@
+/* Papel de 104 mm da impressão da comanda (impressao.js). Arquivo e não <style>, por causa da CSP (D164). */
+@page { size: 104mm auto; margin: 0; }
+html, body { margin: 0; padding: 0; }

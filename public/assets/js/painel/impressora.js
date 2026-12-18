@@ -246,12 +246,12 @@ function ajustesHtml(s) {
         </details>
         <label class="interruptor"><input type="checkbox" name="com_preco" ${j.com_preco ? 'checked' : ''}><span class="interruptor__trilho"></span><span>Imprimir preços e pagamento na comanda</span></label>
         <p class="campo__ajuda">No pedido do iFood, “pago online” ou “cobrar” sai sempre, mesmo sem os preços.</p>
-        <p class="campo__rotulo" style="margin-top: var(--e-3);">Imprimir sozinho os pedidos de</p>
-        <div style="display: grid;">
+        <p class="campo__rotulo mt-3">Imprimir sozinho os pedidos de</p>
+        <div class="grade">
           ${ORIGENS.map(([valor, rotulo]) => `<label class="interruptor"><input type="checkbox" name="origens" value="${valor}" ${j.origens.includes(valor) ? 'checked' : ''}><span class="interruptor__trilho"></span><span>${rotulo}</span></label>`).join('')}
         </div>
         <p class="campo__ajuda">Desligado: o pedido entra no quadro sem comanda (dá para imprimir pelo botão “Imprimir” do pedido).</p>
-        <div class="impressora__acoes" style="margin-top: var(--e-3);">
+        <div class="impressora__acoes mt-3">
           <button type="submit" class="botao">Salvar ajustes</button>
           <span class="barra-salvar__nota" id="nota-impressora" role="status"></span>
         </div>
@@ -276,7 +276,7 @@ function maisHtml(s) {
       </div>
       <div class="comanda-previa" id="comanda-previa" hidden></div>
       ${a.tem_codigo ? `
-      <h3 class="detalhe__titulo" style="margin-top: var(--e-4);">Desligar o programa da impressora</h3>
+      <h3 class="detalhe__titulo mt-4">Desligar o programa da impressora</h3>
       <p class="campo__ajuda">O programa instalado para de imprimir (use se trocar de computador). Para ligar de novo, baixe o programa outra vez.</p>
       <div class="impressora__acoes"><button type="button" class="botao botao--perigo-suave botao--p" data-impressora="revogar">Desligar o programa</button></div>` : ''}
     </details>`;
@@ -496,7 +496,7 @@ async function responder(resposta) {
 function testeHtml() {
   if (!teste) return '';
   const marca = { ok: 'check', erro: 'fechar', espera: 'relogio', pendente: 'menos' };
-  return `<ul class="checagem" style="margin-top: var(--e-3);">${teste.passos.map((p) => `
+  return `<ul class="checagem mt-3">${teste.passos.map((p) => `
     <li ${p.estado === 'ok' ? 'data-ok' : ''} ${p.estado === 'erro' ? 'data-erro' : ''}>
       <span class="checagem__marca">${icone(marca[p.estado] ?? 'menos', 14)}</span>
       <span class="checagem__texto"><span>${esc(p.texto)}</span>${p.dica ? `<span class="campo__ajuda">${esc(p.dica)}</span>` : ''}</span>

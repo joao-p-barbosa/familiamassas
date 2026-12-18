@@ -77,7 +77,7 @@ function metaDe(r) {
 
 function figuraDe(r) {
   if (aba === 'itens') return r.imagem ? `<img class="miniatura" src="${esc(miniatura(r.imagem))}" alt="" width="48" height="48" loading="lazy">` : `<span class="miniatura">${icone('imagem', 20)}</span>`;
-  if (aba === 'molhos') return `<span class="miniatura miniatura--cor" style="background: ${esc(r.cor)}"></span>`;
+  if (aba === 'molhos') return `<span class="miniatura miniatura--cor" data-fundo="${esc(r.cor)}"></span>`;
   return '';
 }
 
@@ -296,7 +296,7 @@ function camposDoRecurso(recurso, r) {
         ${campoTexto('descricao', 'Descrição', r?.descricao, { extra: 'maxlength="160"', opcional: true })}
         ${campoSelecao('categoria_id', 'Categoria', dados.categorias.map((c) => [c.id, c.nome]), r?.categoria_id)}
         ${campoSelecao('tipo', 'Tipo', [['padrao', 'Padrão: preço fixo (refrigerante, doce, prato pronto)'], ['customizavel', 'Customizável: o cliente escolhe as opções']], tipo)}
-        <fieldset class="campo" data-so-customizavel style="border: 0; padding: 0; margin: 0;" ${tipo === 'customizavel' ? '' : 'hidden'}>
+        <fieldset class="campo campo--solto" data-so-customizavel ${tipo === 'customizavel' ? '' : 'hidden'}>
           <legend class="campo__rotulo">O que o cliente escolhe</legend>
           <span class="campo__ajuda">Ligue só os grupos que fazem parte deste item. No “Monte sua massa”, todos; num açaí, por exemplo, só Tamanho e os grupos de coberturas.</span>
           <div class="formulario__marcar">
@@ -306,7 +306,7 @@ function camposDoRecurso(recurso, r) {
         </fieldset>
         <div data-preco-unico>${campoPreco('preco_centavos', tipo === 'customizavel' ? 'Preço base (R$)' : 'Preço (R$)', r?.preco_centavos || null,
           tipo === 'customizavel' ? 'O acréscimo da massa, dos molhos e dos ingredientes com preço soma a ele.' : '')}</div>
-        <fieldset class="campo" data-preco-tamanhos style="border: 0; padding: 0; margin: 0;">
+        <fieldset class="campo campo--solto" data-preco-tamanhos>
           <legend class="campo__rotulo">Preço base por tamanho (R$)</legend>
           <div class="formulario__par">
             ${dados.tamanhos.filter((t) => t.estado !== 'oculto' || precoDe(t) !== undefined).map((t) => `

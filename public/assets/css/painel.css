@@ -4429,3 +4429,10 @@ label.comanda-forma {
 .central__historico .indicadores {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.75rem), 1fr));
 }
+
+/* Ajustes de telas do painel, antes em style="..." (D164). */
+.entrada--curta { max-width: 9rem; }
+.entrada--media { max-width: 16rem; }
+.formulario--estreito { max-width: 28rem; }
+.qr-whatsapp { background: #fff; padding: var(--e-2); border-radius: var(--raio-2); }
+.codigo--grande { font-size: 2rem; letter-spacing: 0.15em; }

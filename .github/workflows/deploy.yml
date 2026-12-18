@@ -46,6 +46,12 @@ jobs:
           done < <(find . -name '*.php' -not -path './conector/*' -not -path './.git/*' -print0)
           exit $falhou
 
+      # O CI não tem .env: um .env de teste, com uma APP_KEY sorteada a cada execução, assina links e cifra segredos nos
+      # testes. Sem ela a suíte de regras parava no meio (D164). No .env, e não no ambiente do processo, porque um teste
+      # apaga a chave em memória para conferir o "sem APP_KEY" e o valor do processo voltaria por trás.
+      - name: .env de teste
+        run: echo "APP_KEY=$(php -r 'echo bin2hex(random_bytes(32));')" > .env
+
       - name: Regras (SQLite)
         run: php tests/regras.php
 

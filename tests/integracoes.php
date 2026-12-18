@@ -7,6 +7,13 @@ declare(strict_types=1);
 
 require dirname(__DIR__) . '/src/bootstrap.php';
 
+// Erro não tratado no meio da suíte: o tratador do sistema mostraria a página de erro e sairia com código 0, e o CI daria
+// a suíte por aprovada sem ter rodado o resto (aconteceu até a D164). Aqui a suíte para com código 1 e diz onde parou.
+set_exception_handler(static function (Throwable $e): void {
+    fwrite(STDERR, "\nA SUÍTE PAROU NO MEIO: " . get_class($e) . ': ' . $e->getMessage() . ' em ' . $e->getFile() . ':' . $e->getLine() . "\n");
+    exit(1);
+});
+
 use App\Core\Banco;
 use App\Core\Env;
 use App\Integrations\Ifood\Ifood;

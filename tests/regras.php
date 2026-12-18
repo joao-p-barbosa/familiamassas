@@ -6,6 +6,13 @@ declare(strict_types=1);
 
 require dirname(__DIR__) . '/src/bootstrap.php';
 
+// Erro não tratado no meio da suíte: o tratador do sistema mostraria a página de erro e sairia com código 0, e o CI daria
+// a suíte por aprovada sem ter rodado o resto (aconteceu até a D164). Aqui a suíte para com código 1 e diz onde parou.
+set_exception_handler(static function (Throwable $e): void {
+    fwrite(STDERR, "\nA SUÍTE PAROU NO MEIO: " . get_class($e) . ': ' . $e->getMessage() . ' em ' . $e->getFile() . ':' . $e->getLine() . "\n");
+    exit(1);
+});
+
 use App\Core\Banco;
 use App\Core\Env;
 use App\Core\ErroHttp;
@@ -3240,6 +3247,53 @@ conferir('Conectar pelo número: o telefone vira só dígitos com o 55 na frente
     App\Integrations\WhatsApp\Conector::telefoneDoPareamento(''),
 ], ['5521999999999', '5521999999999', '552133334444', null, null]);
 (new ConfigRepository())->salvar(['funcionamento' => 'fechada']);
+
+echo "\nCSP VALENDO: NADA INLINE NAS PÁGINAS (D164)\n";
+// A CSP bloqueia style="...", <style>, <script> com código e onclick=. Uma volta disso só apareceria no navegador, em
+// produção: esta varredura pega antes. Valor que vem do dado vai em data-fundo / data-largura (shared/estilo.js).
+$arquivosDeTela = array_merge(glob(RAIZ . '/src/Views/*.php'), glob(RAIZ . '/src/Views/*/*.php'),
+    glob(RAIZ . '/public/assets/js/*.js'), glob(RAIZ . '/public/assets/js/*/*.js'));
+$inline = [];
+foreach ($arquivosDeTela as $arquivo) {
+    $codigo = (string) file_get_contents($arquivo);
+    $semComentario = preg_replace('~^\s*(//|\*|/\*).*$~m', '', $codigo);   // explicação em comentário pode citar style="..."
+    $padroes = [
+        'style=' => '~\sstyle\s*=\s*["\'\\\\]~i',
+        '<style' => '~<style[\s>]~i',
+        'on…=' => '~<[a-z][^>]*\son(click|load|error|change|input|submit|focus|blur|key\w+|mouse\w+)\s*=~i',
+        'javascript:' => '~javascript:~i',
+        '<script> com código' => '~<script(?![^>]*(\ssrc=|\stype="application/json"))[^>]*>~i',
+        "setAttribute('style')" => '~setAttribute\(\s*[\'"]style~i',
+    ];
+    foreach ($padroes as $nome => $padrao) {
+        if (preg_match($padrao, $semComentario)) {
+            $inline[] = str_replace(RAIZ . '/', '', $arquivo) . " ($nome)";
+        }
+    }
+}
+$vendorComStyle = array_values(array_filter(glob(RAIZ . '/public/assets/vendor/*/*.js'), static fn (string $a): bool => (bool) preg_match('~setAttribute\(\s*[\'"]style~i', (string) file_get_contents($a))));
+conferir('Bibliotecas de vendor/ sem setAttribute("style") (o GSAP tem um ajuste nosso, vendor/gsap/LEIA.md)', $vendorComStyle, []);
+conferir('Nenhuma tela nem script usa style="...", <style>, on…=, javascript: ou <script> com código', $inline, []);
+$csp = App\Core\Resposta::CSP;
+$diretivas = [];
+foreach (array_filter(array_map('trim', explode(';', $csp))) as $parte) {
+    $pedacos = preg_split('/\s+/', $parte);
+    $diretivas[array_shift($pedacos)] = $pedacos;
+}
+conferir('CSP: script e style só do próprio site, sem unsafe-inline nem unsafe-eval', [$diretivas['script-src'], $diretivas['style-src'], str_contains($csp, 'unsafe')], [["'self'"], ["'self'"], false]);
+conferir('CSP: ninguém põe o site num iframe, sem plugins e sem trocar a base dos links', [$diretivas['frame-ancestors'], $diretivas['object-src'], $diretivas['base-uri']], [["'none'"], ["'none'"], ["'self'"]]);
+$hostsUsados = [];
+foreach (glob(RAIZ . '/public/assets/js/*/*.js') as $arquivo) {
+    preg_match_all('~fetch\(\s*`?[\'"]?(https://[a-z0-9.-]+)~i', (string) file_get_contents($arquivo), $achados);
+    $hostsUsados = array_merge($hostsUsados, $achados[1]);
+}
+conferir('CSP: todo endereço externo que o navegador consulta está liberado no connect-src', array_values(array_diff(array_unique($hostsUsados), $diretivas['connect-src'])), []);
+$papeis = array_map(static fn (int $mm): bool => is_file(RAIZ . "/public/assets/css/comanda-papel-{$mm}.css"), App\Integrations\Impressao\AgenteImpressao::LARGURAS);
+conferir('Comanda: cada largura de papel aceita tem o seu CSS de @page (no lugar do <style> que a CSP barra)', array_unique($papeis), [true]);
+preg_match('~const PAPEIS = \[([^\]]*)\]~', (string) file_get_contents(RAIZ . '/public/assets/js/painel/impressao.js'), $papeisJs);
+conferir('Comanda: impressao.js conhece as mesmas larguras do servidor', array_map('intval', explode(',', $papeisJs[1] ?? '')), App\Integrations\Impressao\AgenteImpressao::LARGURAS);
+$nginx = (string) file_get_contents(RAIZ . '/deploy/vps/nginx/default.conf');
+conferir('A CSP mora só no PHP: o Nginx não manda outra por cima', preg_match('~add_header\s+Content-Security-Policy~i', $nginx), 0);
 
 echo "\nATUALIZAÇÃO DO BANCO (migrações)\n";
 if ($emPg) {

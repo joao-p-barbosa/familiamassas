@@ -168,7 +168,7 @@ function ultimosHtml(s) {
         <tbody>${s.ultimos.map(linha).join('')}</tbody></table></div>` : '<p class="campo__ajuda">Nenhum pedido do iFood ainda.</p>'}
       ${s.acoes_pendentes ? `<p class="campo__ajuda">${s.acoes_pendentes} etapa(s) esperando para ir ao iFood (nova tentativa sozinha).</p>` : ''}
       ${s.acoes_com_falha.length ? `
-        <h3 class="detalhe__titulo" style="margin-top: var(--e-4);">Etapas que o iFood não recebeu</h3>
+        <h3 class="detalhe__titulo mt-4">Etapas que o iFood não recebeu</h3>
         <ul class="fila-avisos">${s.acoes_com_falha.map((f) => `
           <li data-erro><strong>Pedido #${f.pedido_id}</strong> · ${esc(ACOES[f.acao] ?? f.acao)} · ${dataHora(f.em)}${f.erro ? ` · ${esc(f.erro)}` : ''}</li>`).join('')}</ul>
         <p class="campo__ajuda">Faça essa etapa no Gestor de Pedidos do iFood para o cliente não ficar sem resposta.</p>` : ''}

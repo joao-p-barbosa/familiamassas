@@ -20,7 +20,7 @@ function desenhar() {
       <div class="cadastro__topo">
         <p class="cadastro__nota">Pela LGPD, o cliente pode pedir uma cópia dos dados dele ou que eles sejam apagados. Confira que o pedido vem do próprio número (pelo WhatsApp da loja), procure aqui e responda em até 15 dias.</p>
       </div>
-      <form class="formulario" id="form-privacidade" novalidate style="max-width: 28rem;">
+      <form class="formulario formulario--estreito" id="form-privacidade" novalidate>
         <label class="campo">
           <span class="campo__rotulo">WhatsApp do cliente</span>
           <input class="entrada" type="tel" name="telefone" inputmode="numeric" placeholder="(11) 91234-5678" autocomplete="off" aria-describedby="erro-telefone" required>
@@ -39,7 +39,7 @@ function resultadoHtml(d) {
   }
   const nome = d.cadastro[0]?.nome ?? d.pedidos.at(-1)?.cliente_nome ?? '';
   return `
-    <section class="bloco" style="margin-top: var(--e-6);">
+    <section class="bloco mt-6">
       <h2 class="bloco__titulo">${esc(nome || formatarTelefone(d.telefones[0]))}</h2>
       <ul class="lista-simples">
         <li>${plural(d.pedidos.length, 'pedido', 'pedidos')}${d.pedidos.length ? ` (o último em ${esc(dataHora(d.pedidos.at(-1).criado_em))})` : ''}</li>
@@ -48,16 +48,16 @@ function resultadoHtml(d) {
         ${d.respostas_da_ia ? `<li>${plural(d.respostas_da_ia, 'resposta do assistente registrada', 'respostas do assistente registradas')} (só o custo, sem o texto)</li>` : ''}
       </ul>
       ${d.pedidos.length ? `
-        <details style="margin-top: var(--e-3);">
+        <details class="mt-3">
           <summary>Ver os pedidos</summary>
           <ul class="lista-simples">${d.pedidos.map((p) => `<li>#${p.id} · ${esc(dataHora(p.criado_em))} · ${reais(p.total_centavos)}${p.endereco_rua ? ` · ${esc(p.endereco_rua)}, ${esc(p.endereco_numero ?? '')}` : ''}</li>`).join('')}</ul>
         </details>` : ''}
-      ${d.pedidos_em_andamento ? `<p class="campo__erro" style="margin-top: var(--e-3);">${plural(d.pedidos_em_andamento, 'pedido em andamento', 'pedidos em andamento')}: conclua ou cancele antes de apagar.</p>` : ''}
-      <div style="display: flex; gap: var(--e-3); flex-wrap: wrap; margin-top: var(--e-5);">
+      ${d.pedidos_em_andamento ? `<p class="campo__erro mt-3">${plural(d.pedidos_em_andamento, 'pedido em andamento', 'pedidos em andamento')}: conclua ou cancele antes de apagar.</p>` : ''}
+      <div class="fila fila--3 mt-5">
         <button type="button" class="botao botao--secundario" data-baixar>${icone('seta-baixo', 18)}Baixar os dados (arquivo)</button>
         <button type="button" class="botao botao--perigo" data-apagar ${d.pedidos_em_andamento ? 'disabled' : ''}>${icone('lixeira', 18)}Apagar os dados</button>
       </div>
-      <p class="campo__ajuda" style="margin-top: var(--e-2);">Apagar tira nome, telefone, endereço e observações dos pedidos (itens e valores ficam para o faturamento) e apaga o cadastro, a conversa e as mensagens. Não dá para desfazer.</p>
+      <p class="campo__ajuda mt-2">Apagar tira nome, telefone, endereço e observações dos pedidos (itens e valores ficam para o faturamento) e apaga o cadastro, a conversa e as mensagens. Não dá para desfazer.</p>
     </section>`;
 }
 

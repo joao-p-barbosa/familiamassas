@@ -40,15 +40,15 @@ $cores = [
   <section class="guia__secao" aria-labelledby="g-marca">
     <h2 id="g-marca">Marca e tipografia</h2>
     <div class="guia__linha">
-      <span class="marca" style="font-size: var(--texto-9)"><?= e($loja['nome']) ?></span>
+      <span class="marca guia__marca"><?= e($loja['nome']) ?></span>
     </div>
     <div class="guia__tipos">
-      <p style="font-family: var(--fonte-titulo); font-size: var(--texto-8)">Young Serif: títulos e nome da loja</p>
-      <p style="font-size: var(--texto-6); font-weight: 800">Hanken Grotesk 800: números e títulos do painel</p>
-      <p style="font-weight: 650">Hanken Grotesk 650: rótulos e botões</p>
+      <p class="guia__t-titulo">Young Serif: títulos e nome da loja</p>
+      <p class="guia__t-numero">Hanken Grotesk 800: números e títulos do painel</p>
+      <p class="guia__t-rotulo">Hanken Grotesk 650: rótulos e botões</p>
       <p>Hanken Grotesk 400: texto corrido. Penne, bolonhesa, frango desfiado, muçarela e manjericão.</p>
-      <p style="font-size: var(--texto-3); color: var(--cor-texto-2)">Texto secundário (14 px): 400 g · 4 ingredientes inclusos</p>
-      <p class="numero" style="font-weight: 700">R$ 31,90 · R$ 4,00 · 12 min (algarismos de largura igual)</p>
+      <p class="guia__t-secundario">Texto secundário (14 px): 400 g · 4 ingredientes inclusos</p>
+      <p class="numero guia__t-forte">R$ 31,90 · R$ 4,00 · 12 min (algarismos de largura igual)</p>
     </div>
   </section>
 
@@ -58,7 +58,7 @@ $cores = [
     <h3><?= e($grupo) ?></h3>
     <div class="guia__cores">
       <?php foreach ($lista as $cor): ?>
-      <div class="guia__cor"><span style="background: var(--cor-<?= $cor ?>)"></span><code>--cor-<?= $cor ?></code></div>
+      <div class="guia__cor"><span data-fundo="var(--cor-<?= $cor ?>)"></span><code>--cor-<?= $cor ?></code></div>
       <?php endforeach; ?>
     </div>
     <?php endforeach; ?>
@@ -115,7 +115,7 @@ $cores = [
       </fieldset>
     </div>
     <div class="guia__linha">
-      <fieldset class="segmentado" aria-label="Tipo de pedido" style="min-width: min(22rem, 100%)">
+      <fieldset class="segmentado guia__segmentado" aria-label="Tipo de pedido">
         <label class="segmentado__item"><input type="radio" name="g-tipo" checked><span>Entrega</span></label>
         <label class="segmentado__item"><input type="radio" name="g-tipo"><span>Retirada</span></label>
         <label class="segmentado__item"><input type="radio" name="g-tipo"><span>Comer aqui</span></label>
@@ -166,11 +166,11 @@ $cores = [
     </div>
     <div class="guia__grade">
       <div>
-        <div class="esqueleto esqueleto--linha" style="width: 45%"></div>
-        <div class="esqueleto esqueleto--cartao" style="margin-top: var(--e-3)"></div>
-        <div class="esqueleto esqueleto--cartao" style="margin-top: var(--e-3)"></div>
+        <div class="esqueleto esqueleto--linha largura-45"></div>
+        <div class="esqueleto esqueleto--cartao mt-3"></div>
+        <div class="esqueleto esqueleto--cartao mt-3"></div>
       </div>
-      <div class="vazio" style="border: 1px dashed var(--cor-borda-forte); border-radius: var(--raio-2)">
+      <div class="vazio guia__vazio">
         <p class="vazio__titulo">Seu pedido está vazio</p>
         <p>Monte um prato ou escolha um item do cardápio.</p>
         <button type="button" class="botao">Montar meu prato</button>

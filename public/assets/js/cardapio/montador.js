@@ -135,7 +135,7 @@ function desenharPasso(direcao) {
   $('#montador-titulo').textContent = m.passo === 0 && passo.id !== 'massa' && passo.id !== 'final' ? `${m.item.nome}: ${passo.titulo.toLowerCase()}` : passo.titulo;
 
   const corpo = $('#montador-corpo');
-  corpo.innerHTML = `<div class="montador__conteudo" style="--dir: ${direcao}">${CONTEUDO[passo.id]()}</div>`;
+  corpo.innerHTML = `<div class="montador__conteudo" data-dir="${direcao}">${CONTEUDO[passo.id]()}</div>`;
   corpo.scrollTop = 0;
   $('#montador-voltar').hidden = m.passo === 0;
   atualizar();
@@ -207,7 +207,7 @@ const CONTEUDO = {
       ${estado.cardapio.molhos.map((x) => `
         <label class="opcao opcao--caixa opcao--figura">
           <input class="opcao__entrada" type="checkbox" name="molho" value="${x.id}" ${m.escolha.molho_ids.includes(x.id) ? 'checked' : ''} ${disponivel(x) ? '' : 'disabled'}>
-          ${marca}<span class="opcao__figura bolinha" style="background: ${esc(x.cor)}" aria-hidden="true"></span>
+          ${marca}<span class="opcao__figura bolinha" data-fundo="${esc(x.cor)}" aria-hidden="true"></span>
           <span class="opcao__corpo">
             <span class="opcao__titulo">${esc(x.nome)}</span>
             ${x.descricao ? `<span class="opcao__descricao">${esc(x.descricao)}</span>` : ''}
