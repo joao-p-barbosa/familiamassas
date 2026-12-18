@@ -343,7 +343,19 @@ final class PedidoRepository
         // Pedido de app (iFood, 99Food): número do app, pagamento online, localizador e código de coleta (D76).
         $daPlataforma = \App\Integrations\Plataformas::dadosDosPedidos($pedidos);
 
-        return array_map(static function (array $p) use ($itens, $historico, $linhasDeTempo, $comHistorico, $contas, $daPlataforma): array {
+        // Entrega na rota do motoboy (D167): a última parada do pedido. O quadro deixa a entrega "pronta" ou na rua só com o
+        // app do entregador; com ocorrência ou com a rota encerrada, ela volta para a loja decidir.
+        $paradas = [];
+        $entregas = array_values(array_map(static fn (array $p): int => (int) $p['id'], array_filter($pedidos, static fn (array $p): bool => $p['tipo'] === 'entrega')));
+        if ($entregas !== []) {
+            $sql = $pdo->prepare('SELECT pedido_id, status, ativa FROM rota_paradas WHERE pedido_id IN (' . implode(', ', array_fill(0, count($entregas), '?')) . ') ORDER BY id');
+            $sql->execute($entregas);
+            foreach ($sql as $rp) {
+                $paradas[(int) $rp['pedido_id']] = ['status' => $rp['status'], 'ativa' => (int) $rp['ativa'] === 1];
+            }
+        }
+
+        return array_map(static function (array $p) use ($itens, $historico, $linhasDeTempo, $comHistorico, $contas, $daPlataforma, $paradas): array {
             $id = (int) $p['id'];
             foreach (['id', 'cliente_id', 'atendimento_id', 'criado_por', 'troco_para_centavos', 'subtotal_centavos', 'taxa_entrega_centavos', 'total_centavos', 'previsao_minutos', 'numero_dia', 'entregador_id'] as $coluna) {
                 $p[$coluna] = $p[$coluna] === null ? null : (int) $p[$coluna];
@@ -358,6 +370,7 @@ final class PedidoRepository
             $p['conta_aberta'] = $p['atendimento_id'] === null ? null : ($contas[$p['atendimento_id']] ?? false);
             $p['plataforma'] = $daPlataforma[$id] ?? null;
             $p['ifood'] = $p['origem'] === 'ifood' ? $p['plataforma'] : null;   // a tela e os testes do iFood leem por este nome
+            $p['rota_parada'] = $paradas[$id] ?? null;
             // Tempo em "Novo" + "Em preparo" (regra das cores do cartão): o navegador soma o período que ainda está aberto.
             $tempo = TempoDePreparo::calcular($linhasDeTempo[$id] ?? []);
             $p['producao_acumulado_s'] = $tempo['acumulado_s'];

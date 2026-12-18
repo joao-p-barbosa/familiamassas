@@ -5,7 +5,7 @@ import { reais, hora, telefone } from '../shared/formato.js';
 import { api } from '../shared/api.js';
 import { abrirFolha, fecharFolha } from '../shared/folha.js';
 import { avisar } from '../shared/avisos.js';
-import { FLUXOS, STATUS, ACAO_PARA, TIPOS, ORIGENS, rotuloDoPagamento, encerrado, proximaEtapa, etapaAnterior, linhasMontagem, rotuloDoTipo, linkDoPonto, podeEditar } from '../shared/pedido.js';
+import { FLUXOS, STATUS, ACAO_PARA, TIPOS, ORIGENS, rotuloDoPagamento, encerrado, proximaEtapa, etapaAnterior, linhasMontagem, rotuloDoTipo, linkDoPonto, podeEditar, comOEntregador } from '../shared/pedido.js';
 import { mostrarErro } from './casca.js';
 import { reimprimir } from './impressao.js';
 import { navegar } from './roteador.js';
@@ -59,8 +59,10 @@ export function atualizarDetalhe() {
 function desenhar() {
   const p = fonte.pedidos.get(aberto);
   if (!p) return;
-  const proxima = proximaEtapa(p);
-  const anterior = etapaAnterior(p);
+  // D167: entrega da loja pronta ou na rua: quem muda a etapa é o entregador, pelo app.
+  const comEntregador = comOEntregador(p, (fonte.entregadores ?? []).length > 0);
+  const proxima = comEntregador ? null : proximaEtapa(p);
+  const anterior = comEntregador ? null : etapaAnterior(p);
   const fechado = encerrado(p.status);
   const zap = p.cliente_telefone ? `https://wa.me/${encodeURIComponent(p.cliente_telefone)}` : null;
   const rolagem = $('.folha__corpo', lateral)?.scrollTop ?? 0;
@@ -72,7 +74,7 @@ function desenhar() {
     </header>
     <div class="folha__corpo detalhe">
       <div class="detalhe__selos">
-        <span class="selo ${SELO_STATUS[p.status]}">${STATUS[p.status].rotulo}</span>
+        <span class="selo ${SELO_STATUS[p.status]}">${comEntregador && p.status === 'pronto' ? 'Aguardando entregador' : STATUS[p.status].rotulo}</span>
         <span class="selo">${icone(TIPOS[p.tipo].icone, 14)}${esc(rotuloDoTipo(p))}</span>
         <span class="selo">${esc(ORIGENS[p.origem] ?? p.origem)}${p.plataforma ? ` nº ${esc(p.plataforma.display_id)}` : ''}</span>
         ${p.plataforma ? `<span class="selo">${esc(p.plataforma.nome)}: ${esc(p.plataforma.rotulo)}${p.plataforma.simulado ? ' (teste)' : ''}</span>` : ''}
@@ -82,6 +84,7 @@ function desenhar() {
       ${p.plataforma?.falhas ? `<p class="detalhe__obs">${icone('alerta', 18)}<span><strong>O ${esc(p.plataforma.nome)} não recebeu uma etapa deste pedido.</strong> Confira no app de pedidos do ${esc(p.plataforma.nome)} (o motivo está na tela ${esc(p.plataforma.nome)}).</span></p>` : ''}
       ${p.plataforma?.alerta ? `<p class="detalhe__obs">${icone('alerta', 18)}<span><strong>Atenção no ${esc(p.plataforma.nome)}:</strong> ${esc(p.plataforma.alerta)}</span></p>` : ''}
       ${p.plataforma && !p.plataforma.confirmado && p.status === 'novo' ? `<p class="detalhe__obs">${icone('relogio', 18)}<span>Este pedido ainda não foi confirmado no ${esc(p.plataforma.nome)}.${p.plataforma.simulado ? '' : ` Sem confirmação em ${p.plataforma.prazo_confirmacao_min} minutos, o ${esc(p.plataforma.nome)} cancela o pedido sozinho.`}</span></p>` : ''}
+      ${comEntregador ? `<p class="detalhe__obs detalhe__obs--info">${icone('moto', 18)}<span>${p.status === 'pronto' ? '<strong>Aguardando o entregador.</strong> Ele lê o QR da comanda, sai e conclui a entrega pelo app.' : '<strong>Com o entregador.</strong> Ele conclui a entrega pelo app. Se não der para entregar, o pedido volta para a loja decidir.'}</span></p>` : ''}
       ${p.observacoes ? `<p class="detalhe__obs">${icone('alerta', 18)}<span><strong>Observação do pedido:</strong> ${esc(p.observacoes)}</span></p>` : ''}
 
       <section class="detalhe__bloco">
@@ -231,7 +234,7 @@ export async function pedirCancelamento(id) {
 /** "Mover para…": a alternativa de teclado (e de toque) ao arrastar. */
 export function pedirMovimento(id) {
   const p = fonte.pedidos.get(id);
-  if (!p || encerrado(p.status)) return;
+  if (!p || encerrado(p.status) || comOEntregador(p, (fonte.entregadores ?? []).length > 0)) return;
   const destinos = FLUXOS[p.tipo].filter((s) => s !== p.status);
   dialogo.innerHTML = `
     <header class="folha__topo">

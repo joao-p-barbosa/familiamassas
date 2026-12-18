@@ -65,6 +65,8 @@ const entregue = (parada) => parada.status === 'entregue';
 const comOcorrencia = (parada) => parada.status === 'ocorrencia';
 const resolvida = (parada) => parada.status !== 'pendente';
 const pendentes = () => paradas().filter((p) => !resolvida(p));
+/** D167: a tela do entregador mostra só o que falta (a entregue some); a guardada sem sinal fica, com "Aguardando sinal". */
+const visivel = (parada) => !entregue(parada) || parada.aguardando === true;
 
 // ---------- Sem sinal (D151): a entrega e a ocorrência ficam guardadas no celular e vão quando a internet volta ----------
 // A tela já mostra o cartão como entregue (com "Aguardando sinal"); o servidor recebe a hora do toque, não a do envio.
@@ -126,7 +128,7 @@ async function mandarAcoesGuardadas() {
   if (novos && montada) {
     desenhado = '';
     aplicar(novos);
-    if (!acoesGuardadas().length) avisar('O sinal voltou: o que ficou guardado foi enviado.');
+    if (!acoesGuardadas().length) avisar(`O sinal voltou: o que ficou guardado foi enviado.${novos.encerrada ? ` ${textoDaRotaEncerrada(novos.encerrada)}` : ''}`);
   }
 }
 
@@ -139,7 +141,9 @@ async function mandarAcao(acao, botao, mensagem) {
     selecionada = null;   // o foco vai para a próxima que falta
     desenhado = '';
     aplicar(novos);
-    avisar(mensagem);
+    if (novos.encerrada) avisar(`${mensagem} ${textoDaRotaEncerrada(novos.encerrada)}`);
+    else if (novos.rota?.status === 'retornando' && acao.tipo === 'ocorrencia') avisar(`${mensagem} Leve o pedido de volta para a loja.`);
+    else avisar(mensagem);
   } catch (erro) {
     botao?.removeAttribute('aria-busy');
     if (erro?.codigo === 'rede') {
@@ -208,7 +212,7 @@ function naOrdem() {
 function desenhar() {
   if (!raiz.querySelector('.entregas')) desenharEstrutura();
   if (edicao) conciliarEdicao();
-  const ps = paradas();
+  const ps = paradas().filter(visivel);
   if (!ps.some((p) => p.id === selecionada)) selecionada = (pendentes()[0] ?? ps[0])?.id ?? null;
   desenharTrilho();
   desenharFolhaRota();
@@ -269,7 +273,7 @@ function desenharTrilho() {
     return;
   }
   const ps = paradas();
-  if (!ps.length) {
+  if (!ps.some(visivel)) {
     lugar.innerHTML = `
       <div class="entregas__vazio">
         <span class="entregas__vazio-icone">${icone('moto', 22)}</span>
@@ -281,7 +285,8 @@ function desenharTrilho() {
     return;
   }
   const proximaId = emRota() ? pendentes()[0]?.id : null;
-  lugar.innerHTML = `<ol class="cartoes" id="entregas-cartoes" aria-label="Pedidos da rota, na ordem">${ps.map((parada, i) => cartaoHtml(parada, i, proximaId)).join('')}</ol>`;
+  // O número do cartão é a posição na rota inteira (o mesmo do pino), mesmo com as entregues fora da tela.
+  lugar.innerHTML = `<ol class="cartoes" id="entregas-cartoes" aria-label="Pedidos da rota, na ordem">${ps.map((parada, i) => (visivel(parada) ? cartaoHtml(parada, i, proximaId) : '')).join('')}</ol>`;
   rolarAteCartao(selecionada, false);
 }
 
@@ -386,14 +391,13 @@ function desenharFolhaRota() {
   const reordenar = montando() && ps.length > 1;
   const feitas = ps.filter(entregue).length;
   let titulo = `Minha rota${ps.length ? ` <span>· ${plural(ps.length, 'pedido', 'pedidos')}</span>` : ''}`;
-  if (retornando()) titulo = 'Voltando para a loja';
-  else if (emRota() && !pendentes().length) titulo = 'Entregas feitas';
+  if (retornando() || (emRota() && !pendentes().length)) titulo = 'Voltando para a loja';
   else if (emRota()) titulo = `Em rota <span>· ${feitas} de ${ps.length} ${ps.length === 1 ? 'entregue' : 'entregues'}</span>`;
   folha.innerHTML = `
     <div class="folha-rota__quem">
       <div class="folha-rota__identidade">
         <p class="folha-rota__nome">${esc(d.entregador.nome)}</p>
-        <p class="folha-rota__dia">Hoje: ${d.numeros.entregues} ${d.numeros.entregues === 1 ? 'entregue' : 'entregues'} · ${plural(d.numeros.rotas_concluidas, 'rota feita', 'rotas feitas')}<span class="moto__gps" id="entregas-gps">${gpsHtml()}</span></p>
+        <p class="folha-rota__dia"><span class="moto__gps" id="entregas-gps">${gpsHtml()}</span></p>
       </div>
       ${estadoHtml(d)}
     </div>
@@ -419,7 +423,7 @@ function previsaoHtml(ps) {
   } else if (r && r.km_previsto !== null) {
     texto = `${String(r.km_previsto).replace('.', ',')} km · ${r.min_previsto} min, ida e volta`;
   } else if (ps.some((p) => p.pedido.ponto)) {
-    texto = 'Linha reta no mapa: o caminho pelas ruas não respondeu agora.';
+    texto = 'Caminho pelas ruas ainda sem resposta.';
   }
   if (texto && r && montando() && ps.length > 1) texto += r.ordem_fonte === 'manual' ? ' · sua ordem' : ' · ordem sugerida';
   return texto ? `<p class="folha-rota__previsao">${esc(texto)}</p>` : '';
@@ -480,11 +484,10 @@ function acaoPrincipalHtml(ps) {
   }
   const vez = paradaDaVez();
   if (!vez) {
-    // Tudo resolvido (D151): volta para a loja e, chegando, encerra. O GPS continua até encerrar.
+    // D167: tudo entregue, a rota já fechou sozinha. Sobra aqui só a volta com ocorrência (o pedido vem na sacola): um toque
+    // ao chegar encerra. O GPS continua até lá.
     const loja = dados.loja ? `https://www.google.com/maps/dir/?api=1&destination=${dados.loja.lat},${dados.loja.lng}` : '';
-    const acao = retornando()
-      ? `<button type="button" class="botao" data-acao="encerrar">${icone('loja', 20)}<span>Cheguei na loja</span></button>`
-      : `<button type="button" class="botao" data-acao="voltar">${icone('moto', 20)}<span>Voltar para a loja</span></button>`;
+    const acao = `<button type="button" class="botao" data-acao="encerrar">${icone('loja', 20)}<span>Cheguei na loja</span></button>`;
     return `
       <div class="folha-rota__acoes${loja ? '' : ' folha-rota__acoes--uma'}">
         ${loja ? `<a class="botao botao--secundario folha-rota__secundaria" href="${esc(loja)}" target="_blank" rel="noopener" aria-label="Ir até a loja no mapa" title="Ir até a loja no mapa">${icone('navegar', 20)}<span>Ir até a loja</span></a>` : ''}
@@ -502,7 +505,7 @@ function acaoPrincipalHtml(ps) {
 
 // ---------- O mapa ----------
 // Mapa | Satélite | Híbrido (como no Gregório). A loja é o ponto de saída e de volta; os clientes são pinos numerados na ordem.
-// A linha vem do servidor (pelas ruas); sem ela, os pontos são ligados em linha reta tracejada.
+// A linha vem do servidor (pelas ruas). Sem ela (reordenando ou sem resposta do OSRM), o mapa fica só com os pinos (D167).
 
 const mapa = { L: null, map: null, camada: null, voce: null, pinos: new Map(), assinatura: '' };
 const CENTRO_PADRAO = [-23.5505, -46.6333];
@@ -584,7 +587,7 @@ function desenharMapa() {
   }
   naOrdem().forEach((parada, i) => {
     const ponto = parada.pedido.ponto;
-    if (!ponto) return;
+    if (!ponto || (!edicao && !visivel(parada))) return;
     const ativo = parada.id === selecionada;
     const feito = !edicao && resolvida(parada);
     const ocorrencia = !edicao && comOcorrencia(parada);
@@ -603,15 +606,9 @@ function desenharMapa() {
   const linha = !edicao && dados.rota?.linha?.coordinates;
   if (linha?.length > 1) {
     const caminho = linha.map(([lng, lat]) => [lat, lng]);
-    // Linha fina (pedido do dono, 11/12): o contorno branco só separa do mapa, sem pesar.
-    L.polyline(caminho, { color: '#ffffff', weight: 5, opacity: 0.85, interactive: false }).addTo(mapa.camada);
-    L.polyline(caminho, { color: acento, weight: 3, opacity: 0.95, interactive: false }).addTo(mapa.camada);
-  } else if (pontos.length) {
-    const reta = loja ? [[loja.lat, loja.lng], ...pontos, [loja.lat, loja.lng]] : pontos;
-    if (reta.length > 1) {
-      L.polyline(reta, { color: '#ffffff', weight: 5, opacity: 0.8, interactive: false }).addTo(mapa.camada);
-      L.polyline(reta, { color: acento, weight: 3, opacity: 0.95, dashArray: '1 7', lineCap: 'round', interactive: false }).addTo(mapa.camada);
-    }
+    // Linha fina (pedidos do dono, 11/12 e 18/12): o contorno branco só separa do mapa, sem pesar.
+    L.polyline(caminho, { color: '#ffffff', weight: 3.5, opacity: 0.8, interactive: false }).addTo(mapa.camada);
+    L.polyline(caminho, { color: acento, weight: 2, opacity: 0.95, interactive: false }).addTo(mapa.camada);
   }
 
   // Enquadra a rota inteira quando muda o conjunto de pontos (não quando só a ordem muda, nem a cada atualização).
@@ -666,8 +663,8 @@ function mostrarNoMapa(id) {
 }
 
 // ---------- Reordenar: a sequência dos clientes (antes de sair) ----------
-// Como no Gregório: alça para arrastar e setas para subir e descer. O mapa renumera os pinos na hora e liga os pontos na ordem
-// nova; a linha pelas ruas é refeita no servidor quando a ordem é salva.
+// Como no Gregório: alça para arrastar e setas para subir e descer. O mapa renumera os pinos na hora, sem linha (D167): a linha
+// pelas ruas é refeita no servidor quando a ordem é salva e só então aparece.
 
 function entrarEmEdicao() {
   edicao = { ids: paradas().map((p) => p.id), foco: null };
@@ -1046,7 +1043,6 @@ delegar(raiz, 'click', '[data-detalhe]', (_e, botao) => abrirDetalhe(Number(bota
 delegar(raiz, 'click', '[data-acao="sair"]', (_e, botao) => sair(botao));
 delegar(raiz, 'click', '[data-concluir]', (_e, botao) => concluir(Number(botao.dataset.concluir), botao));
 delegar(raiz, 'click', '[data-ocorrencia]', (_e, botao) => registrarOcorrencia(Number(botao.dataset.ocorrencia), botao));
-delegar(raiz, 'click', '[data-acao="voltar"]', (_e, botao) => voltar(botao));
 delegar(raiz, 'click', '[data-acao="encerrar"]', (_e, botao) => encerrar(botao));
 
 /** Sair para entrega (D148): a rota começa, os pedidos vão para "Saiu para entrega" e a lista não muda mais. */
@@ -1076,8 +1072,8 @@ async function sair(botao) {
 }
 
 /**
- * Concluir a entrega (D148): confirma lembrando o que cobrar, com observação opcional (D151: "deixei com o porteiro"). A rota não
- * fecha sozinha: com tudo resolvido, a folha oferece "Voltar para a loja".
+ * Concluir a entrega (D148): confirma lembrando o que cobrar, com observação opcional (D151: "deixei com o porteiro"). D167: a
+ * última entregue fecha a rota sozinha; com ocorrência, a rota fica voltando e "Cheguei na loja" encerra.
  */
 async function concluir(id, botao) {
   const parada = paradas().find((p) => p.id === id);
@@ -1123,26 +1119,12 @@ async function registrarOcorrencia(id, botao) {
     botao, `Ocorrência do pedido #${p.numero} registrada. A loja já está vendo.`);
 }
 
-/** Com algo guardado sem sinal, voltar e encerrar esperam: o servidor ainda acha que falta entrega. */
+/** Com algo guardado sem sinal, encerrar espera: o servidor ainda acha que falta entrega. */
 function esperandoSinal() {
   if (!acoesGuardadas().length) return false;
   avisar('Espere o sinal voltar: ainda há entregas guardadas neste celular.', { tipo: 'erro' });
   mandarAcoesGuardadas();
   return true;
-}
-
-async function voltar(botao) {
-  if (esperandoSinal()) return;
-  botao.setAttribute('aria-busy', 'true');
-  try {
-    desenhado = '';
-    aplicar(await api('/api/entregador/rota/voltar', { metodo: 'POST' }));
-    avisar('Boa volta! A loja acompanha você até chegar.');
-  } catch (erro) {
-    botao.removeAttribute('aria-busy');
-    mostrarErro(erro);
-    carregar();
-  }
 }
 
 async function encerrar(botao) {
@@ -1161,14 +1143,19 @@ async function encerrar(botao) {
     desenhado = '';
     selecionada = null;
     aplicar(r);
-    const e = r.encerrada;
-    const km = e?.km !== null && e?.km !== undefined ? `, ${String(e.km).replace('.', ',')} km` : '';
-    avisar(e ? `Rota encerrada: ${plural(e.entregues, 'entrega', 'entregas')}${e.ocorrencias ? ` e ${plural(e.ocorrencias, 'ocorrência', 'ocorrências')}` : ''}${km}.` : 'Rota encerrada.');
+    avisar(textoDaRotaEncerrada(r.encerrada));
   } catch (erro) {
     botao.removeAttribute('aria-busy');
     mostrarErro(erro);
     carregar();
   }
+}
+
+/** "Rota encerrada: 3 entregas, 7,2 km." */
+function textoDaRotaEncerrada(e) {
+  if (!e) return 'Rota encerrada.';
+  const km = e.km !== null && e.km !== undefined ? `, ${String(e.km).replace('.', ',')} km` : '';
+  return `Rota encerrada: ${plural(e.entregues, 'entrega', 'entregas')}${e.ocorrencias ? ` e ${plural(e.ocorrencias, 'ocorrência', 'ocorrências')}` : ''}${km}.`;
 }
 
 // Uma pergunta com campos (a observação da entrega, o tipo da ocorrência): devolve os valores lidos, ou null se voltou.
@@ -1554,8 +1541,8 @@ async function incluir(botao) {
       rolarAteCartao(nova, false);
     }
     avisar(`Pedido #${pedido.numero} na sua rota.`);
-    // Quase sempre vem mais de uma comanda: o leitor volta para a próxima.
-    await voltarParaLeitura();
+    // D167 (pedido do dono): nem sempre sai com mais de um pedido. O leitor fecha; para outro, "Adicionar" de novo.
+    fecharFolha(dialogo);
   } catch (erro) {
     botao.removeAttribute('aria-busy');
     if (erro?.status === 401) return mostrarErro(erro);

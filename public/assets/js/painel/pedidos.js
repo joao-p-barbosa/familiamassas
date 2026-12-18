@@ -11,7 +11,7 @@ import { icone } from '../shared/icones.js';
 import { reais, minutosDesde, duracao, plural, hora } from '../shared/formato.js';
 import { api } from '../shared/api.js';
 import { avisar } from '../shared/avisos.js';
-import { FLUXOS, STATUS, ACAO_PARA, TIPOS, ORIGENS, PAGAMENTOS, rotuloDoPagamento, encerrado, proximaEtapa, resumoMontagem, rotuloDoTipo, podeEditar } from '../shared/pedido.js';
+import { FLUXOS, STATUS, ACAO_PARA, TIPOS, ORIGENS, PAGAMENTOS, rotuloDoPagamento, encerrado, proximaEtapa, resumoMontagem, rotuloDoTipo, podeEditar, comOEntregador } from '../shared/pedido.js';
 import { segundosDeProducao, minutosDe, faixaDeTempo, emProducao } from '../shared/tempo.js';
 import { ehAdmin, recipienteDaTela } from './casca.js';
 import { fonte, ouvir, recemChegados, imprimirPendentes } from './servicos.js';
@@ -204,7 +204,6 @@ function desenharFechamento() {
       <h2 class="fechamento__titulo">Hoje</h2>
       <dl class="fechamento__lista">
         <div><dt>Pedidos</dt><dd>${f.pedidos}</dd></div>
-        <div><dt>Em andamento</dt><dd>${f.em_andamento}</dd></div>
         <div><dt>Concluídos</dt><dd>${f.concluidos}</dd></div>
         <div><dt>Cancelados</dt><dd>${f.cancelados}</dd></div>
         ${ehAdmin && f.faturamento_centavos !== undefined ? `<div><dt>Vendido</dt><dd>${reais(f.faturamento_centavos)}</dd></div>` : ''}
@@ -234,25 +233,30 @@ function linhasDeItens(p) {
   return linhas.join('');
 }
 
+/** D167: a entrega da loja pronta ou na rua anda pelo app do entregador (sem botão, sem arrastar). */
+const doEntregador = (p) => comOEntregador(p, fonte.entregadores.length > 0);
+
 function cartaoHtml(p) {
   const salao = doSalao(p);
-  const proxima = proximaEtapa(p);
+  const comEntregador = doEntregador(p);
+  const proxima = comEntregador ? null : proximaEtapa(p);
   // Pedido do salão servido com a conta aberta: a ação que falta é fechar a conta.
   const fecharConta = salao && p.atendimento_id && p.status === 'concluido' && p.conta_aberta;
   const tempo = tempoDoCartao(p, fonte.agora());
   const preparo = !emProducao(p) ? ` · Preparo ${duracao(minutosDe(p.producao_acumulado_s))}` : '';
   return `
-    <article class="cartao-pedido" data-id="${p.id}" data-flip-id="pedido-${p.id}" ${salao ? `data-salao data-modalidade="${p.tipo}"` : ''} ${tempo.faixa !== 'neutro' ? `data-faixa="${tempo.faixa}"` : ''} ${recemChegados.has(p.id) ? 'data-chegou' : ''}>
+    <article class="cartao-pedido" data-id="${p.id}" data-flip-id="pedido-${p.id}" ${salao ? `data-salao data-modalidade="${p.tipo}"` : ''} ${comEntregador ? 'data-com-entregador' : ''} ${tempo.faixa !== 'neutro' ? `data-faixa="${tempo.faixa}"` : ''} ${recemChegados.has(p.id) ? 'data-chegou' : ''}>
       <div class="cartao-pedido__topo">
         <span class="cartao-pedido__numero">#${p.numero_dia || p.id}</span>
         <span class="cartao-pedido__tempo" data-tempo="${p.id}" title="${tempo.dica}">${icone('relogio', 16)}<span>${tempo.texto}</span></span>
         <span class="cartao-pedido__faixa" data-faixa-texto="${p.id}" ${tempo.faixa === 'neutro' ? 'hidden' : ''}>${ROTULO_FAIXA[tempo.faixa] ?? ''}</span>
-        <button type="button" class="cartao-pedido__pega" data-mover aria-label="Mover o pedido ${p.id} para outra etapa">${icone('arrastar', 20)}</button>
+        ${comEntregador ? '' : `<button type="button" class="cartao-pedido__pega" data-mover aria-label="Mover o pedido ${p.id} para outra etapa">${icone('arrastar', 20)}</button>`}
       </div>
       <button type="button" class="cartao-pedido__abrir" data-abrir aria-label="Ver o pedido ${p.id}, de ${esc(p.cliente_nome)}">
         <span class="cartao-pedido__cliente">${esc(p.cliente_nome)}</span>
         <span class="cartao-pedido__selos">
-          <span class="selo ${SELO_STATUS[p.status]}">${STATUS[p.status].rotulo}</span>
+          <span class="selo ${SELO_STATUS[p.status]}">${comEntregador && p.status === 'pronto' ? 'Aguardando entregador' : STATUS[p.status].rotulo}</span>
+          ${p.rota_parada?.status === 'ocorrencia' && p.status === 'saiu_entrega' ? '<span class="selo selo--alerta">Ocorrência na entrega</span>' : ''}
           <span class="selo cartao-pedido__modalidade">${icone(TIPOS[p.tipo].icone, 14)}${esc(rotuloDoTipo(p))}</span>
           <span class="selo">${esc(ORIGENS[p.origem] ?? p.origem)}${p.plataforma ? ` nº ${esc(p.plataforma.display_id)}` : ''}</span>
           ${p.tipo === 'entrega' && p.entregador_id ? `<span class="selo">${icone('moto', 14)}${esc(fonte.entregadores.find((e) => e.id === p.entregador_id)?.nome ?? 'Entregador')}</span>` : ''}
@@ -270,10 +274,11 @@ function cartaoHtml(p) {
         <span class="cartao-pedido__total">${reais(p.total_centavos)}</span>
       </div>
       ${proxima ? `<button type="button" class="botao botao--bloco cartao-pedido__avancar" data-avancar="${proxima}">${ACAO_PARA[proxima]}${icone('seta-dir', 18)}</button>` : ''}
+      ${comEntregador ? `<p class="cartao-pedido__entregador">${icone('moto', 18)}<span>${p.status === 'pronto' ? 'Sai pelo app do entregador' : 'Na rua com o entregador'}</span></p>` : ''}
       ${fecharConta ? `<button type="button" class="botao botao--bloco cartao-pedido__avancar" data-conta-fechar>Fechar conta${icone('check', 18)}</button>` : ''}
-      ${(salao && p.atendimento_id) || podeEditar(p) ? `
+      ${(salao && p.atendimento_id) || (podeEditar(p) && !comEntregador) ? `
         <div class="cartao-pedido__conta">
-          ${podeEditar(p) ? `<button type="button" class="botao botao--secundario botao--p" data-editar aria-label="Editar o pedido ${p.id}">${icone('editar', 16)}Editar</button>` : ''}
+          ${podeEditar(p) && !comEntregador ? `<button type="button" class="botao botao--secundario botao--p" data-editar aria-label="Editar o pedido ${p.id}">${icone('editar', 16)}Editar</button>` : ''}
           ${salao && p.atendimento_id ? '<button type="button" class="botao botao--secundario botao--p" data-conta-ver>Ver conta</button>' : ''}
           ${salao && p.atendimento_id && p.conta_aberta ? `<button type="button" class="botao botao--secundario botao--p" data-conta-adicionar>${icone('mais', 16)}Produtos</button>` : ''}
         </div>` : ''}
@@ -341,7 +346,7 @@ function prepararArrasto() {
   if (!gsap || !Draggable) return; // CDN fora do ar: segue só com botões
   gsap.registerPlugin(Draggable);
   // Os cartões do salão não são arrastados: eles ficam na coluna Salão em qualquer etapa (a alça abre "Mover para…").
-  for (const cartao of $$('#quadro .cartao-pedido:not([data-salao])')) {
+  for (const cartao of $$('#quadro .cartao-pedido:not([data-salao]):not([data-com-entregador])')) {
     const pedido = fonte.pedidos.get(Number(cartao.dataset.id));
     const [arrastavel] = Draggable.create(cartao, {
       type: 'x,y',

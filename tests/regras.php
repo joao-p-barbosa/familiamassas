@@ -1038,10 +1038,8 @@ $umD = $entregas->concluir($dudaU, $psD[0]['id']);
 conferir('Concluir a primeira: a parada fica entregue (com a hora), o pedido "Concluído" e a rota continua', [$umD['rota']['paradas'][0]['status'], $umD['rota']['paradas'][0]['concluida_em'] !== null, $pedidosRepoE->porId($psD[0]['pedido']['id'])['status'], $umD['rota']['status'], $umD['numeros']['entregues'], $umD['numeros']['pendentes']], ['entregue', true, 'concluido', 'em_rota', 1, 1]);
 conferir('Concluir de novo a mesma entrega não conta duas vezes; parada que não é da rota', [$entregas->concluir($dudaU, $psD[0]['id'])['numeros']['entregues'], codigoDoErro(fn () => $entregas->concluir($dudaU, 999999))], [1, '404 nao_encontrado']);
 $fimD = $entregas->concluir($dudaU, $psD[1]['id']);
-conferir('A última entrega não fecha a rota sozinha (D151): tudo resolvido, ela espera o "Voltar para a loja"', [$fimD['rota']['status'], $fimD['numeros']['pendentes'], $pedidosRepoE->porId($psD[1]['pedido']['id'])['status']], ['em_rota', 0, 'concluido']);
-$entregas->voltar($dudaU);
-$fimD = $entregas->encerrar($dudaU);
-conferir('Encerrada na loja: some da tela, conta como rota feita, o pedido fica livre e a disponibilidade volta a ser a que ele marcou', [$fimD['rota'], $fimD['estado'], $fimD['numeros'], $rotasRepo->paradaAtivaDoPedido($psD[1]['pedido']['id']), $fimD['encerrada']['entregues']], [null, 'indisponivel', ['entregues' => 2, 'pendentes' => 0, 'rotas_concluidas' => 1], null, 2]);
+conferir('D167: a última entrega (tudo entregue) fecha a rota sozinha, sem "Voltar" nem "Cheguei"; encerrar de novo não acha rota', [$pedidosRepoE->porId($psD[1]['pedido']['id'])['status'], codigoDoErro(fn () => $entregas->encerrar($dudaU))], ['concluido', '404 nao_encontrado']);
+conferir('Encerrada: some da tela, conta como rota feita, o pedido fica livre e a disponibilidade volta a ser a que ele marcou', [$fimD['rota'], $fimD['estado'], $fimD['numeros'], $rotasRepo->paradaAtivaDoPedido($psD[1]['pedido']['id']), $fimD['encerrada']['entregues']], [null, 'indisponivel', ['entregues' => 2, 'pendentes' => 0, 'rotas_concluidas' => 1], null, 2]);
 conferir('Depois de entregue, o acompanhamento ainda diz quem entregou', $pedidos->publico($pedidosRepoE->porId($psD[1]['pedido']['id']))['entregador'], ['nome' => 'Duda']);
 $gestao->apagar($duda['id'], $proprietario);
 
@@ -1082,7 +1080,8 @@ conferir('Concluir com observação e a hora do toque (chegou depois, sem sinal)
 conferir('A hora nunca fica antes da saída nem no futuro', $doisL['rota']['paradas'][1]['concluida_em'] >= $doisL['rota']['iniciada_em'] && $doisL['rota']['paradas'][1]['concluida_em'] <= $isoS(1), true);
 $voltouCliente = $entregas->concluir($liaU, $psL[0]['id']);
 conferir('O cliente ausente apareceu: a parada com ocorrência ainda pode ser entregue', [$voltouCliente['rota']['paradas'][0]['status'], $pedidosRepoE->porId($pL[0]['id'])['status']], ['entregue', 'concluido']);
-$entregas->ocorrencia($liaU, $psL[2]['id'], ['tipo' => 'endereco_incorreto']);
+$ocFimL = $entregas->ocorrencia($liaU, $psL[2]['id'], ['tipo' => 'endereco_incorreto']);
+conferir('D167: a última resolvida com ocorrência deixa a rota "voltando" sozinha (o pedido volta na sacola), sem fechar', [$ocFimL['rota']['status'], $ocFimL['rota']['retorno_em'] !== null, $ocFimL['estado'], array_key_exists('encerrada', $ocFimL)], ['retornando', true, 'em_rota', false]);
 
 // GPS: a posição da vez e as guardadas sem sinal; inválidas, do futuro e muito juntas não entram.
 $lat0 = -23.5505;
@@ -1099,11 +1098,14 @@ $gpsL = $entregas->posicoes($liaU, ['pontos' => [
 conferir('GPS na rua: guarda as válidas, junta as de 3 s e diz ao celular de quanto em quanto tempo mandar', $gpsL, ['gravadas' => 4, 'ativa' => true, 'intervalo_segundos' => 15]);
 conferir('GPS: lista vazia ou grande demais é recusada', [codigoDoErro(fn () => $entregas->posicoes($liaU, ['pontos' => []])), codigoDoErro(fn () => $entregas->posicoes($liaU, ['pontos' => array_fill(0, 201, ['lat' => 1.0, 'lng' => 1.0, 'em' => $isoS(0)])]))], ['422 validacao', '422 validacao']);
 $volta = $entregas->voltar($liaU);
-conferir('Tudo resolvido (2 entregues, 1 ocorrência): "Voltar para a loja" deixa a rota voltando, com a hora', [$volta['rota']['status'], $volta['rota']['retorno_em'] !== null, $volta['estado'], $entregas->voltar($liaU)['rota']['status']], ['retornando', true, 'em_rota', 'retornando']);
+conferir('"Voltar para a loja" (app antigo) com a rota já voltando não muda nada', [$volta['rota']['status'], $volta['rota']['retorno_em'] !== null, $volta['estado'], $entregas->voltar($liaU)['rota']['status']], ['retornando', true, 'em_rota', 'retornando']);
 conferir('Voltando, o GPS continua', $entregas->posicoes($liaU, ['pontos' => [['lat' => $lat0 + 0.0018, 'lng' => -46.6333, 'em' => $isoS(-15)]]])['gravadas'], 1);
 $rotaIdL = $volta['rota']['id'];
 $fimL = $entregas->encerrar($liaU);
 conferir('Encerrar na loja: rota fechada com resumo e a distância andada pelo GPS (sem o pulo)', [$fimL['rota'], $fimL['encerrada']['entregues'], $fimL['encerrada']['ocorrencias'], $fimL['encerrada']['km'], $rotasRepo->porId($rotaIdL)['status'], $rotasRepo->porId($rotaIdL)['encerrada_em'] !== null], [null, 2, 1, 0.2, 'encerrada', true]);
+conferir('D167: o quadro recebe a parada do pedido; encerrada a rota, ela deixa de ser ativa (o cartão volta a ter ação) e o pedido é marcado como mudado',
+    [$pedidosRepoE->porId($pL[2]['id'])['rota_parada'], $pedidosRepoE->porId($pL[1]['id'])['rota_parada'], $pedidosRepoE->porId($pL[2]['id'])['atualizado_em'] >= $ocFimL['rota']['retorno_em'], $pedidosRepoE->porId($pedidos->criar($noEndereco)['id'])['rota_parada']],
+    [['status' => 'ocorrencia', 'ativa' => false], ['status' => 'entregue', 'ativa' => false], true, null]);
 conferir('O pedido da ocorrência continua "Saiu para entrega" para a loja decidir, e fica livre para outra rota', [$pedidosRepoE->porId($pL[2]['id'])['status'], $rotasRepo->paradaAtivaDoPedido($pL[2]['id'])], ['saiu_entrega', null]);
 $tarde = $entregas->posicoes($liaU, ['pontos' => [['lat' => $lat0, 'lng' => -46.64, 'em' => $isoS(-8)], ['lat' => $lat0, 'lng' => -46.65, 'em' => $isoS(-2)]]]);
 conferir('Sem sinal até depois de encerrar: a posição de quando estava na rota entra; o celular é avisado para parar', [$tarde['ativa'], $tarde['gravadas']], [false, 2]);
@@ -1179,7 +1181,7 @@ $listaC = $central->pedidos(null, '#' . $paradasRui[1]['pedido']['numero']);
 conferir('Consulta de pedidos: pelo número (com ou sem #), com entregador, saída e a ocorrência', [count($listaC['pedidos']), $listaC['pedidos'][0]['situacao'], $listaC['pedidos'][0]['entregador'], $listaC['pedidos'][0]['saida_em'] !== null, $listaC['pedidos'][0]['ocorrencia']['rotulo'], $listaC['pedidos'][0]['concluido_em']], [1, 'ocorrencia', 'Rui', true, 'Problema de acesso ao endereço', null]);
 conferir('Consulta pelo nome do cliente e por um dia sem entregas', [count($central->pedidos(null, 'teste')['pedidos']) >= 2, $central->pedidos('2001-01-01')['pedidos']], [true, []]);
 $histC = $central->pedido($paradasRui[1]['id']);
-conferir('O histórico da entrega: entrou na rota, saiu, ocorrência (com o que aconteceu) — com quem fez', [array_column($histC['historico'], 'tipo'), $histC['historico'][2]['detalhe'], $histC['historico'][0]['quem']], [['incluiu', 'saiu', 'ocorrencia'], 'Problema de acesso ao endereço · Condomínio não deixou entrar', 'Rui']);
+conferir('O histórico da entrega: entrou na rota, saiu, ocorrência (com o que aconteceu), voltando sozinho (D167) — com quem fez', [array_column($histC['historico'], 'tipo'), $histC['historico'][2]['detalhe'], $histC['historico'][0]['quem']], [['incluiu', 'saiu', 'ocorrencia', 'voltou'], 'Problema de acesso ao endereço · Condomínio não deixou entrar', 'Rui']);
 conferir('Entrega que não existe', codigoDoErro(fn () => $central->pedido(999999)), '404 nao_encontrado');
 $entregas->voltar($ruiU);
 $voltandoC = array_values(array_filter($central->agora()['entregadores'], static fn (array $e): bool => $e['id'] === $rui['id']))[0];
@@ -1358,6 +1360,9 @@ for ($i = 17; $i >= 0; $i--) {
 }
 conferir('Versão 7 leva a informação de versão do padrão (000111110010010100)', str_pad(decbin($bitsVersao), 18, '0', STR_PAD_LEFT), '000111110010010100');
 conferir('O SVG tem a margem de 4 módulos e fundo branco', [str_contains(QrCode::svg($urlQr), 'viewBox="0 0 41 41"'), str_contains(QrCode::svg($urlQr), 'fill="#fff"')], [true, true]);
+preg_match('/^\$VERSAO = (\d+)/m', (string) file_get_contents(dirname(__DIR__) . '/impressora/agente.ps1'), $vAgente);
+conferir('D168: a versão que o servidor anuncia é a do programa da impressora, e ela já desenha o QR', [(int) ($vAgente[1] ?? 0), App\Integrations\Impressao\AgenteImpressao::VERSAO_ATUAL >= App\Integrations\Impressao\AgenteImpressao::VERSAO_DO_QR],
+    [App\Integrations\Impressao\AgenteImpressao::VERSAO_ATUAL, true]);
 
 echo "\nCOMANDAS COMPARTILHADAS (D143)\n";
 $comandasRepo = new App\Repositories\ComandaRepository();
