@@ -21,6 +21,9 @@ use App\Repositories\PedidoRepository;
 final class AgenteImpressao
 {
     public const VERSAO_MINIMA = 1;
+    /** O programa que sai hoje (impressora/agente.ps1, $VERSAO). Desde o v7 ele desenha o QR do entregador (D146). */
+    public const VERSAO_ATUAL = 7;
+    public const VERSAO_DO_QR = 7;
     public const ORIGENS = ['cardapio', 'whatsapp', 'ifood', 'balcao'];
     public const LARGURAS = [58, 72, 80, 100, 104];
     public const FONTES = ['p', 'm', 'g', 'gg', 'xg'];   // gg e xg: agente v5 (o v4 imprime como média)
@@ -311,6 +314,9 @@ final class AgenteImpressao
                 'contato_em' => Relogio::iso($this->config->get('impressora_agente_contato_em') ?: null),
                 'computador' => $info['computador'] ?? '',
                 'versao' => (int) ($info['versao'] ?? 0),
+                // D168: programa antigo ignora a linha do QR sem erro; a tela pede para baixar de novo.
+                'versao_atual' => self::VERSAO_ATUAL,
+                'versao_do_qr' => self::VERSAO_DO_QR,
                 'impressoras' => array_map(static fn (array $i): array => $i + ['virtual' => self::virtual($i)], $info['impressoras'] ?? []),
                 'confirmada_em' => Relogio::iso($this->config->get('impressora_confirmada_em') ?: null),
             ],

@@ -178,6 +178,15 @@ function passo3Html(s) {
     <button type="button" class="botao botao--fantasma" data-impressora="trocar">Trocar a impressora</button></div>`;
 }
 
+/** D168: o programa da impressora não se atualiza sozinho; antes do v7 ele ignora o QR do entregador sem dar erro. */
+const semQr = (s) => s.agente.versao > 0 && s.agente.versao < (s.agente.versao_do_qr ?? 7);
+function versaoHtml(s) {
+  if (!s.agente.versao) return '';
+  return semQr(s)
+    ? `<li data-erro><span class="checagem__marca">${icone('fechar', 14)}</span><span>Programa antigo (versão ${s.agente.versao}): falta o QR do entregador</span></li>`
+    : `<li data-ok><span class="checagem__marca">${icone('check', 14)}</span><span>Programa atualizado (versão ${s.agente.versao})</span></li>`;
+}
+
 function prontoHtml(s) {
   const i = escolhida(s);
   return `
@@ -188,9 +197,12 @@ function prontoHtml(s) {
         <li data-ok><span class="checagem__marca">${icone('check', 14)}</span><span>Programa da impressora ligado</span></li>
         <li ${PROBLEMAS.includes(i.status) ? 'data-erro' : 'data-ok'}><span class="checagem__marca">${icone(PROBLEMAS.includes(i.status) ? 'fechar' : 'check', 14)}</span><span>Impressora ${esc(statusPt(i))}</span></li>
         <li data-ok><span class="checagem__marca">${icone('check', 14)}</span><span>Teste conferido em ${dataHora(s.agente.confirmada_em)}</span></li>
+        ${versaoHtml(s)}
       </ul>
+      ${semQr(s) ? `<p class="detalhe__obs">${icone('alerta', 18)}<span><strong>O QR do entregador não sai nas comandas.</strong> O programa instalado no computador “${esc(s.agente.computador)}” é antigo. Neste computador, toque em <strong>Baixar o programa atualizado</strong> e abra o arquivo: ele troca o antigo e a impressão continua igual.</span></p>
+      <div class="impressora__acoes"><button type="button" class="botao" data-impressora="baixar">${icone('impressora', 18)}Baixar o programa atualizado</button></div>` : ''}
       <div class="impressora__acoes">
-        <button type="button" class="botao" data-impressora="conexao" ${teste?.rodando ? 'disabled' : ''}>${icone('ligacao', 18)}Testar a conexão com a impressora</button>
+        <button type="button" class="botao${semQr(s) ? ' botao--secundario' : ''}" data-impressora="conexao" ${teste?.rodando ? 'disabled' : ''}>${icone('ligacao', 18)}Testar a conexão com a impressora</button>
         <button type="button" class="botao botao--fantasma" data-impressora="trocar">Trocar a impressora</button>
       </div>
       <div id="teste-conexao" aria-live="polite">${testeHtml()}</div>

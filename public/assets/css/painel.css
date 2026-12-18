@@ -604,6 +604,21 @@
 .cartao-pedido__avancar {
   min-height: 3rem;
 }
+/* D167: entrega com o entregador. Ocupa o lugar do botão (cartões da coluna com a mesma altura), sem cor de ação: não há o que clicar. */
+.cartao-pedido__entregador {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--e-2);
+  min-height: 3rem;
+  padding: var(--e-2) var(--e-3);
+  border: 1px dashed var(--cor-borda-forte);
+  border-radius: var(--raio-1);
+  font-size: var(--texto-3);
+  font-weight: 600;
+  color: var(--cor-texto-2);
+  text-align: center;
+}
 .cartao-pedido[data-arrastando] {
   box-shadow: var(--sombra-3);
   cursor: grabbing;

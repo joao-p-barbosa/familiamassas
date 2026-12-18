@@ -151,7 +151,10 @@ final class RotaRepository
         $sql = $pdo->prepare("UPDATE rota_paradas SET status = 'ocorrencia', ocorrencia = ?, observacao = ?, concluida_em = ?
                               WHERE id = ? AND rota_id = ? AND status = 'pendente'");
         $sql->execute([$tipo, $observacao, $quando, $paradaId, $rotaId]);
-        $pdo->prepare('UPDATE rotas SET atualizado_em = ? WHERE id = ?')->execute([Relogio::agora(), $rotaId]);
+        $agora = Relogio::agora();
+        $pdo->prepare('UPDATE rotas SET atualizado_em = ? WHERE id = ?')->execute([$agora, $rotaId]);
+        // O quadro da loja busca o que mudou por pedidos.atualizado_em: o cartão da ocorrência volta a ter ação (D167).
+        $pdo->prepare('UPDATE pedidos SET atualizado_em = ? WHERE id = (SELECT pedido_id FROM rota_paradas WHERE id = ?)')->execute([$agora, $paradaId]);
         return $sql->rowCount() === 1;
     }
 
@@ -182,6 +185,8 @@ final class RotaRepository
                               WHERE id = ? AND status IN ('montando', 'em_rota', 'retornando')");
         $sql->execute([$agora, $agora, $this->kmPercorrido($pdo, $rotaId), $rotaId]);
         $pdo->prepare('UPDATE rota_paradas SET ativa = 0 WHERE rota_id = ?')->execute([$rotaId]);
+        // Os pedidos que ficaram na rua (ocorrência) voltam a ter ação no quadro da loja (D167).
+        $pdo->prepare('UPDATE pedidos SET atualizado_em = ? WHERE id IN (SELECT pedido_id FROM rota_paradas WHERE rota_id = ?)')->execute([$agora, $rotaId]);
         return $sql->rowCount() === 1;
     }
 
