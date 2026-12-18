@@ -3333,8 +3333,31 @@ foreach ([['A1', 'Mesa 5', 'local', '5', 'pix', 'concluido', 'balcao'], ['A2', '
     $pedidoAntigo->execute([$codigoAntigo, $clienteAntigo, $tipoAntigo, $mesaAntiga, $pagamentoAntigo, $statusAntigo, $origemAntiga, $agoraAntigo, $agoraAntigo, $agoraAntigo]);
 }
 
+// Um item e um histórico em cada pedido: a migração 025 (D166) muda a restrição de pedidos.origem e nada em cascata pode sumir.
+$antigo->exec("INSERT INTO itens_pedido (pedido_id, tipo, nome, quantidade, preco_unit_centavos) SELECT id, 'simples', 'Refrigerante', 1, 650 FROM pedidos");
+$antigo->exec("INSERT INTO pedido_status_historico (pedido_id, status, usuario_id, criado_em) SELECT id, status, 1, criado_em FROM pedidos");
+$contarAntigo = static fn () => array_map(static fn (string $t): int => (int) $antigo->query("SELECT COUNT(*) FROM {$t}")->fetchColumn(), ['pedidos', 'itens_pedido', 'pedido_status_historico']);
+$contagemAntes = $contarAntigo();
+
 $aplicadas = App\Core\Banco::migrar($antigo, $arquivoAntigo);
-conferir('Banco da versão 1 recebe as migrações 002 a 024', $aplicadas, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]);
+conferir('Banco da versão 1 recebe as migrações 002 a 025', $aplicadas, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25]);
+// D166 (migração 025): pedidos.origem aceita '99food' sem recriar a tabela (nada some em cascata) e as tabelas da 99Food existem.
+conferir('Migração 025: pedidos, itens e histórico com as mesmas linhas; integrity_check ok', [$contarAntigo(), (string) $antigo->query('PRAGMA integrity_check')->fetchColumn()], [$contagemAntes, 'ok']);
+$origemAceita = static function (PDO $banco, string $origem): string {
+    try {
+        $banco->exec("INSERT INTO pedidos (codigo, cliente_nome, cliente_telefone, tipo, pagamento, subtotal_centavos, total_centavos, status, origem, status_atualizado_em, atualizado_em, criado_em)
+                      VALUES ('T-{$origem}', 'Teste', '', 'retirada', 'pix', 1, 1, 'novo', '{$origem}', '2026-12-18', '2026-12-18', '2026-12-18')");
+        $banco->exec("DELETE FROM pedidos WHERE codigo = 'T-{$origem}'");
+        return 'aceitou';
+    } catch (PDOException) {
+        return 'recusou';
+    }
+};
+conferir('Migração 025: origem "99food" entra; origem inventada continua recusada (mesma conexão e conexão nova)', [
+    $origemAceita($antigo, '99food'), $origemAceita($antigo, 'inventada'),
+    $origemAceita(new PDO('sqlite:' . $arquivoAntigo, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]), 'inventada'),
+], ['aceitou', 'recusou', 'recusou']);
+conferir('Migração 025: tabelas da 99Food criadas', (int) $antigo->query("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('food99_conexao', 'food99_pedidos', 'food99_eventos', 'food99_acoes')")->fetchColumn(), 4);
 // D142 (migração 020): nascem os 3 perfis e todo usuário existente ganha o perfil do seu nível.
 conferir('Banco antigo: 3 perfis criados e nenhum usuário sem perfil', [(int) $antigo->query('SELECT COUNT(*) FROM perfis')->fetchColumn(), (int) $antigo->query('SELECT COUNT(*) FROM usuarios WHERE perfil_id IS NULL')->fetchColumn(), (int) $antigo->query("SELECT COUNT(*) FROM usuarios u JOIN perfis p ON p.id = u.perfil_id WHERE p.nivel = u.perfil")->fetchColumn() === (int) $antigo->query('SELECT COUNT(*) FROM usuarios')->fetchColumn()], [3, 0, true]);
 // D146 (migração 022): as tabelas das rotas existem e quem faz entregas abre a tela Entregas.

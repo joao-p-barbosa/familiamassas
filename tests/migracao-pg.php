@@ -60,7 +60,9 @@ $pdo->prepare("INSERT INTO itens_pedido (pedido_id, item_id, tipo, nome, quantid
 
 // ---------- A migração ----------
 echo "\nMIGRAÇÃO 016 NO POSTGRES\n";
-$conferir('Só de 016 a 021 são aplicadas', Banco::migrar($pdo), [16, 17, 18, 19, 20, 21]);
+$contar = static fn (): array => array_map(static fn (string $t): int => (int) $pdo->query("SELECT COUNT(*) FROM {$t}")->fetchColumn(), ['pedidos', 'itens_pedido']);
+$contagemAntes = $contar();
+$conferir('Só de 016 a 025 são aplicadas', Banco::migrar($pdo), [16, 17, 18, 19, 20, 21, 22, 23, 24, 25]);
 $conferir('A versão do banco passa a ser a atual', (int) $pdo->query('SELECT versao FROM esquema_versao WHERE id = 1')->fetchColumn(), Banco::VERSAO_DO_ESQUEMA);
 
 $itens = $pdo->query('SELECT id, nome, tipo, preco_centavos, preparo_min, categoria_id, grupos FROM itens ORDER BY id')->fetchAll();
@@ -99,6 +101,24 @@ foreach (explode("\n", $m[1] ?? '') as $linha) {
     }
 }
 $conferir('As colunas de itens ficam iguais às do esquema novo (banco novo e banco migrado iguais)', $colunas, $novo);
+// D166 (migração 025): pedidos.origem aceita '99food' (troca do CHECK), sem perder linha, e as tabelas da 99Food existem.
+$origemAceita = static function (string $origem) use ($pdo): string {
+    try {
+        $pdo->exec('SAVEPOINT origem');
+        $pdo->exec("UPDATE pedidos SET origem = '{$origem}' WHERE id = 1");
+        $pdo->exec('ROLLBACK TO SAVEPOINT origem');
+        return 'aceitou';
+    } catch (PDOException) {
+        $pdo->exec('ROLLBACK TO SAVEPOINT origem');
+        return 'recusou';
+    }
+};
+$pdo->exec('BEGIN');
+$conferir('Migração 025: origem "99food" entra; origem inventada continua recusada', [$origemAceita('99food'), $origemAceita('inventada')], ['aceitou', 'recusou']);
+$pdo->exec('ROLLBACK');
+$conferir('Migração 025: as mesmas linhas de pedidos e itens', $contar(), $contagemAntes);
+$conferir('Migração 025: uma restrição só para a origem', (int) $pdo->query("SELECT COUNT(*) FROM pg_constraint WHERE conrelid = 'pedidos'::regclass AND contype = 'c' AND pg_get_constraintdef(oid) LIKE '%origem%'")->fetchColumn(), 1);
+$conferir('Migração 025: tabelas da 99Food criadas', (int) $pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = current_schema() AND table_name IN ('food99_conexao', 'food99_pedidos', 'food99_eventos', 'food99_acoes')")->fetchColumn(), 4);
 $conferir('Rodar de novo não faz nada', Banco::migrar($pdo), []);
 
 echo $falhas === 0 ? "\nTodos os {$total} testes passaram.\n" : "\n{$falhas} de {$total} testes falharam.\n";

@@ -1,7 +1,30 @@
 # Integração com a 99Food: pesquisa e plano por etapas
 
-Status: **proposta**, esperando aprovação. Nenhuma linha de código mudou ainda.
-Branch: `testes`. Pesquisa feita em 2026-12-18.
+Branch: `testes`. Pesquisa feita em 2026-12-18. Plano aprovado em 2026-12-18.
+
+## Onde paramos
+
+| Etapa | Situação |
+|---|---|
+| 1. Terreno comum | **Feita** (D165): `App\Integrations\Plataformas` e o bloco `pedido.plataforma`. |
+| 2. Banco | **Feita** (D166): migração 025, testada no SQLite e no Postgres 18. |
+| 3. Cliente da API e webhook | **Próxima.** Começar por `src/Integrations/Food99/Food99Api.php` e `POST /webhook/99food`. |
+| 4 a 7 | Não começadas. |
+
+Para retomar a Etapa 3:
+- Credenciais: chaves de configuração `food99_app_id` e `food99_app_secret`, com o secret cifrado (`Segredo`), como no D82. Também podem vir do ambiente, em `FOOD99_APP_ID` e `FOOD99_APP_SECRET` (`config/servicos.php`).
+- `Plataformas::NOMES` ainda **não** tem `'99food'`. Ele entra na Etapa 4, junto com `dadosDosPedidos` e `statusMudou`. Entram também as listas de origem fora do `Plataformas`:
+  - `AgenteImpressao::ORIGENS`;
+  - `FaturamentoService::CANAIS`;
+  - `impressora.js` e `servicos.js`;
+  - `PLATAFORMAS` em `shared/pedido.js`;
+  - o código de erro `pedido_99food` em `atendimento-enviar.js`.
+- Para testar no Postgres sem o Neon, suba um contêiner descartável e aponte `TEST_DATABASE_URL` para ele:
+  ```
+  docker run -d --rm --name fm-pg-teste -e POSTGRES_PASSWORD=teste -e POSTGRES_DB=fm -p 127.0.0.1:55432:5432 postgres:18-alpine
+  TEST_DATABASE_URL='postgresql://postgres:teste@127.0.0.1:55432/fm?sslmode=disable' php tests/regras.php pg
+  ```
+- O dono tem acesso de superadministrador ao painel da loja na 99Food (merchant.99app.com). A página de autorização da Etapa 7 só funciona com esse acesso. A conta de desenvolvedor (NDA e qualificação, seção 3) ainda não existe.
 
 ## 1. De onde vêm as informações
 
