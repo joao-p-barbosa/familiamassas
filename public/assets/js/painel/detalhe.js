@@ -124,7 +124,7 @@ function desenhar() {
         <ol class="historico">
           ${historico.map((h) => `
             <li><span class="numero">${hora(h.em)}</span><span><strong>${STATUS[h.status]?.rotulo ?? esc(h.status)}</strong>${h.usuario ? ` · ${esc(h.usuario)}` : h.status === 'novo' ? ' · pelo cliente' : ''}${h.motivo ? `<br>Motivo: ${esc(h.motivo)}` : ''}</span></li>`).join('')}
-        </ol>` : '<div class="esqueleto esqueleto--linha" style="width: 60%"></div>'}
+        </ol>` : '<div class="esqueleto esqueleto--linha largura-60"></div>'}
       </section>
     </div>
     <footer class="folha__rodape">

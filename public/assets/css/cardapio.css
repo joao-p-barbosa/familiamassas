@@ -1994,3 +1994,14 @@ details.bloco[open] > summary svg {
 .acompanhar > * + * {
   margin-top: var(--e-3);
 }
+
+/* Número de etapas e direção do passo, antes em style="--etapas" e style="--dir" (D164). */
+.linha-etapas[data-etapas="2"] { --etapas: 2; }
+.linha-etapas[data-etapas="3"] { --etapas: 3; }
+.linha-etapas[data-etapas="4"] { --etapas: 4; }
+.linha-etapas[data-etapas="5"] { --etapas: 5; }
+.linha-etapas[data-etapas="6"] { --etapas: 6; }
+.linha-etapas[data-etapas="7"] { --etapas: 7; }
+.linha-etapas[data-etapas="8"] { --etapas: 8; }
+.montador__conteudo[data-dir="1"] { --dir: 1; }
+.montador__conteudo[data-dir="-1"] { --dir: -1; }

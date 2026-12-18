@@ -181,3 +181,24 @@ a {
     scroll-behavior: auto !important;
   }
 }
+
+/* ---------- Utilitários (D164) ----------
+   A CSP não aceita style="..." no HTML. Ajuste solto de uma tela vira uma destas classes; o !important mantém a
+   prioridade que o style="..." tinha sobre a classe do componente. Valor que muda com o dado: shared/estilo.js. */
+.mt-2 { margin-top: var(--e-2) !important; }
+.mt-3 { margin-top: var(--e-3) !important; }
+.mt-4 { margin-top: var(--e-4) !important; }
+.mt-5 { margin-top: var(--e-5) !important; }
+.mt-6 { margin-top: var(--e-6) !important; }
+.mt-8 { margin-top: var(--e-8) !important; }
+.largura-40 { width: 40% !important; }
+.largura-45 { width: 45% !important; }
+.largura-60 { width: 60% !important; }
+.grade { display: grid; }   /* sem !important: o [hidden] precisa continuar ganhando */
+.fila { display: flex; flex-wrap: wrap; gap: var(--e-2); }   /* idem */
+.fila--3 { gap: var(--e-3); }
+.alinha-centro { align-items: center !important; }
+.alinha-inicio { justify-self: start !important; }
+.campo--solto { border: 0 !important; padding: 0 !important; margin: 0; }
+.imagem-contida { object-fit: contain; }
+.aviso-sem-js { padding: 2rem; text-align: center; }

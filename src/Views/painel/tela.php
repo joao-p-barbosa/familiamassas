@@ -116,8 +116,8 @@ $inicio = \App\Controllers\PainelController::telaInicial($usuario);
   <!-- Aqui o roteador mantém uma "tela" por módulo (a atual visível, as já abertas escondidas). -->
   <main class="painel-conteudo" id="conteudo" tabindex="-1">
     <div class="tela-carregando" id="tela-carregando">
-      <div class="esqueleto esqueleto--linha" style="width: 12rem; height: 2rem;"></div>
-      <div class="esqueleto esqueleto--cartao" style="height: 14rem; margin-top: var(--e-6);"></div>
+      <div class="esqueleto esqueleto--linha esqueleto--titulo"></div>
+      <div class="esqueleto esqueleto--cartao esqueleto--a14 mt-6"></div>
     </div>
   </main>
 </div>

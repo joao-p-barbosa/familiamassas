@@ -101,36 +101,49 @@ final class UsuarioRepository
         return is_array($telas) ? array_values(array_filter($telas, 'is_string')) : [];
     }
 
-    /** Devolve até quando a chave está bloqueada (ou null se pode tentar). */
-    public function bloqueadoAte(string $chave): ?string
-    {
-        $sql = Banco::conexao()->prepare('SELECT bloqueado_ate FROM tentativas_login WHERE chave = ?');
-        $sql->execute([$chave]);
-        $ate = $sql->fetchColumn();
-        return is_string($ate) && $ate > Relogio::agora() ? $ate : null;
-    }
-
     /**
-     * Conta uma tentativa errada (as erradas das últimas 24 h somam). Bloqueio crescente: a partir da 5ª, 5 min; da 10ª, 15 min;
-     * da 15ª, 1 h; da 20ª, 6 h. Quem só errou a senha espera pouco; um robô insistindo fica horas parado.
+     * Reserva uma tentativa de login em todas as chaves ANTES de conferir a senha (D161). Devolve null se pode tentar, ou até
+     * quando alguma chave está bloqueada (e aí nada é contado).
+     *
+     * Cada reserva conta como erro até a senha conferir: entrada certa limpa as chaves (limparFalhas). As erradas das últimas
+     * 24 h somam, e o bloqueio cresce: a partir da 5ª, 5 min; da 10ª, 15 min; da 15ª, 1 h; da 20ª, 6 h. O bloqueio é marcado já na
+     * reserva, então a 5ª tentativa ainda é conferida e a 6ª, mesmo chegando junto, é recusada.
+     *
+     * Antes (até D160) a ordem era "vê se está bloqueado, confere a senha, conta o erro": uma rajada em paralelo via a chave livre
+     * em todos os pedidos e conferia todas as senhas. Agora as linhas das chaves ficam travadas durante a reserva (o UPDATE sem
+     * efeito trava a linha no Postgres e o banco inteiro no SQLite), e quem chega junto espera a vez e já vê a contagem nova.
+     * As chaves são travadas sempre na mesma ordem, para dois pedidos não esperarem um pelo outro.
+     *
+     * @param list<string> $chaves
      */
-    public function registrarFalha(string $chave): void
+    public function reservarTentativa(array $chaves): ?string
     {
-        $pdo = Banco::conexao();
-        $agora = Relogio::agora();
-        $sql = $pdo->prepare('SELECT tentativas, atualizado_em FROM tentativas_login WHERE chave = ?');
-        $sql->execute([$chave]);
-        $linha = $sql->fetch();
-        $recente = $linha && strtotime($linha['atualizado_em'] . ' UTC') > time() - 86400;
-        $tentativas = $recente ? (int) $linha['tentativas'] + 1 : 1;
-        $bloqueio = self::segundosDeBloqueio($tentativas) > 0 ? gmdate('Y-m-d H:i:s', time() + self::segundosDeBloqueio($tentativas)) : null;
-        if ($linha) {
-            $pdo->prepare('UPDATE tentativas_login SET tentativas = ?, bloqueado_ate = ?, atualizado_em = ? WHERE chave = ?')
-                ->execute([$tentativas, $bloqueio, $agora, $chave]);
-        } else {
-            $pdo->prepare('INSERT INTO tentativas_login (chave, tentativas, bloqueado_ate, atualizado_em) VALUES (?, ?, ?, ?)')
-                ->execute([$chave, $tentativas, $bloqueio, $agora]);
-        }
+        sort($chaves);
+        return Banco::transacao(static function (\PDO $pdo) use ($chaves): ?string {
+            $agora = Relogio::agora();
+            $linhas = [];
+            foreach ($chaves as $chave) {
+                $pdo->prepare('INSERT INTO tentativas_login (chave, tentativas, bloqueado_ate, atualizado_em) VALUES (?, 0, NULL, ?) ON CONFLICT (chave) DO NOTHING')
+                    ->execute([$chave, $agora]);
+                $pdo->prepare('UPDATE tentativas_login SET atualizado_em = atualizado_em WHERE chave = ?')->execute([$chave]);   // trava
+                $sql = $pdo->prepare('SELECT tentativas, bloqueado_ate, atualizado_em FROM tentativas_login WHERE chave = ?');
+                $sql->execute([$chave]);
+                $linhas[$chave] = $sql->fetch();
+            }
+            foreach ($linhas as $linha) {
+                if (is_string($linha['bloqueado_ate']) && $linha['bloqueado_ate'] > $agora) {
+                    return $linha['bloqueado_ate'];
+                }
+            }
+            foreach ($linhas as $chave => $linha) {
+                $recente = (int) $linha['tentativas'] > 0 && strtotime($linha['atualizado_em'] . ' UTC') > time() - 86400;
+                $tentativas = $recente ? (int) $linha['tentativas'] + 1 : 1;
+                $segundos = self::segundosDeBloqueio($tentativas);
+                $pdo->prepare('UPDATE tentativas_login SET tentativas = ?, bloqueado_ate = ?, atualizado_em = ? WHERE chave = ?')
+                    ->execute([$tentativas, $segundos > 0 ? gmdate('Y-m-d H:i:s', time() + $segundos) : null, $agora, $chave]);
+            }
+            return null;
+        });
     }
 
     public static function segundosDeBloqueio(int $tentativas): int

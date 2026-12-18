@@ -13,8 +13,9 @@
 # Bloco reutilizável: cabeçalhos que valem para qualquer aplicação.
 (seguranca) {
 	header {
-		# HSTS começa curto (5 min). Depois de validar o HTTPS, suba para 1 ano: max-age=31536000; includeSubDomains (docs/VPS.md).
-		Strict-Transport-Security "max-age=300"
+		# HSTS de 1 ano (D160): o navegador só abre o site e os subdomínios por HTTPS. Começou em 5 min na instalação (D134).
+		# Domínio novo nesta borda: confira o HTTPS dele e dos subdomínios antes, porque o navegador guarda a regra por 1 ano.
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
 		-Server
 		-X-Powered-By
 	}

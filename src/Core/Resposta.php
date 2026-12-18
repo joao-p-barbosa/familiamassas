@@ -25,6 +25,18 @@ final class Resposta
     }
 
     /**
+     * CSP das páginas (D164), valendo de verdade (não só "Report-Only") em todo lugar onde o PHP responde: na VPS, na
+     * hospedagem e no computador de quem desenvolve, para uma violação aparecer já no teste local.
+     * Nada inline: sem <script> que rode, sem style="..." e sem <style> no HTML (valor que vem do dado: shared/estilo.js).
+     * Mapa: blocos do OpenStreetMap e do satélite da Esri; endereço: Nominatim. frame-ancestors 'none' = ninguém põe o
+     * site dentro de um iframe (clickjacking).
+     */
+    public const CSP = "default-src 'self'; script-src 'self'; style-src 'self'; "
+        . "img-src 'self' data: blob: https://tile.openstreetmap.org https://server.arcgisonline.com; "
+        . "connect-src 'self' https://nominatim.openstreetmap.org; font-src 'self'; object-src 'none'; "
+        . "base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
+
+    /**
      * Mostra uma view. Os nomes começam com "__" para não colidir com as variáveis que a view recebe
      * (uma view pode, por exemplo, receber a sua própria variável $dados).
      * @param array<string,mixed> $__variaveis variáveis disponíveis dentro da view
@@ -35,6 +47,7 @@ final class Resposta
         header('Content-Type: text/html; charset=utf-8');
         header('X-Content-Type-Options: nosniff');
         header('Referrer-Policy: same-origin');
+        header('Content-Security-Policy: ' . self::CSP);
         extract($__variaveis, EXTR_SKIP);
         require RAIZ . '/src/Views/' . $__view . '.php';
     }

@@ -44,6 +44,9 @@ final class Sessao
     /** Perfis que existem. admin = proprietário. Sessão de um perfil que deixou de existir (ex.: cozinha) não vale mais. */
     public const PERFIS = ['admin', 'atendente'];
 
+    /** D162: teto de 12 h desde o login, mesmo com uso contínuo. Cookie roubado não vale para sempre. */
+    public const TETO_SEGUNDOS = 43200;
+
     /**
      * Quem está logado, conferido no banco a cada requisição: usuário desativado sai na hora, e nome ou perfil
      * trocados na tela Usuários valem já no próximo clique, sem precisar entrar de novo.
@@ -55,16 +58,22 @@ final class Sessao
         if (!is_array($usuario) || !isset($usuario['id'])) {
             return null;
         }
+        // D162: passou de 12 h desde o login, entra de novo. Sessão de antes desta regra (sem a hora) começa a contar agora.
+        $entrouEm = $_SESSION['entrou_em'] ??= time();
+        if (!is_int($entrouEm) || time() - $entrouEm > self::TETO_SEGUNDOS) {
+            unset($_SESSION['usuario'], $_SESSION['marca_senha'], $_SESSION['entrou_em']);
+            return null;
+        }
         $repo = new UsuarioRepository();
         $atual = $repo->porId((int) $usuario['id']);
         if ($atual === null || !$atual['ativo'] || !in_array($atual['perfil'], self::PERFIS, true)) {
-            unset($_SESSION['usuario'], $_SESSION['marca_senha']);
+            unset($_SESSION['usuario'], $_SESSION['marca_senha'], $_SESSION['entrou_em']);
             return null;
         }
         // Senha trocada depois do login: a sessão antiga (talvez roubada) cai. Sessão sem marca (de antes desta regra) ganha a atual.
         $marca = (string) $repo->marcaDaSenha($atual['id']);
         if (isset($_SESSION['marca_senha']) && !hash_equals((string) $_SESSION['marca_senha'], $marca)) {
-            unset($_SESSION['usuario'], $_SESSION['marca_senha']);
+            unset($_SESSION['usuario'], $_SESSION['marca_senha'], $_SESSION['entrou_em']);
             return null;
         }
         $_SESSION['marca_senha'] = $marca;
@@ -82,6 +91,7 @@ final class Sessao
         $_SESSION['usuario'] = $usuario;
         $_SESSION['marca_senha'] = (string) (new UsuarioRepository())->marcaDaSenha($usuario['id']);
         $_SESSION['csrf'] = bin2hex(random_bytes(32));
+        $_SESSION['entrou_em'] = time();   // D162: conta o teto de 12 h
     }
 
     /** A pessoa trocou a própria senha: esta sessão continua valendo (as outras sessões dela caem). */

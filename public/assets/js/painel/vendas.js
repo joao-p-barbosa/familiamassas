@@ -254,7 +254,7 @@ function rankHtml(lista) {
     <li class="rank__item">
       <span class="rank__nome">${esc(g.rotulo)}</span>
       <span class="rank__valor">${reais(g.ticket_centavos)}</span>
-      <span class="rank__trilho" aria-hidden="true"><span style="width: ${Math.max(2, (g.ticket_centavos / maior) * 100)}%"></span></span>
+      <span class="rank__trilho" aria-hidden="true"><span data-largura="${Math.max(2, (g.ticket_centavos / maior) * 100)}"></span></span>
       <span class="rank__nota">${plural(g.vendas, 'venda', 'vendas')} · ${reais(g.total_centavos)} no total</span>
     </li>`).join('')}</ol>`;
 }

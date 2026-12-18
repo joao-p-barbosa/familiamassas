@@ -191,19 +191,15 @@ final class PainelController
 
         $usuarios = new UsuarioRepository();
         $chaves = ['ip:' . $req->ip(), 'login:' . mb_substr($login, 0, 60)];
-        foreach ($chaves as $chave) {
-            if ($usuarios->bloqueadoAte($chave) !== null) {
-                throw new ErroHttp(429, 'muitas_tentativas', 'Muitas tentativas seguidas. Espere alguns minutos e tente de novo.');
-            }
+        // D161: a tentativa é reservada (e já conta como erro) antes de conferir a senha; rajada em paralelo não fura o limite.
+        if ($usuarios->reservarTentativa($chaves) !== null) {
+            throw new ErroHttp(429, 'muitas_tentativas', 'Muitas tentativas seguidas. Espere alguns minutos e tente de novo.');
         }
 
         $usuario = $usuarios->porLogin($login);
         // Mesmo sem usuário, verificamos um hash qualquer para o tempo de resposta não revelar se o login existe.
         $hash = $usuario['senha_hash'] ?? password_hash('sem-usuario', PASSWORD_DEFAULT);
         if (!password_verify($senha, $hash) || $usuario === null) {
-            foreach ($chaves as $chave) {
-                $usuarios->registrarFalha($chave);
-            }
             throw new ErroHttp(401, 'login_invalido', 'Usuário ou senha não conferem.');
         }
         foreach ($chaves as $chave) {

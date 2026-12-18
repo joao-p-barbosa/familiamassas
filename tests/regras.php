@@ -6,6 +6,13 @@ declare(strict_types=1);
 
 require dirname(__DIR__) . '/src/bootstrap.php';
 
+// Erro não tratado no meio da suíte: o tratador do sistema mostraria a página de erro e sairia com código 0, e o CI daria
+// a suíte por aprovada sem ter rodado o resto (aconteceu até a D164). Aqui a suíte para com código 1 e diz onde parou.
+set_exception_handler(static function (Throwable $e): void {
+    fwrite(STDERR, "\nA SUÍTE PAROU NO MEIO: " . get_class($e) . ': ' . $e->getMessage() . ' em ' . $e->getFile() . ':' . $e->getLine() . "\n");
+    exit(1);
+});
+
 use App\Core\Banco;
 use App\Core\Env;
 use App\Core\ErroHttp;
@@ -59,6 +66,18 @@ if ($emPg) {
             @unlink($arquivo);
         }
     });
+}
+
+/**
+ * Comando de um processo filho do PHP (testes de corrida). O -d extension=pdo_sqlite só entra quando o php.ini não carrega a
+ * extensão sozinho: pedir de novo uma extensão já carregada imprime "Module already loaded" na saída e estraga a resposta.
+ * @return list<string>
+ */
+function phpFilho(string $codigo): array
+{
+    static $carregaSozinho = null;
+    $carregaSozinho ??= trim((string) shell_exec(escapeshellarg(PHP_BINARY) . ' -r "echo extension_loaded(\'pdo_sqlite\') ? 1 : 0;"')) === '1';
+    return array_merge([PHP_BINARY], $carregaSozinho ? [] : ['-d', 'extension=pdo_sqlite'], ['-r', $codigo]);
 }
 
 $falhas = 0;
@@ -719,14 +738,81 @@ $_SESSION['marca_senha'] = $usuariosRepo->marcaDaSenha($maria['id']);
 $gestao->definirSenha($maria['id'], ['senha' => 'trocada-por-ela-2']);
 Sessao::renovarMarcaDaSenha($maria['id']);
 conferir('Quem troca a própria senha continua logado nesta sessão', Sessao::usuario()['id'] ?? null, $maria['id']);
-unset($_SESSION['usuario'], $_SESSION['marca_senha']);
+// D162: teto de 12 h desde o login, mesmo com uso contínuo.
+$_SESSION['entrou_em'] = time() - Sessao::TETO_SEGUNDOS + 60;
+conferir('Sessão com 11h59 desde o login ainda vale', Sessao::usuario()['id'] ?? null, $maria['id']);
+$_SESSION['entrou_em'] = time() - Sessao::TETO_SEGUNDOS - 1;
+conferir('Sessão com mais de 12 h desde o login cai, mesmo em uso', [Sessao::usuario(), isset($_SESSION['usuario']), isset($_SESSION['entrou_em'])], [null, false, false]);
+$_SESSION['usuario'] = ['id' => $maria['id'], 'nome' => 'Maria S.', 'login' => 'maria.souza', 'perfil' => 'atendente'];
+$_SESSION['marca_senha'] = $usuariosRepo->marcaDaSenha($maria['id']);
+unset($_SESSION['entrou_em']);
+conferir('Sessão de antes do teto (sem a hora do login) continua e passa a contar agora', [Sessao::usuario()['id'] ?? null, abs(($_SESSION['entrou_em'] ?? 0) - time()) <= 2], [$maria['id'], true]);
+$_SESSION['entrou_em'] = '2026-01-01';
+conferir('Hora do login em formato inválido derruba a sessão', Sessao::usuario(), null);
+unset($_SESSION['usuario'], $_SESSION['marca_senha'], $_SESSION['entrou_em']);
+// D163: a foto enviada é regravada pelo GD. Sai sem EXIF, sem texto escondido e sem bytes depois do fim da imagem.
+$desenhar = static function (int $largura, int $altura, string $tipo): string {
+    $tela = imagecreatetruecolor($largura, $altura);
+    imagealphablending($tela, false);
+    imagesavealpha($tela, true);
+    imagefilledrectangle($tela, 0, 0, $largura - 1, $altura - 1, imagecolorallocatealpha($tela, 200, 40, 40, 0));
+    imagefilledrectangle($tela, 0, 0, intdiv($largura, 2), $altura - 1, imagecolorallocatealpha($tela, 0, 0, 0, 127));   // metade transparente
+    ob_start();
+    match ($tipo) { 'image/jpeg' => imagejpeg($tela), 'image/png' => imagepng($tela), 'image/webp' => imagewebp($tela) };
+    return (string) ob_get_clean();
+};
+$segredo = 'GPS-23.5505S-46.6333W';
+$exif = "Exif\0\0MM\0*\0\0\0\x08" . $segredo;
+$jpegSujo = substr_replace($desenhar(40, 30, 'image/jpeg'), "\xFF\xE1" . pack('n', strlen($exif) + 2) . $exif, 2, 0) . '<?php echo 1; ?>';
+$pngLimpo = $desenhar(40, 30, 'image/png');
+$texto = "Comment\0" . $segredo;
+$pngSujo = substr($pngLimpo, 0, 33) . pack('N', strlen($texto)) . 'tEXt' . $texto . pack('N', crc32('tEXt' . $texto)) . substr($pngLimpo, 33) . '<?php echo 1; ?>';
+$webpLimpo = $desenhar(40, 30, 'image/webp');
+$webpSujo = $webpLimpo . $segredo;
+$jpegFinal = App\Helpers\Imagem::regravar($jpegSujo, 'image/jpeg');
+$pngFinal = App\Helpers\Imagem::regravar($pngSujo, 'image/png');
+$webpFinal = App\Helpers\Imagem::regravar($webpSujo, 'image/webp');
+conferir('O arquivo de teste chega sujo (EXIF, texto e código no fim)', [str_contains($jpegSujo, $segredo), str_contains($pngSujo, $segredo), str_contains($webpSujo, $segredo)], [true, true, true]);
+conferir('Foto regravada: sem a localização, sem o texto e sem o código colado no fim', [str_contains($jpegFinal . $pngFinal . $webpFinal, $segredo), str_contains($jpegFinal . $pngFinal . $webpFinal, '<?php'), str_contains($jpegFinal, 'Exif')], [false, false, false]);
+conferir('Foto regravada: mesmo formato e mesmo tamanho em pixels', array_map(static fn (string $b): array => [getimagesizefromstring($b)['mime'], getimagesizefromstring($b)[0], getimagesizefromstring($b)[1]], [$jpegFinal, $pngFinal, $webpFinal]), [['image/jpeg', 40, 30], ['image/png', 40, 30], ['image/webp', 40, 30]]);
+$pixel = static function (string $bytes): array { $i = imagecreatefromstring($bytes); return [imagecolorsforindex($i, imagecolorat($i, 5, 5))['alpha'], imagecolorsforindex($i, imagecolorat($i, 35, 5))['alpha']]; };
+conferir('PNG e WebP com fundo transparente continuam transparentes', [$pixel($pngFinal), $pixel($webpFinal)], [[127, 0], [127, 0]]);
+conferir('Foto que diz ser JPG mas é PNG é recusada', codigoDoErro(fn () => App\Helpers\Imagem::regravar($pngLimpo, 'image/jpeg')), '422 validacao');
+conferir('Foto acima de 2400 px é recusada antes de abrir (evita a imagem que estoura a memória)', codigoDoErro(fn () => App\Helpers\Imagem::regravar($desenhar(2401, 10, 'image/png'), 'image/png')), '422 validacao');
+conferir('Lixo com cabeçalho de imagem é recusado', codigoDoErro(fn () => App\Helpers\Imagem::regravar(substr($pngLimpo, 0, 40), 'image/png')), '422 validacao');
 conferir('Bloqueio de login cresce: 4 erros nada; 5ª 5 min; 10ª 15 min; 15ª 1 h; 20ª 6 h', array_map([App\Repositories\UsuarioRepository::class, 'segundosDeBloqueio'], [4, 5, 10, 15, 20]), [0, 300, 900, 3600, 21600]);
-foreach (range(1, 10) as $_) {
-    $usuariosRepo->registrarFalha('teste:progressivo');
+// D161: a tentativa é reservada antes de conferir a senha. O bloqueio vencido é simulado mexendo na linha direto no banco.
+$linhaDoLimite = static function (string $chave): array {
+    $sql = Banco::conexao()->prepare('SELECT tentativas, bloqueado_ate FROM tentativas_login WHERE chave = ?');
+    $sql->execute([$chave]);
+    return $sql->fetch() ?: [];
+};
+$vencerBloqueio = static fn (string $chave) => Banco::conexao()->prepare('UPDATE tentativas_login SET bloqueado_ate = ? WHERE chave = ?')
+    ->execute([gmdate('Y-m-d H:i:s', time() - 1), $chave]);
+$reservas = array_map(fn () => $usuariosRepo->reservarTentativa(['teste:progressivo']), range(1, 6));
+conferir('Reserva: as 5 primeiras são conferidas, a 5ª já marca 5 min e a 6ª é recusada sem contar', [
+    array_map('is_null', $reservas), (int) $linhaDoLimite('teste:progressivo')['tentativas'],
+], [[true, true, true, true, true, false], 5]);
+foreach (range(6, 10) as $_) {
+    $vencerBloqueio('teste:progressivo');
+    $usuariosRepo->reservarTentativa(['teste:progressivo']);
 }
-$ate = strtotime((string) $usuariosRepo->bloqueadoAte('teste:progressivo') . ' UTC');
-conferir('Na 10ª tentativa errada o bloqueio é de 15 minutos', $ate > time() + 800 && $ate <= time() + 900, true);
+$ate = strtotime((string) $linhaDoLimite('teste:progressivo')['bloqueado_ate'] . ' UTC');
+conferir('Bloqueio vencido libera a próxima, e na 10ª tentativa o bloqueio é de 15 minutos', $ate > time() + 800 && $ate <= time() + 900, true);
 $usuariosRepo->limparFalhas('teste:progressivo');
+conferir('Entrada certa limpa a chave: a próxima tentativa conta do zero', [$usuariosRepo->reservarTentativa(['teste:progressivo']), $linhaDoLimite('teste:progressivo')['tentativas']], [null, 1]);
+Banco::conexao()->prepare('UPDATE tentativas_login SET tentativas = 4, atualizado_em = ? WHERE chave = ?')->execute([gmdate('Y-m-d H:i:s', time() - 90000), 'teste:progressivo']);
+$usuariosRepo->reservarTentativa(['teste:progressivo']);
+conferir('Erros de mais de 24 h não somam: a contagem recomeça em 1', [(int) $linhaDoLimite('teste:progressivo')['tentativas'], $linhaDoLimite('teste:progressivo')['bloqueado_ate']], [1, null]);
+$usuariosRepo->limparFalhas('teste:progressivo');
+foreach (range(1, 5) as $_) {
+    $usuariosRepo->reservarTentativa(['teste:ip-bloqueado']);
+}
+conferir('Uma chave bloqueada (o IP) recusa a tentativa e não conta nada na outra (o login)', [
+    $usuariosRepo->reservarTentativa(['teste:ip-bloqueado', 'teste:login-livre']) !== null, $linhaDoLimite('teste:login-livre')['tentativas'] ?? 0,
+], [true, 0]);
+$usuariosRepo->limparFalhas('teste:ip-bloqueado');
+$usuariosRepo->limparFalhas('teste:login-livre');
 conferir('Login trocado: o novo entra, o antigo não; login de outra pessoa é recusado', [
     $gestao->atualizar($maria['id'], ['login' => 'Maria.S'], $proprietario)['login'], $usuariosRepo->porLogin('maria.souza'), $usuariosRepo->porLogin('maria.s') !== null,
     array_keys(camposDoErro(fn () => $gestao->atualizar($maria['id'], ['login' => 'admin'], $proprietario))),
@@ -1320,7 +1406,7 @@ foreach (range(1, 5) as $n) {
     $codigoFilho = 'require ' . var_export(dirname(__DIR__) . '/src/bootstrap.php', true) . ';' . $ajustesFilhos
         . ' try { (new App\Services\PedidoService())->criar(' . var_export($mesa("Corrida {$n}", ['acao' => 'entrar', 'atendimento_id' => $cheia]), true) . '); echo "ok"; }'
         . ' catch (App\Core\ErroHttp $e) { echo $e->codigo; } catch (Throwable $e) { echo "ERRO: " . $e->getMessage(); }';
-    $filhos[] = [proc_open([PHP_BINARY, '-d', 'extension=pdo_sqlite', '-r', $codigoFilho], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $canaisFilho), $canaisFilho];
+    $filhos[] = [proc_open(phpFilho($codigoFilho), [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $canaisFilho), $canaisFilho];
 }
 $respostasFilhos = [];
 foreach ($filhos as [$processoFilho, $canaisFilho]) {
@@ -1332,6 +1418,31 @@ foreach ($filhos as [$processoFilho, $canaisFilho]) {
 }
 $contagemFilhos = array_count_values($respostasFilhos);
 conferir('Última vaga disputada por 5 processos ao mesmo tempo: um entra, os outros 4 recebem "comanda cheia"', [$contagemFilhos['ok'] ?? 0, $contagemFilhos['comanda_cheia'] ?? 0, count($comandasRepo->participantes($cheia)), array_diff(array_keys($contagemFilhos), ['ok', 'comanda_cheia'])], [1, 4, 10, []]);
+
+// D161: rajada de login. 20 processos reservam ao mesmo tempo na mesma chave nova: só 5 podem conferir a senha, como em sequência.
+// Todos esperam o mesmo instante de largada (os processos levam tempo para subir e, sem isso, chegariam quase em fila).
+$largada = microtime(true) + 3;
+$filhos = [];
+foreach (range(1, 20) as $_) {
+    $codigoFilho = 'require ' . var_export(dirname(__DIR__) . '/src/bootstrap.php', true) . ';' . $ajustesFilhos
+        . ' App\Core\Banco::conexao(); time_sleep_until(' . var_export($largada, true) . ');'
+        . ' try { echo (new App\Repositories\UsuarioRepository())->reservarTentativa(["ip:203.0.113.77", "login:rajada"]) === null ? "livre" : "barrado"; }'
+        . ' catch (Throwable $e) { echo "ERRO: " . $e->getMessage(); }';
+    $filhos[] = [proc_open(phpFilho($codigoFilho), [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $canaisFilho), $canaisFilho];
+}
+$respostasFilhos = [];
+foreach ($filhos as [$processoFilho, $canaisFilho]) {
+    $respostasFilhos[] = trim((string) stream_get_contents($canaisFilho[1]));
+    fclose($canaisFilho[1]);
+    stream_get_contents($canaisFilho[2]);
+    fclose($canaisFilho[2]);
+    proc_close($processoFilho);
+}
+$contagemFilhos = array_count_values($respostasFilhos);
+$contagemDaRajada = Banco::conexao()->query("SELECT chave, tentativas FROM tentativas_login WHERE chave IN ('ip:203.0.113.77', 'login:rajada') ORDER BY chave")->fetchAll(PDO::FETCH_KEY_PAIR);
+conferir('Rajada de 20 logins em paralelo: 5 conferem a senha, 15 são recusados, e cada chave conta 5', [
+    $contagemFilhos['livre'] ?? 0, $contagemFilhos['barrado'] ?? 0, array_diff(array_keys($contagemFilhos), ['livre', 'barrado']), array_map('intval', $contagemDaRajada),
+], [5, 15, [], ['ip:203.0.113.77' => 5, 'login:rajada' => 5]]);
 $salao->definirEntradas($c2, false);
 conferir('Porta fechada pela atendente: some da lista e ninguém entra', [array_column($comandasRepo->abertas(), 'id'), codigoDoErro(fn () => $pedidos->criar($mesa('Lucas', ['acao' => 'entrar', 'atendimento_id' => $c2])))], [[], '409 comanda_fechada']);
 $salao->definirEntradas($c2, true);
@@ -2926,7 +3037,7 @@ $abrirEmParalelo = static function (array $config, int $quantos = 8): array {
         . ' catch (Throwable $e) { echo "ERRO: " . $e->getMessage(); }';
     $filhos = [];
     for ($i = 0; $i < $quantos; $i++) {
-        $filhos[] = [proc_open([PHP_BINARY, '-d', 'extension=pdo_sqlite', '-r', $codigo], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $canais), $canais];
+        $filhos[] = [proc_open(phpFilho($codigo), [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $canais), $canais];
     }
     $respostas = [];
     foreach ($filhos as [$processo, $canais]) {
@@ -3136,6 +3247,53 @@ conferir('Conectar pelo número: o telefone vira só dígitos com o 55 na frente
     App\Integrations\WhatsApp\Conector::telefoneDoPareamento(''),
 ], ['5521999999999', '5521999999999', '552133334444', null, null]);
 (new ConfigRepository())->salvar(['funcionamento' => 'fechada']);
+
+echo "\nCSP VALENDO: NADA INLINE NAS PÁGINAS (D164)\n";
+// A CSP bloqueia style="...", <style>, <script> com código e onclick=. Uma volta disso só apareceria no navegador, em
+// produção: esta varredura pega antes. Valor que vem do dado vai em data-fundo / data-largura (shared/estilo.js).
+$arquivosDeTela = array_merge(glob(RAIZ . '/src/Views/*.php'), glob(RAIZ . '/src/Views/*/*.php'),
+    glob(RAIZ . '/public/assets/js/*.js'), glob(RAIZ . '/public/assets/js/*/*.js'));
+$inline = [];
+foreach ($arquivosDeTela as $arquivo) {
+    $codigo = (string) file_get_contents($arquivo);
+    $semComentario = preg_replace('~^\s*(//|\*|/\*).*$~m', '', $codigo);   // explicação em comentário pode citar style="..."
+    $padroes = [
+        'style=' => '~\sstyle\s*=\s*["\'\\\\]~i',
+        '<style' => '~<style[\s>]~i',
+        'on…=' => '~<[a-z][^>]*\son(click|load|error|change|input|submit|focus|blur|key\w+|mouse\w+)\s*=~i',
+        'javascript:' => '~javascript:~i',
+        '<script> com código' => '~<script(?![^>]*(\ssrc=|\stype="application/json"))[^>]*>~i',
+        "setAttribute('style')" => '~setAttribute\(\s*[\'"]style~i',
+    ];
+    foreach ($padroes as $nome => $padrao) {
+        if (preg_match($padrao, $semComentario)) {
+            $inline[] = str_replace(RAIZ . '/', '', $arquivo) . " ($nome)";
+        }
+    }
+}
+$vendorComStyle = array_values(array_filter(glob(RAIZ . '/public/assets/vendor/*/*.js'), static fn (string $a): bool => (bool) preg_match('~setAttribute\(\s*[\'"]style~i', (string) file_get_contents($a))));
+conferir('Bibliotecas de vendor/ sem setAttribute("style") (o GSAP tem um ajuste nosso, vendor/gsap/LEIA.md)', $vendorComStyle, []);
+conferir('Nenhuma tela nem script usa style="...", <style>, on…=, javascript: ou <script> com código', $inline, []);
+$csp = App\Core\Resposta::CSP;
+$diretivas = [];
+foreach (array_filter(array_map('trim', explode(';', $csp))) as $parte) {
+    $pedacos = preg_split('/\s+/', $parte);
+    $diretivas[array_shift($pedacos)] = $pedacos;
+}
+conferir('CSP: script e style só do próprio site, sem unsafe-inline nem unsafe-eval', [$diretivas['script-src'], $diretivas['style-src'], str_contains($csp, 'unsafe')], [["'self'"], ["'self'"], false]);
+conferir('CSP: ninguém põe o site num iframe, sem plugins e sem trocar a base dos links', [$diretivas['frame-ancestors'], $diretivas['object-src'], $diretivas['base-uri']], [["'none'"], ["'none'"], ["'self'"]]);
+$hostsUsados = [];
+foreach (glob(RAIZ . '/public/assets/js/*/*.js') as $arquivo) {
+    preg_match_all('~fetch\(\s*`?[\'"]?(https://[a-z0-9.-]+)~i', (string) file_get_contents($arquivo), $achados);
+    $hostsUsados = array_merge($hostsUsados, $achados[1]);
+}
+conferir('CSP: todo endereço externo que o navegador consulta está liberado no connect-src', array_values(array_diff(array_unique($hostsUsados), $diretivas['connect-src'])), []);
+$papeis = array_map(static fn (int $mm): bool => is_file(RAIZ . "/public/assets/css/comanda-papel-{$mm}.css"), App\Integrations\Impressao\AgenteImpressao::LARGURAS);
+conferir('Comanda: cada largura de papel aceita tem o seu CSS de @page (no lugar do <style> que a CSP barra)', array_unique($papeis), [true]);
+preg_match('~const PAPEIS = \[([^\]]*)\]~', (string) file_get_contents(RAIZ . '/public/assets/js/painel/impressao.js'), $papeisJs);
+conferir('Comanda: impressao.js conhece as mesmas larguras do servidor', array_map('intval', explode(',', $papeisJs[1] ?? '')), App\Integrations\Impressao\AgenteImpressao::LARGURAS);
+$nginx = (string) file_get_contents(RAIZ . '/deploy/vps/nginx/default.conf');
+conferir('A CSP mora só no PHP: o Nginx não manda outra por cima', preg_match('~add_header\s+Content-Security-Policy~i', $nginx), 0);
 
 echo "\nATUALIZAÇÃO DO BANCO (migrações)\n";
 if ($emPg) {

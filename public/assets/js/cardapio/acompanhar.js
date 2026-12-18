@@ -1,5 +1,6 @@
 // Acompanhamento do pedido: mostra a etapa atual com a animação do status e consulta o servidor a cada 10 s
 // até o pedido encerrar. O endereço da página tem o código do pedido, então atualizar a página não perde nada.
+import '../shared/estilo.js';   // D164
 import { $, esc, dadosDaPagina, delegar } from '../shared/dom.js';
 import { icone } from '../shared/icones.js';
 import { reais, hora } from '../shared/formato.js';
@@ -97,7 +98,7 @@ function passosHtml() {
     ? (pedido.tipo === 'entrega' ? 'Entregue' : pedido.tipo === 'retirada' ? 'Retirado' : 'Concluído')
     : ROTULO_CURTO[etapa.status] ?? etapa.rotulo;
   return `
-    <ol class="linha-etapas" style="--etapas: ${pedido.etapas.length}" aria-label="Etapas do pedido">
+    <ol class="linha-etapas" data-etapas="${pedido.etapas.length}" aria-label="Etapas do pedido">
       ${pedido.etapas.map((etapa) => {
         const agora = etapa.status === atual && atual !== 'concluido';
         return `

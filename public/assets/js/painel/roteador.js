@@ -107,7 +107,7 @@ async function abrir(alvo, historico) {
   const carregando = $('#tela-carregando');
   if (!tela) {
     carregando.hidden = false;
-    carregando.innerHTML = '<div class="esqueleto esqueleto--linha" style="width: 12rem; height: 2rem;"></div><div class="esqueleto esqueleto--cartao" style="height: 14rem; margin-top: var(--e-6);"></div>';
+    carregando.innerHTML = '<div class="esqueleto esqueleto--linha esqueleto--titulo"></div><div class="esqueleto esqueleto--cartao esqueleto--a14 mt-6"></div>';
     const raiz = document.createElement('div');
     raiz.className = 'tela';
     raiz.dataset.tela = alvo.nome;

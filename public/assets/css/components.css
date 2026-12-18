@@ -879,6 +879,10 @@ dialog.folha[data-arrastando] {
   height: 5.5rem;
   border-radius: var(--raio-2);
 }
+.esqueleto--titulo { width: 12rem; height: 2rem; }
+.esqueleto--a9 { height: 9rem; }
+.esqueleto--a11 { height: 11rem; }
+.esqueleto--a14 { height: 14rem; }
 @keyframes pulsar {
   from {
     opacity: 1;
@@ -897,6 +901,7 @@ dialog.folha[data-arrastando] {
   text-align: center;
   color: var(--cor-texto-2);
 }
+.vazio--pagina { min-height: 100dvh; align-content: center; }
 .vazio__icone {
   color: var(--cor-borda-forte);
 }
@@ -1231,6 +1236,12 @@ details.bloco::details-content {
 .an .an-frigideira { transform-box: fill-box; transform-origin: 100% 40%; animation: an-sacode 1.6s ease-in-out infinite; }
 .an .an-pedaco { transform-box: fill-box; transform-origin: center; animation: an-pula 1.6s cubic-bezier(0.3, 0.7, 0.4, 1) var(--d, 0s) infinite; }
 .an .an-fio { animation: an-vapor 2.2s ease-in-out var(--d, 0s) infinite; }
+.an .an-chama.an-atraso-1 { --d: 0.25s; }
+.an .an-chama.an-atraso-2 { --d: 0.5s; }
+.an .an-pedaco.an-atraso-1 { --d: 0.18s; }
+.an .an-pedaco.an-atraso-2 { --d: 0.36s; }
+.an .an-fio.an-atraso-1 { --d: 0.7s; }
+.an .an-fio.an-atraso-2 { --d: 1.4s; }
 .an .an-cloche { transform-box: fill-box; transform-origin: center; animation: an-levanta 3.4s ease-in-out infinite; }
 .an .an-brilho { transform-box: fill-box; transform-origin: center; animation: an-brilha 2.4s ease-in-out infinite; }
 .an .an-brilho--b { animation-delay: 0.8s; }

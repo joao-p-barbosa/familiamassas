@@ -22,19 +22,19 @@ const CENAS = {
   em_preparo: `
     <path d="M30 108h100"/>
     <g class="an-chamas">
-      <path class="an-chama an-fogo" style="--d:0s" d="M62 108c-5-4-5-10 0-16 5 6 5 12 0 16Z"/>
-      <path class="an-chama an-fogo" style="--d:.25s" d="M80 108c-6-5-6-12 0-19 6 7 6 14 0 19Z"/>
-      <path class="an-chama an-fogo" style="--d:.5s" d="M98 108c-5-4-5-10 0-16 5 6 5 12 0 16Z"/>
+      <path class="an-chama an-fogo" d="M62 108c-5-4-5-10 0-16 5 6 5 12 0 16Z"/>
+      <path class="an-chama an-fogo an-atraso-1" d="M80 108c-6-5-6-12 0-19 6 7 6 14 0 19Z"/>
+      <path class="an-chama an-fogo an-atraso-2" d="M98 108c-5-4-5-10 0-16 5 6 5 12 0 16Z"/>
     </g>
     <g class="an-vapor">
-      <path class="an-fio" style="--d:0s" d="M64 50c-4-5 4-8 0-13"/>
-      <path class="an-fio" style="--d:.7s" d="M80 48c-4-5 4-8 0-13"/>
-      <path class="an-fio" style="--d:1.4s" d="M96 50c-4-5 4-8 0-13"/>
+      <path class="an-fio" d="M64 50c-4-5 4-8 0-13"/>
+      <path class="an-fio an-atraso-1" d="M80 48c-4-5 4-8 0-13"/>
+      <path class="an-fio an-atraso-2" d="M96 50c-4-5 4-8 0-13"/>
     </g>
     <g class="an-comida">
-      <circle class="an-pedaco an-fogo" style="--d:0s" cx="65" cy="62" r="4.5"/>
-      <path class="an-pedaco an-massa-fio" style="--d:.18s" d="M75 62c3-5 6 3 10-1" />
-      <circle class="an-pedaco an-verde" style="--d:.36s" cx="97" cy="62" r="4"/>
+      <circle class="an-pedaco an-fogo" cx="65" cy="62" r="4.5"/>
+      <path class="an-pedaco an-massa-fio an-atraso-1" d="M75 62c3-5 6 3 10-1" />
+      <circle class="an-pedaco an-verde an-atraso-2" cx="97" cy="62" r="4"/>
     </g>
     <g class="an-frigideira">
       <path class="an-papel" d="M46 68h68c0 12-12 20-34 20S46 80 46 68Z"/>

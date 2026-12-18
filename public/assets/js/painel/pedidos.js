@@ -186,7 +186,7 @@ function montarTela() {
             <span class="coluna__conta numero" data-conta="${c.id}">0</span>
           </header>
           <div class="coluna__lista" data-lista="${c.id}">
-            <div class="esqueleto esqueleto--cartao" style="height: 9rem;"></div>
+            <div class="esqueleto esqueleto--cartao esqueleto--a9"></div>
           </div>
         </section>`).join('')}
     </div>`;

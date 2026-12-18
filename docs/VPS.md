@@ -352,6 +352,8 @@ O `sudo` dentro do `$( )` é necessário: o repositório é do root e, sem ele, 
 
 Voltar para a versão anterior: `sudo TAG=<commit-anterior> docker compose up -d` (a imagem antiga continua na máquina). Limpeza ocasional: `sudo docker image prune`.
 
+**Pelo GitHub Actions** (`.github/workflows/deploy.yml`): todo push na `main` passa antes pelo portão (D160). O portão roda o `php -l` de todo PHP, as suítes de regras e integrações no PHP 8.3 da produção, e os testes em JS e do conector. Se algo falhar, o deploy nem começa. A publicação também precisa dos segredos `VPS_HOST`, `VPS_SSH_KEY` e `VPS_HOST_KEY`. **Publicação à mão** (com os comandos acima): rode antes os mesmos testes no seu computador (`php tests/regras.php`, `php tests/integracoes.php`).
+
 ---
 
 ## Etapa 5: validação
@@ -377,9 +379,9 @@ for i in $(seq 1 20); do curl -s -o /dev/null -w "%{http_code} " -X POST https:/
 
 Ferramentas externas: https://www.ssllabs.com/ssltest/ (meta: A ou A+) e https://securityheaders.com.
 
-CSP: abra o cardápio (com o mapa), o checkout e todas as telas do painel com o console do navegador aberto (F12). Sem avisos de "Content-Security-Policy-Report-Only", troque em `deploy/vps/nginx/default.conf` o nome do cabeçalho para `Content-Security-Policy` e atualize a aplicação.
+CSP: já vale de verdade desde a D164 e vem do PHP (`Resposta::CSP`), não do Nginx. Depois de atualizar, confira que o cabeçalho chega: `curl -sI https://familiamassas.cloud | grep -i content-security`. Se uma tela parar de mostrar uma cor ou um estilo, abra o console do navegador (F12): o aviso "Refused to apply inline style" diz o que foi barrado. A correção é tirar o `style="..."` (classe no CSS ou `data-fundo` / `data-largura`), nunca liberar `unsafe-inline`.
 
-HSTS: depois de uma semana sem problemas de HTTPS, troque no `Caddyfile` para `max-age=31536000; includeSubDomains` e rode `docker compose restart` na borda.
+HSTS: já está em 1 ano (`max-age=31536000; includeSubDomains`, D160). Para levar o `Caddyfile` do repositório para a VPS: `sudo cp /srv/familiamassas/app/deploy/borda/Caddyfile /srv/borda/ && cd /srv/borda && sudo docker compose restart`. O deploy não faz isso sozinho, porque a borda fica fora do repositório. Confira com `curl -sI https://familiamassas.cloud | grep -i strict`. Atenção: o navegador guarda a regra por 1 ano, então todo subdomínio novo de familiamassas.cloud precisa nascer com HTTPS.
 
 ## Monitoramento
 

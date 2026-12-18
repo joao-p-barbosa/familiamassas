@@ -1,5 +1,5 @@
 // Foto enviada pelo painel (cardápio e logo da loja): reduzida no navegador antes de subir para /api/admin/upload.
-// O servidor só guarda o que chega; quem encolhe é o aparelho de quem envia (o PHP da imagem de produção não tem GD).
+// Quem encolhe é o aparelho de quem envia. O servidor regrava a foto com o GD para tirar metadados (D163), sem redimensionar.
 
 /** Reduz a imagem para no máximo `lado` px e converte para WebP (ou JPEG, se o navegador não gerar WebP). */
 export async function reduzirFoto(arquivo, lado = 1200, qualidade = 0.82) {
