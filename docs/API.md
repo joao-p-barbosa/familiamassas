@@ -245,3 +245,5 @@ O PHP fala com o Node em `POST http://127.0.0.1:3001/enviar` (`{telefone, texto}
 | `PUT /api/admin/99food/ajustes` | `{"confirmar_auto": bool}`. |
 | `POST /api/admin/99food/simular` | `{"tipo": "loja" \| "99food" \| "retirada", "dinheiro": bool}` → pedido de teste no formato da 99Food (não chama a 99Food). `201 {"pedido_id", "situacao"}`. |
 | `GET /api/admin/pedidos/{id}/99food/motivos` | A lista fixa de motivos de cancelamento (`{"origem": "99food", "motivos": [{"codigo", "descricao"}]}`); 1060, 1071 e 1072 só na entrega da loja. O código escolhido vai em `ifood_codigo` no `PATCH /api/admin/pedidos/{id}/status`; em 1080 ("Outro motivo") o texto escrito vai em `motivo`. |
+
+Concluir no quadro uma retirada da 99Food chama `POST /v1/order/order/finish` na 99Food (D172).

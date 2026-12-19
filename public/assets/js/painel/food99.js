@@ -13,7 +13,7 @@ import { fonte } from './servicos.js';
 
 const conteudo = recipienteDaTela();
 const ATUALIZAR_MS = 10_000;
-const ACOES = { confirmar: 'Confirmar', pronto: 'Pronto', saiu: 'Saiu para entrega', entregue: 'Entregue', cancelar: 'Cancelar' };
+const ACOES = { confirmar: 'Confirmar', pronto: 'Pronto', saiu: 'Saiu para entrega', entregue: 'Entregue', retirado: 'Cliente retirou', cancelar: 'Cancelar' };
 const TIPOS = { 0: 'Retirada', 1: 'Entregador da 99Food', 2: 'Entrega da loja' };
 // O que a 99Food disse por último sobre a loja (webhook shopStatus) ou o pedido que acabou de sair daqui.
 const LOJA = {
@@ -134,7 +134,7 @@ function ajustesHtml(s) {
       <h2 class="bloco__titulo">Como os pedidos entram</h2>
       <label class="interruptor"><input type="checkbox" name="confirmar_auto" ${s.confirmar_auto ? 'checked' : ''}><span class="interruptor__trilho"></span><span>Confirmar na 99Food assim que o pedido chegar</span></label>
       <p class="campo__ajuda">Ligado: o cliente vê "pedido confirmado" na hora e a comanda já sai. Desligado: o pedido é confirmado quando alguém clicar em "Iniciar preparo". <strong>Atenção: sem confirmação em ${s.prazo_confirmacao_min} minutos a 99Food cancela o pedido sozinha.</strong></p>
-      <p class="bloco__nota">${icone('info', 16)}<span>Cada etapa do Kanban volta para a 99Food: <strong>Marcar pronto</strong> → pronto; <strong>Saiu para entrega</strong> e <strong>Entregue</strong> → só quando a entrega é da loja; <strong>Cancelar</strong> → você escolhe um dos motivos da lista da 99Food. Quando a 99Food muda o pedido (entregador chegou, cliente cancelou), o quadro acompanha.</span></p>
+      <p class="bloco__nota">${icone('info', 16)}<span>Cada etapa do Kanban volta para a 99Food: <strong>Marcar pronto</strong> → pronto; <strong>Saiu para entrega</strong> e <strong>Entregue</strong> → só quando a entrega é da loja; <strong>Concluir</strong> uma retirada → o cliente retirou; <strong>Cancelar</strong> → você escolhe um dos motivos da lista da 99Food. Quando a 99Food muda o pedido (entregador chegou, cliente cancelou), o quadro acompanha.</span></p>
     </section>`;
 }
 

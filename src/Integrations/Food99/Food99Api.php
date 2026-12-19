@@ -33,6 +33,8 @@ final class Food99Api
         'saiu' => '/v1/order/selfdelivery/dispatch',
         'entregue' => '/v1/order/order/delivered',
         'cancelar' => '/v1/order/order/cancel',
+        'retirado' => '/v1/order/order/finish',
+        'detalhe' => '/v1/order/order/detail',
         'status_loja' => '/v1/shop/shop/setStatus',
     ];
 
@@ -208,6 +210,28 @@ final class Food99Api
     public function pronto(string $token, string $pedidoId): array
     {
         return $this->acaoDoPedido('pronto', $token, $pedidoId);
+    }
+
+    /**
+     * Confirm Order Pickup: o cliente retirou (só na retirada, depois de confirmado ou pronto). O pedido vai para 600 (concluído).
+     */
+    public function retirado(string $token, string $pedidoId): array
+    {
+        return $this->acaoDoPedido('retirado', $token, $pedidoId);
+    }
+
+    /**
+     * Get Order Details (no máximo 10 a cada 10 s). Usado para o shop_paid_money da entrega da 99Food em dinheiro, que só vem
+     * depois que a 99Food chama o entregador. Os parâmetros vão na URL, como no token.
+     */
+    public function detalhe(string $token, string $pedidoId): array
+    {
+        if (!self::idValido($pedidoId)) {
+            return self::falha('Número de pedido da 99Food inválido.');
+        }
+        self::espacar('detalhe');
+        $consulta = http_build_query(['auth_token' => $token, 'order_id' => $pedidoId]);
+        return self::resultado($this->enviar('GET', self::base() . self::CAMINHOS['detalhe'] . '?' . $consulta, ['Accept: application/json'], null));
     }
 
     /** Só na entrega da loja. */

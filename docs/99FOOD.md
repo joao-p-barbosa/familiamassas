@@ -11,15 +11,16 @@ Branch: `testes`. Pesquisa feita em 2026-12-18. Plano aprovado em 2026-12-18.
 | 3. Cliente da API e webhook | **Feita** (D169): `Food99Api`, `Food99` (token e webhook) e `POST /webhook/99food`. Testada no SQLite (regras 755, integrações 191) e no Postgres 18 local (739 e 191); a rota foi conferida com `curl` num servidor local. |
 | 4. Pedido no Kanban | **Feita** (D170): eventos viram pedido, a confirmação sai sozinha e as etapas do quadro voltam para a 99Food. Testada no SQLite (regras 755, integrações 220) e no Postgres 18 local (739, 220 e migração 12); cartão e detalhe conferidos no navegador com pedidos simulados. |
 | 5. Painel, comanda, LGPD | **Feita** (D171): tela 99Food, cancelar com a lista fixa, textos do painel e da comanda, limpeza de 30 dias. Testada no SQLite (regras 755, integrações 239) e no Postgres 18 local (739, 239 e migração 12); tela, cartão e cancelamento conferidos no navegador em 1280 e 390 px. |
-| 6 e 7 | Dependem da conta de desenvolvedor (já existe) e dos passos do portal (seção 3). |
+| 6. Teste real | **Código feito** (D172): confirmar a retirada (`finish`) e buscar o valor do entregador (`order/detail`). Testado no SQLite (regras 755, integrações 245) e no Postgres 18 local. **Falta o teste com a loja de teste**, que depende do portal (roteiro abaixo). |
+| 7. Piloto | Depende da Etapa 6 e do aplicativo de produção. |
 
 Para retomar a Etapa 6:
 - No portal: pôr o App ID e o App Secret na tela 99Food (ou em `FOOD99_APP_ID`/`FOOD99_APP_SECRET`) e cadastrar como Callback URL o endereço que a tela mostra (precisa ser HTTPS público: no computador, um túnel). Depois, "Conectar loja" pede o token.
 - Abrir, pausar e fechar seguem a página "Set Store Status" da cópia da documentação (tempos 1 a 4, motivos 1001 a 1006, pausa com `auto_switch: 2`). Conferir no portal e com a loja de teste; o `shopStatus` diz 1 (aberta) ou 2 (fora do ar) e não diferencia pausa de fechada.
 - A tela mostra o `app_shop_id` (`familiamassas-1`); ele é o ID que a loja recebe ao ligar o aplicativo. Se o portal pedir outro formato, falta um campo para trocá-lo.
 - Telefone do entregador da loja no `saiu`: hoje vai o WhatsApp da loja (o cadastro de pessoas não tem telefone).
-- Retirada: a conclusão vem do `orderFinish`; a chamada "Confirm Order Pickup" (`/v1/order/order/...`, ver a cópia da documentação) ainda não existe.
-- Entrega da 99Food em dinheiro: o `shop_paid_money` só vem depois que a 99Food chama o entregador. A 99Food recomenda consultar o pedido (`/v1/order/order/detail`) para pegar o valor; ainda não é feito.
+- Retirada: concluir no quadro chama `POST /v1/order/order/finish` (Confirm Order Pickup). A documentação diz que vale para `fulfillment_mode` 1; conferir com um pedido de retirada da loja de teste.
+- Entrega da 99Food em dinheiro: o ciclo consulta `GET /v1/order/order/detail` uma vez por minuto por pedido, até o `shop_paid_money` chegar. Conferir se a resposta traz o pedido direto em `data` ou dentro de `order_info` (o código aceita os dois).
 - Para testar no Postgres sem o Neon, use um contêiner descartável. **Atenção:** o `.env` vale antes da variável de ambiente, e o `.env` local tem `TEST_DATABASE_URL` apontando para o Neon. Por isso o `.env` precisa ser coberto por um arquivo vazio. Na raiz do projeto, no Git Bash:
   ```
   docker run -d --rm --name fm-pg-teste --network fm-teste-net -e POSTGRES_PASSWORD=teste -e POSTGRES_DB=fm postgres:18-alpine
@@ -193,6 +194,21 @@ Depende do caminho da seção 3 até o passo 4. Itens obrigatórios da 99Food:
 - [ ] Guardar o `request_id` das respostas para abrir chamados (muito recomendado).
 
 Antes de testar, conferir no portal oficial cada item da seção 7.
+
+Situação no código (D169 a D172): todos os itens estão feitos. O `request_id` fica guardado junto de cada erro (fila de ações, último erro da tela e log), que é quando um chamado é aberto; o das chamadas que deram certo não é guardado.
+
+#### Roteiro do teste com a loja de teste
+
+1. No portal da 99Food (developer-food.99app.com), confirmar que existem o aplicativo de teste e a loja de teste, e anotar o App ID e o App Secret do aplicativo.
+2. No computador: no `.env`, `FOOD99_APP_ID` e `FOOD99_APP_SECRET` (ou pela tela 99Food). Subir o sistema com `bin/iniciar.bat`.
+3. Em outro terminal, `cloudflared tunnel --url http://localhost:8090`. Ele mostra um endereço `https://….trycloudflare.com` (muda a cada vez).
+4. No portal, no aplicativo de teste, cadastrar a Callback URL `https://….trycloudflare.com/webhook/99food`.
+5. Ligar a loja de teste ao aplicativo (o portal ou a equipe da 99Food dizem como). O sistema usa o `app_shop_id` `familiamassas-1`; se o portal mostrar ou exigir outro, anotar: a tela ainda não tem campo para trocar.
+6. Na tela 99Food, clicar em "Conectar loja" e conferir "conectada".
+7. Deixar a tela Pedidos aberta: sem o processo de fundo (`bin/ifood.php`), é ela que processa os avisos e confirma os pedidos.
+8. Com a conta de cliente de teste da 99Food (app de cliente), fazer os pedidos: entrega da loja pago online; entrega da 99Food em dinheiro; retirada; um com promoção. Em cada um, conferir o cartão, a comanda e o andamento no app de cliente.
+9. Mover cada pedido no quadro até o fim; cancelar um com motivo da lista; testar pausar, abrir e fechar a loja.
+10. Guardar um `orderNew` real (Tela 99Food, ou `food99_eventos.corpo` no banco) para substituir a fixture e responder a seção 7.
 
 ### Etapa 7: piloto
 

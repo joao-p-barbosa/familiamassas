@@ -258,14 +258,81 @@ final class Food99
     public function ciclo(): array
     {
         [$eventos, $novos] = $this->processarEventos(20);
-        return ['eventos' => $eventos, 'pedidos' => $novos, 'acoes' => $this->processarAcoes(10)];
+        return ['eventos' => $eventos, 'pedidos' => $novos, 'acoes' => $this->processarAcoes(10), 'valores' => $this->buscarValorDoEntregador(3)];
     }
 
     private function temTrabalho(): bool
     {
         $pdo = Banco::conexao();
         return (int) $pdo->query('SELECT COUNT(*) FROM food99_eventos WHERE processado_em IS NULL')->fetchColumn() > 0
-            || (int) $pdo->query("SELECT COUNT(*) FROM food99_acoes WHERE estado = 'pendente'")->fetchColumn() > 0;
+            || (int) $pdo->query("SELECT COUNT(*) FROM food99_acoes WHERE estado = 'pendente'")->fetchColumn() > 0
+            || $this->esperandoValor(1) !== [];
+    }
+
+    /** Intervalo mínimo entre duas consultas do mesmo pedido (Get Order Details aceita 10 a cada 10 s, para a loja toda). */
+    public const CONSULTA_VALOR_S = 60;
+
+    /**
+     * Pedidos da entrega da 99Food pagos em dinheiro que ainda não têm o valor que o entregador paga à loja (shop_paid_money),
+     * em andamento e não consultados no último minuto.
+     * @return list<array<string,mixed>>
+     */
+    private function esperandoValor(int $limite): array
+    {
+        $sql = Banco::conexao()->prepare("SELECT f.pedido_id, f.food99_id, f.dados FROM food99_pedidos f JOIN pedidos p ON p.id = f.pedido_id
+            WHERE f.tipo_entrega = ? AND f.pago_online = 0 AND f.a_cobrar_centavos = 0 AND f.simulado = 0 AND f.status_food99 < 600
+              AND p.status NOT IN ('concluido', 'cancelado') AND f.atualizado_em <= ? ORDER BY f.pedido_id LIMIT " . max(1, $limite));
+        $sql->execute([self::ENTREGA_DA_99, gmdate('Y-m-d H:i:s', time() - self::CONSULTA_VALOR_S)]);
+        return $sql->fetchAll();
+    }
+
+    /**
+     * Entrega da 99Food em dinheiro: o shop_paid_money só vem depois que a 99Food chama o entregador, e a 99Food recomenda
+     * consultar o pedido (Get Order Details) para pegá-lo. Chegando, o pedido guardado, o valor e o texto do pagamento mudam e
+     * o cartão mostra "Receber R$ X do entregador". @return int quantos pedidos ganharam o valor
+     */
+    public function buscarValorDoEntregador(int $limite): int
+    {
+        $lista = $this->esperandoValor($limite);
+        if ($lista === []) {
+            return 0;
+        }
+        $token = $this->token();
+        if ($token === null) {
+            return 0;
+        }
+        $achou = 0;
+        foreach ($lista as $f) {
+            $pedidoId = (int) $f['pedido_id'];
+            $r = $this->api->detalhe($token, (string) $f['food99_id']);
+            if (!$r['ok']) {
+                if ($r['errno'] === Food99Api::ERRNO_TOKEN_VENCIDO) {
+                    $this->tokenRecusado();
+                    return $achou;
+                }
+                $this->atualizar($pedidoId, []);   // espera o próximo minuto
+                continue;
+            }
+            $d = is_array($r['dados']) ? $r['dados'] : [];
+            $d = is_array($d['order_info'] ?? null) ? $d['order_info'] : $d;
+            $valor = $d['price']['shop_paid_money'] ?? null;
+            if (!is_numeric($valor) || (int) $valor <= 0) {
+                $this->atualizar($pedidoId, []);
+                continue;
+            }
+            $o = Food99Api::lerJson((string) $f['dados']) ?? [];
+            $o['price'] = is_array($o['price'] ?? null) ? $o['price'] : [];
+            $o['price']['shop_paid_money'] = (int) $valor;
+            [, , $extra] = self::converter($o);
+            $this->atualizar($pedidoId, [
+                'dados' => json_encode($o, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                'a_cobrar_centavos' => $extra['a_cobrar_centavos'],
+                'pagamento_texto' => mb_substr((string) $extra['pagamento_texto'], 0, 200),
+            ]);
+            $this->tocarPedido($pedidoId);
+            $achou++;
+        }
+        return $achou;
     }
 
     /**
@@ -747,7 +814,9 @@ final class Food99
                 'em_preparo' => ['confirmar'],
                 'pronto', 'aguardando_retirada' => ['confirmar', 'pronto'],
                 'saiu_entrega' => $daLoja ? ['confirmar', 'pronto', 'saiu'] : ['confirmar', 'pronto'],
-                'concluido' => $daLoja ? ['confirmar', 'pronto', 'saiu', 'entregue'] : [],
+                // Retirada: "concluído" no quadro é o cliente que retirou (Confirm Order Pickup). Entrega da 99Food: quem conclui é ela.
+                'concluido' => $daLoja ? ['confirmar', 'pronto', 'saiu', 'entregue']
+                    : ((int) $f['tipo_entrega'] === self::RETIRADA ? ['confirmar', 'pronto', 'retirado'] : []),
                 'cancelado' => ['cancelar'],
                 default => [],
             };
@@ -853,6 +922,7 @@ final class Food99
             'confirmar' => $this->api->confirmar($token, $id),
             'pronto' => $this->api->pronto($token, $id),
             'entregue' => $this->api->entregue($token, $id),
+            'retirado' => $this->api->retirado($token, $id),
             'cancelar' => $this->api->cancelar($token, $id, (int) ($corpo['reason_id'] ?? Food99Api::MOTIVO_OUTRO), (string) ($corpo['reason'] ?? '')),
             'saiu' => $this->saiu($token, (int) $acao['pedido_id'], $id, Food99Api::lerJson((string) $acao['dados']) ?? []),
             default => ['ok' => false, 'errno' => null, 'erro' => 'Ação desconhecida: ' . $acao['acao'], 'request_id' => ''],

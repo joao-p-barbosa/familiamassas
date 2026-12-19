@@ -1197,6 +1197,49 @@ conferir('Tela registrada: rota, permissão, menu e módulo do navegador', [
     App\Core\Acesso::MAPA['/api/admin/99food'] ?? null, App\Controllers\PainelController::TELAS['99food']['grupo'] ?? null,
     str_contains((string) file_get_contents(dirname(__DIR__) . '/public/assets/js/painel/roteador.js'), "'99food': () => import('./food99.js')"),
 ], [true, ['99food'], 'Integrações', true]);
+
+echo "\n99FOOD: RETIRADA E VALOR DO ENTREGADOR (Etapa 6)\n";
+$variante99 = static function (string $id, array $troca) use ($exemplo99, $food99, $segredo99): int {
+    $corpo = str_replace(array_keys($troca), array_values($troca), str_replace('1152921547153933576', $id, $exemplo99));
+    $food99->receberWebhook($corpo, md5($corpo . $segredo99));
+    $food99->processarEventos(5);
+    return (int) App\Core\Banco::conexao()->query("SELECT pedido_id FROM food99_pedidos WHERE food99_id = '{$id}'")->fetchColumn();
+};
+$retReal = $variante99('5764607801871631101', ['"delivery_type": 2' => '"delivery_type": 0', '"fulfillment_mode": 0' => '"fulfillment_mode": 1']);
+foreach (['em_preparo', 'pronto', 'aguardando_retirada'] as $etapa) {
+    $servico->mudarStatus($retReal, $etapa, null, $dono);
+}
+$chamadas99 = [];
+$servico->mudarStatus($retReal, 'concluido', null, $dono);
+conferir('Retirada concluída no quadro: Confirm Order Pickup (finish) com o order_id de 64 bits como número', [
+    $caminhos99(), $chamadas99[0]['corpo'] ?? null,
+], [['/v1/order/order/finish'], '{"auth_token":"tok-painel","order_id":5764607801871631101}']);
+
+$dinReal = $variante99('5764607801871631102', ['"delivery_type": 2' => '"delivery_type": 1', '"pay_type": 1' => '"pay_type": 2', '"pay_method": 1' => '"pay_method": 2', '"pay_channel": 150' => '"pay_channel": 153']);
+$bDin = $pedidos->porId($dinReal)['plataforma'];
+conferir('Entrega da 99Food em dinheiro sem shop_paid_money: entra sem valor e esperando a 99Food chamar o entregador', [
+    $bDin['pago_pelo_entregador'], $bDin['a_cobrar_centavos'], str_contains($bDin['pagamento_texto'], 'chega quando a 99Food chamar o entregador'),
+], [true, 0, true]);
+$pdo99 = App\Core\Banco::conexao();
+$envelhecer99 = static fn () => $pdo99->prepare('UPDATE food99_pedidos SET atualizado_em = ? WHERE pedido_id = ?')->execute([gmdate('Y-m-d H:i:s', time() - 120), $dinReal]);
+$envelhecer99();
+$respostas99['#/order/order/detail$#'] = static fn (): array => $resposta99(0, ['order_id' => 5764607801871631102, 'status' => 200, 'price' => ['shop_paid_money' => 0]]);
+$chamadas99 = [];
+conferir('Antes de a 99Food chamar o entregador: consulta o pedido (GET com auth_token e order_id na URL) e continua sem valor', [
+    $food99->buscarValorDoEntregador(3), $chamadas99[0]['metodo'] ?? null, $chamadas99[0]['caminho'] ?? null, $chamadas99[0]['consulta'] ?? null,
+], [0, 'GET', '/v1/order/order/detail', ['auth_token' => 'tok-painel', 'order_id' => '5764607801871631102']]);
+$chamadas99 = [];
+conferir('Consultado há menos de 1 minuto: não consulta de novo', [$food99->buscarValorDoEntregador(3), count($chamadas99)], [0, 0]);
+$envelhecer99();
+$respostas99['#/order/order/detail$#'] = static fn (): array => $resposta99(0, ['order_id' => 5764607801871631102, 'status' => 400, 'price' => ['shop_paid_money' => 2300]]);
+conferir('A 99Food chamou o entregador: o valor chega e o cartão passa a "receber R$ 23,00 do entregador"', [
+    $food99->buscarValorDoEntregador(3), $pedidos->porId($dinReal)['plataforma']['a_cobrar_centavos'],
+    str_contains($pedidos->porId($dinReal)['plataforma']['pagamento_texto'], 'ele paga R$ 23,00'),
+], [1, 2300, true]);
+$envelhecer99();
+$chamadas99 = [];
+conferir('Com o valor, o pedido sai da lista de consulta', [$food99->buscarValorDoEntregador(3), count($chamadas99)], [0, 0]);
+unset($respostas99['#/order/order/detail$#']);
 $cfg99->salvar(['food99_app_id' => '', 'food99_app_secret' => '']);
 
 Env::definir('FOOD99_APP_ID', '');
