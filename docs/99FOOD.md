@@ -34,7 +34,7 @@ Para retomar a Etapa 6:
   - Em `tests/integracoes.php`, a `APP_KEY` precisa estar **dentro** do arquivo que cobre o `.env` (uma linha `APP_KEY=...`), não em `-e`: com a variável de ambiente, o teste "Sem APP_KEY no servidor: não grava o secret" falha (o CI faz igual).
   - Assim, as três suítes no Postgres levam menos de 1 minuto (no Neon, mais de 30).
 - O dono tem acesso de superadministrador ao painel da loja na 99Food (merchant.99app.com). O link de autorização (D173) só funciona com esse acesso.
-- **Qualificação do integrador pedida em 2026-12-19** no portal de desenvolvedor ("Gerenciamento de qualificações": dados de quem pede e CNPJ da empresa). A 99Food leva cerca de 3 dias para responder. Só depois dela aparecem o aplicativo de teste (App ID e App Secret) e a loja de teste. Enquanto isso, o código está pronto no pull request #28.
+- **Qualificação do integrador pedida em 2026-12-19** no portal de desenvolvedor ("Gerenciamento de qualificações": dados de quem pede e CNPJ da empresa). A 99Food leva cerca de 3 dias para responder. Só depois dela aparecem o aplicativo de teste (App ID e App Secret) e a loja de teste. Enquanto isso, o código já está em produção (pull request #28, publicado em 2026-12-19): a tela 99Food mostra "Gerar link de autorização" assim que houver App ID e App Secret.
 - Documentação oficial: <https://developer-food.99app.com/pt-BR/openapi>. Com a conta aprovada, conferir nela os pontos da seção 7 (até aqui o plano seguiu a cópia de terceiros, seção 1).
 
 ## 1. De onde vêm as informações

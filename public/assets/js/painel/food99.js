@@ -1,7 +1,6 @@
-// 99Food (D169 a D171): credenciais do aplicativo, conexão da loja (token), abrir, pausar ou fechar a loja no app, os webhooks
-// que chegam, os últimos pedidos e o que falhou ao devolver uma etapa. Sem credenciais, a tela fica no modo simulado: os botões
-// de teste criam um pedido no formato da 99Food, que passa pelo mesmo caminho do webhook. Só o proprietário abre esta tela.
-// Nenhum token nem credencial chega aqui.
+// 99Food (D169 a D174): credenciais do aplicativo, ligar a loja pelo link de autorização, abrir, pausar ou fechar a loja no app,
+// os webhooks que chegam, pedido de teste, os últimos pedidos e o que falhou ao devolver uma etapa. Sem credenciais, a tela mostra
+// só as credenciais, como "desconectado" (D174). Só o proprietário abre esta tela. Nenhum token nem credencial chega aqui.
 import { $, esc, delegar } from '../shared/dom.js';
 import { icone } from '../shared/icones.js';
 import { reais, dataHora, hora } from '../shared/formato.js';
@@ -31,17 +30,6 @@ let editando = false;   // o dono está digitando nas credenciais ou escolhendo 
 const item = (ok, texto) => `<li ${ok ? 'data-ok' : ''}><span class="checagem__marca">${icone(ok ? 'check' : 'menos', 14)}</span><span>${texto}</span></li>`;
 
 function conexaoHtml(s) {
-  if (s.modo === 'simulado') {
-    return `
-      <section class="bloco">
-        <h2 class="bloco__titulo">Modo simulado <span class="selo selo--alerta">sem 99Food de verdade</span></h2>
-        <p class="bloco__nota">${icone('info', 16)}<span>Faltam o App ID e o App Secret do aplicativo (ficam no portal de desenvolvedor da 99Food, na página do aplicativo). Preencha em <strong>Credenciais do aplicativo</strong>, logo abaixo. Enquanto isso, use os botões de pedido de teste: o pedido entra no Kanban com origem 99Food e sai na impressora como um pedido real.</span></p>
-        <ul class="checagem">
-          ${item(false, 'Credenciais do aplicativo (preencha abaixo)')}
-          ${item(false, 'Loja ligada ao aplicativo')}
-        </ul>
-      </section>`;
-  }
   if (s.estado === 'sem_loja') {
     const link = s.link;
     return `
@@ -85,7 +73,7 @@ function conexaoHtml(s) {
 }
 
 function lojaHtml(s) {
-  if (s.modo === 'simulado' || s.estado !== 'conectado') return '';
+  if (s.estado !== 'conectado') return '';
   const [tom, texto] = LOJA[s.status_loja] ?? ['alerta', 'sem notícia da 99Food'];
   const aberta = s.status_loja === 'aberta';
   const opcoes = (lista) => Object.entries(lista).map(([valor, rotulo]) => `<option value="${valor}">${esc(rotulo)}</option>`).join('');
@@ -125,7 +113,7 @@ function credenciaisHtml(s) {
   }
   return `
     <section class="bloco">
-      <h2 class="bloco__titulo">Credenciais do aplicativo ${c.secret_ilegivel ? '<span class="selo selo--perigo">secret ilegível</span>' : c.secret_salvo && c.app_id ? '<span class="selo selo--sucesso">salvas</span>' : '<span class="selo selo--alerta">não preenchidas</span>'}</h2>
+      <h2 class="bloco__titulo">Credenciais do aplicativo ${c.secret_ilegivel ? '<span class="selo selo--perigo">secret ilegível</span>' : s.configurado ? '<span class="selo selo--sucesso">salvas</span>' : '<span class="selo selo--perigo">desconectado</span>'}</h2>
       <p class="bloco__nota">${icone('info', 16)}<span>No portal de desenvolvedor da 99Food, abra o aplicativo e copie o <strong>App ID</strong> e o <strong>App Secret</strong>. O secret é guardado cifrado e nunca volta para esta tela.</span></p>
       <p class="campo__ajuda">No mesmo aplicativo, o campo <strong>Callback URL</strong> recebe: <code class="codigo">${esc(s.webhook.url)}</code></p>
       ${c.app_key_ok ? '' : `<p class="detalhe__obs">${icone('alerta', 18)}<span>O servidor está sem <strong>APP_KEY</strong>, que protege o App Secret. Defina a variável APP_KEY no servidor antes de salvar.</span></p>`}
@@ -166,7 +154,7 @@ function testeHtml(s) {
   return `
     <section class="bloco">
       <h2 class="bloco__titulo">Pedido de teste</h2>
-      <p class="campo__ajuda">Cria um pedido no formato da 99Food com itens do seu cardápio, marcado como teste. Não chama a 99Food: serve para treinar a equipe e conferir a comanda.${s.modo === 'real' ? ' Os pedidos de teste da própria 99Food (loja de teste) chegam sozinhos, pelo webhook.' : ''}</p>
+      <p class="campo__ajuda">Cria um pedido no formato da 99Food com itens do seu cardápio, marcado como teste. Não chama a 99Food: serve para treinar a equipe e conferir a comanda. Os pedidos de teste da própria 99Food (loja de teste) chegam sozinhos, pelo webhook.</p>
       <label class="interruptor"><input type="checkbox" name="dinheiro"><span class="interruptor__trilho"></span><span>Pago em dinheiro na entrega ou na retirada</span></label>
       <div class="ifood__acoes">
         <button type="button" class="botao" data-simular="loja">${icone('mais', 18)}Simular entrega da loja</button>
@@ -210,12 +198,13 @@ function desenhar(s) {
   conteudo.innerHTML = `
     <div class="cabecalho-tela"><h1 class="cabecalho-tela__titulo">99Food</h1></div>
     <div class="config">
-      ${conexaoHtml(s)}
-      ${lojaHtml(s)}
-      ${credenciaisHtml(s)}
-      ${ajustesHtml(s)}
-      ${testeHtml(s)}
-      ${ultimosHtml(s)}
+      ${s.configurado ? `
+        ${conexaoHtml(s)}
+        ${lojaHtml(s)}
+        ${credenciaisHtml(s)}
+        ${ajustesHtml(s)}
+        ${testeHtml(s)}
+        ${ultimosHtml(s)}` : credenciaisHtml(s)}
     </div>`;
 }
 
