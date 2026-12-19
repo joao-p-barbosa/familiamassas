@@ -1540,15 +1540,15 @@ a.balao__acao {
     overflow: visible;
   }
 }
-/* Botões do topo da tela Pedidos: no celular, lado a lado e do mesmo tamanho. */
+/* Botões do topo das telas (Pedidos, Usuários, Perfis): no celular, lado a lado e do mesmo tamanho. */
 @media (max-width: 47.99rem) {
-  .impressora__acoes.pedidos__acoes {
+  .impressora__acoes.cabecalho-tela__acoes {
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: var(--e-2);
     width: 100%;
   }
-  .pedidos__acoes .botao {
+  .cabecalho-tela__acoes .botao {
     justify-content: center;
     min-height: 3rem;
     padding-inline: var(--e-2);
@@ -1769,6 +1769,172 @@ a.balao__acao {
 .linha-usuario[data-estado="oculto"] .avatar {
   background: var(--cor-superficie-2);
   color: var(--cor-texto-2);
+}
+/* D176: filtros numa linha (a busca ocupa o resto), tabela no computador e um cartão por pessoa no celular. */
+.usuarios__filtros {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--e-3);
+  margin-bottom: var(--e-4);
+}
+.usuarios__busca {
+  grid-column: 1 / -1;
+}
+@media (min-width: 48rem) {
+  .usuarios__filtros {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .usuarios__busca {
+    grid-column: auto;
+  }
+}
+.usuarios__quadro {
+  padding: var(--e-4);
+  border: 1px solid var(--cor-borda);
+  border-radius: var(--raio-2);
+  background: var(--cor-superficie);
+}
+.usuarios__conta {
+  margin-bottom: var(--e-2);
+  font-size: var(--texto-3);
+  color: var(--cor-texto-2);
+}
+.usuarios__tabela td {
+  vertical-align: middle;
+}
+.usuarios__tabela td:last-child {
+  min-width: 0;
+}
+.usuarios__pessoa {
+  display: flex;
+  align-items: center;
+  gap: var(--e-3);
+}
+.usuarios__pessoa .miniatura {
+  width: 2.5rem;
+  height: 2.5rem;
+}
+.usuarios__pessoa strong {
+  font-size: var(--texto-4);
+}
+.usuarios__login {
+  display: block;
+  color: var(--cor-texto-2);
+}
+.usuarios__tabela td[data-rotulo="Perfil"] {
+  white-space: nowrap;
+}
+.usuarios__acoes {
+  white-space: nowrap;
+  text-align: right;
+}
+.usuarios__acoes .botao + .botao {
+  margin-left: var(--e-2);
+}
+.usuarios__tabela tr[data-inativo] .avatar {
+  background: var(--cor-superficie-2);
+  color: var(--cor-texto-2);
+}
+.usuarios__tabela tr[data-inativo] strong {
+  color: var(--cor-texto-2);
+}
+.usuarios__vazio {
+  padding: var(--e-6) var(--e-3);
+  color: var(--cor-texto-2);
+  text-align: center;
+}
+/* Celular: cada linha vira um cartão (pessoa em cima; perfil, telas, situação e desde em pares; ações embaixo). */
+@media (max-width: 47.99rem) {
+  .usuarios__quadro {
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+  .usuarios__tabela thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .usuarios__tabela,
+  .usuarios__tabela tbody {
+    display: grid;
+    gap: var(--e-3);
+  }
+  .usuarios__tabela tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--e-3);
+    padding: var(--e-4);
+    border: 1px solid var(--cor-borda);
+    border-radius: var(--raio-2);
+    background: var(--cor-superficie);
+  }
+  .usuarios__tabela td {
+    padding: 0;
+    border: 0;
+  }
+  .usuarios__tabela td[data-rotulo]::before {
+    content: attr(data-rotulo);
+    display: block;
+    margin-bottom: 0.125rem;
+    font-size: var(--texto-2);
+    font-weight: 700;
+    color: var(--cor-texto-2);
+  }
+  .usuarios__pessoa,
+  .usuarios__acoes,
+  .usuarios__vazio {
+    grid-column: 1 / -1;
+  }
+  .usuarios__acoes {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: var(--e-2);
+  }
+  .usuarios__acoes .botao + .botao {
+    margin-left: 0;
+  }
+  .usuarios__acoes .botao--secundario {
+    min-height: 2.75rem;
+    justify-content: center;
+  }
+}
+/* Editor: as abas ficam dentro da folha (sem sangrar até a borda) e as telas com o ajuste marcado. */
+.usuarios__abas {
+  margin: 0 0 var(--e-2);
+  padding: 0;
+}
+.usuarios__painel {
+  display: grid;
+  gap: var(--e-4);
+}
+.usuarios__painel[hidden] {
+  display: none;
+}
+/* Todas as telas com a mesma altura: o selo do ajuste fica na linha do nome, à direita. */
+.usuarios__tela {
+  align-items: center;
+}
+.usuarios__tela input {
+  margin-top: 0;
+}
+.escolha-perfil__opcao.usuarios__tela > span {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--e-1) var(--e-2);
+  min-height: 1.75rem;
+}
+.usuarios__ajustes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--e-2);
 }
 .entrada-senha {
   position: relative;

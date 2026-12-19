@@ -26,7 +26,7 @@ final class UsuarioRepository
     /** @return list<array{id:int, nome:string, login:string, perfil:string, ativo:bool, criado_em:?string}> */
     public function listar(): array
     {
-        return array_map($this->converter(...), Banco::conexao()->query('SELECT u.id, u.nome, u.login, u.perfil, u.ativo, u.criado_em, u.perfil_id, p.nome AS perfil_nome, p.telas AS perfil_telas, p.faz_entregas AS perfil_faz_entregas FROM usuarios u LEFT JOIN perfis p ON p.id = u.perfil_id ORDER BY u.ativo DESC, u.nome')->fetchAll());
+        return array_map($this->converter(...), Banco::conexao()->query('SELECT u.id, u.nome, u.login, u.perfil, u.ativo, u.criado_em, u.perfil_id, u.telas_mais, u.telas_menos, p.nome AS perfil_nome, p.telas AS perfil_telas, p.faz_entregas AS perfil_faz_entregas FROM usuarios u LEFT JOIN perfis p ON p.id = u.perfil_id ORDER BY u.ativo DESC, u.nome')->fetchAll());
     }
 
     /** @return array{id:int, nome:string, login:string, perfil:string, ativo:bool, criado_em:?string}|null */
@@ -41,7 +41,7 @@ final class UsuarioRepository
 
     public function porId(int $id): ?array
     {
-        $sql = Banco::conexao()->prepare('SELECT u.id, u.nome, u.login, u.perfil, u.ativo, u.criado_em, u.perfil_id, p.nome AS perfil_nome, p.telas AS perfil_telas, p.faz_entregas AS perfil_faz_entregas FROM usuarios u LEFT JOIN perfis p ON p.id = u.perfil_id WHERE u.id = ?');
+        $sql = Banco::conexao()->prepare('SELECT u.id, u.nome, u.login, u.perfil, u.ativo, u.criado_em, u.perfil_id, u.telas_mais, u.telas_menos, p.nome AS perfil_nome, p.telas AS perfil_telas, p.faz_entregas AS perfil_faz_entregas FROM usuarios u LEFT JOIN perfis p ON p.id = u.perfil_id WHERE u.id = ?');
         $sql->execute([$id]);
         $linha = $sql->fetch();
         return $linha ? $this->converter($linha) : null;
@@ -72,6 +72,16 @@ final class UsuarioRepository
         Banco::conexao()->prepare('UPDATE usuarios SET nome = ?, login = ?, perfil = ?, perfil_id = ?, ativo = ? WHERE id = ?')->execute([$nome, $login, $perfil, $perfilId, $ativo ? 1 : 0, $id]);
     }
 
+    /**
+     * D176: o ajuste das telas desta pessoa em relação ao perfil dela. Listas vazias = igual ao perfil.
+     * @param list<string> $mais @param list<string> $menos
+     */
+    public function ajustarTelas(int $id, array $mais, array $menos): void
+    {
+        Banco::conexao()->prepare('UPDATE usuarios SET telas_mais = ?, telas_menos = ? WHERE id = ?')
+            ->execute([$mais === [] ? null : json_encode(array_values($mais)), $menos === [] ? null : json_encode(array_values($menos)), $id]);
+    }
+
     /** Pedidos e contas do salão que a pessoa registrou ficam sem o "registrado por" (ON DELETE SET NULL); o resto do histórico não muda. */
     public function apagar(int $id): void
     {
@@ -80,6 +90,9 @@ final class UsuarioRepository
 
     private function converter(array $linha): array
     {
+        $doPerfil = self::telas($linha['perfil_telas'] ?? null);
+        $mais = self::telas($linha['telas_mais'] ?? null);
+        $menos = self::telas($linha['telas_menos'] ?? null);
         return [
             'id' => (int) $linha['id'],
             'nome' => (string) $linha['nome'],
@@ -87,11 +100,27 @@ final class UsuarioRepository
             'perfil' => (string) $linha['perfil'],
             'perfil_id' => ($linha['perfil_id'] ?? null) === null ? null : (int) $linha['perfil_id'],
             'perfil_nome' => $linha['perfil_nome'] ?? null,
-            'telas' => self::telas($linha['perfil_telas'] ?? null),
+            // D176: as telas que a pessoa abre = as do perfil, com o ajuste dela por cima. O Proprietário ("*") abre sempre todas.
+            'telas' => self::telasDaPessoa($doPerfil, $mais, $menos),
+            'telas_perfil' => $doPerfil,
+            'telas_mais' => $mais,
+            'telas_menos' => $menos,
             'faz_entregas' => (int) ($linha['perfil_faz_entregas'] ?? 0) === 1,   // D146: abre a tela Entregas
             'ativo' => (int) $linha['ativo'] === 1,
             'criado_em' => Relogio::iso($linha['criado_em'] ?? null),
         ];
+    }
+
+    /**
+     * @param list<string> $doPerfil @param list<string> $mais @param list<string> $menos
+     * @return list<string>
+     */
+    public static function telasDaPessoa(array $doPerfil, array $mais, array $menos): array
+    {
+        if (in_array('*', $doPerfil, true)) {
+            return $doPerfil;
+        }
+        return array_values(array_diff(array_unique([...$doPerfil, ...$mais]), $menos));
     }
 
     /** @return list<string> as telas do perfil (D142); ["*"] = todas as do nível */

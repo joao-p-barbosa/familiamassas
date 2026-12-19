@@ -699,7 +699,8 @@ echo "\nPERFIS E TELAS\n";
 conferir('Só existem os perfis proprietário (admin) e atendente', Sessao::PERFIS, ['admin', 'atendente']);
 conferir('Os dois perfis entram no quadro de pedidos (o salão é uma coluna dele)', [PainelController::telaInicial('atendente'), PainelController::telaInicial('admin')], ['/painel/pedidos', '/painel/pedidos']);
 conferir('Menu da atendente: pedidos e o lançamento de caixa de hoje (D92, D140); o cardápio é do proprietário', [array_keys(PainelController::menuDo('atendente')), PainelController::TELAS['cardapio']['perfis']], [['pedidos', 'central', 'fechamento'], ['admin']]);
-conferir('Menu do proprietário: pedidos, vendas, lançamento de caixa, cardápio, usuários, configurações, WhatsApp (com o assistente dentro, D119), privacidade (D136), iFood, 99Food e impressora', array_keys(PainelController::menuDo('admin')), ['pedidos', 'central', 'vendas', 'fechamento', 'cardapio', 'usuarios', 'perfis', 'configuracoes', 'whatsapp', 'privacidade', 'ifood', '99food', 'impressora']);
+conferir('Menu do proprietário: pedidos, vendas, lançamento de caixa, cardápio, usuários (Perfis abre por dentro dela, D176), configurações, WhatsApp (com o assistente dentro, D119), privacidade (D136), iFood, 99Food e impressora', array_keys(PainelController::menuDo('admin')), ['pedidos', 'central', 'vendas', 'fechamento', 'cardapio', 'usuarios', 'configuracoes', 'whatsapp', 'privacidade', 'ifood', '99food', 'impressora']);
+conferir('Perfis saiu do menu, mas o Proprietário ainda a abre; um perfil de nível Proprietário só com Usuários não a abre', [isset(PainelController::telasDe('admin')['perfis']), isset(PainelController::telasDe(['perfil' => 'admin', 'perfil_id' => 70, 'telas' => ['usuarios']])['perfis'])], [true, false]);
 conferir('"Produtos do atendimento" é uma tela de apoio: fora do menu, mas a atendente a abre', [isset(PainelController::menuDo('atendente')['atendimento']), PainelController::TELAS['atendimento']['perfis']], [false, ['admin', 'atendente']]);
 conferir('Cozinha, Salão e Histórico do salão não são mais telas', [isset(PainelController::TELAS['cozinha']), isset(PainelController::TELAS['salao']), isset(PainelController::TELAS['historico'])], [false, false, false]);
 conferir('Usuários, Configurações e WhatsApp são só do proprietário', [PainelController::TELAS['usuarios']['perfis'], PainelController::TELAS['configuracoes']['perfis'], PainelController::TELAS['whatsapp']['perfis']], [['admin'], ['admin'], ['admin']]);
@@ -865,6 +866,20 @@ $gestao->atualizar($carlos['id'], ['ativo' => false], $proprietario);
 conferir('Entregador desativado sai da lista', array_column($perfisRepo->entregadores(), 'nome'), []);
 $gestao->apagar($carlos['id'], $proprietario);
 $gestao->apagar($joana['id'], $proprietario);
+
+echo "\nTELAS AJUSTADAS POR USUÁRIO (D176)\n";
+$atendentePerfil = $porNome('Atendente');   // telas: pedidos e fechamento
+$bia = $gestao->criar(['nome' => 'Bia Salão', 'login' => 'bia.salao', 'perfil_id' => $atendentePerfil['id'], 'senha' => 'senha-forte-4', 'telas' => ['pedidos', 'central']]);
+$biaReg = $usuariosRepo->porId($bia['id']);
+conferir('Criar com telas próprias: ganha Central, perde Lançamento de caixa, e o ajuste fica guardado como "a mais" e "a menos"', [$biaReg['telas'], $biaReg['telas_mais'], $biaReg['telas_menos'], $biaReg['telas_perfil']], [['pedidos', 'central'], ['central'], ['fechamento'], ['pedidos', 'fechamento']]);
+conferir('O menu e o acesso da API seguem as telas da pessoa', [array_keys(PainelController::menuDo($biaReg)), App\Core\Acesso::permitido($biaReg, 'GET', '/api/admin/fechamento'), App\Core\Acesso::permitido($biaReg, 'GET', '/api/admin/central')], [['pedidos', 'central'], false, true]);
+conferir('Tela fora do nível (Vendas), tela inventada e Entregas num perfil que não entrega são ignoradas', $gestao->atualizar($bia['id'], ['telas' => ['pedidos', 'vendas', 'xyz', 'entregas']], $proprietario)['telas'], ['pedidos']);
+conferir('Sem nenhuma tela é recusado', array_keys(camposDoErro(fn () => $gestao->atualizar($bia['id'], ['telas' => []], $proprietario))), ['telas']);
+conferir('Editar só o nome mantém o ajuste', $gestao->atualizar($bia['id'], ['nome' => 'Bia do Salão'], $proprietario)['telas'], ['pedidos']);
+$entregaBia = $gestao->atualizar($bia['id'], ['perfil_id' => $entregadorPerfil['id']], $proprietario);
+conferir('Trocar o perfil sem mandar as telas volta ao padrão do novo perfil', [$entregaBia['telas'], $entregaBia['telas_mais'], $entregaBia['telas_menos']], [['entregas'], [], []]);
+conferir('Ajuste de quem vira Proprietário é descartado: abre tudo', $gestao->atualizar($bia['id'], ['perfil_id' => $porNome('Proprietário')['id'], 'telas' => ['pedidos']], $proprietario)['telas'], ['*']);
+$gestao->apagar($bia['id'], $proprietario);
 
 echo "\nACESSO POR TELA EM CADA ROTA DA API (D145, issue #18)\n";
 use App\Core\Acesso;
@@ -3345,7 +3360,7 @@ $contarAntigo = static fn () => array_map(static fn (string $t): int => (int) $a
 $contagemAntes = $contarAntigo();
 
 $aplicadas = App\Core\Banco::migrar($antigo, $arquivoAntigo);
-conferir('Banco da versão 1 recebe as migrações 002 a 025', $aplicadas, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25]);
+conferir('Banco da versão 1 recebe as migrações 002 a 026', $aplicadas, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]);
 // D166 (migração 025): pedidos.origem aceita '99food' sem recriar a tabela (nada some em cascata) e as tabelas da 99Food existem.
 conferir('Migração 025: pedidos, itens e histórico com as mesmas linhas; integrity_check ok', [$contarAntigo(), (string) $antigo->query('PRAGMA integrity_check')->fetchColumn()], [$contagemAntes, 'ok']);
 $origemAceita = static function (PDO $banco, string $origem): string {
@@ -3363,6 +3378,10 @@ conferir('Migração 025: origem "99food" entra; origem inventada continua recus
     $origemAceita(new PDO('sqlite:' . $arquivoAntigo, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]), 'inventada'),
 ], ['aceitou', 'recusou', 'recusou']);
 conferir('Migração 025: tabelas da 99Food criadas', (int) $antigo->query("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('food99_conexao', 'food99_pedidos', 'food99_eventos', 'food99_acoes')")->fetchColumn(), 4);
+conferir('Migração 026: usuários ganham as colunas do ajuste de telas, vazias (todos seguem o perfil)', [
+    array_values(array_intersect(['telas_mais', 'telas_menos'], array_column($antigo->query('PRAGMA table_info(usuarios)')->fetchAll(PDO::FETCH_ASSOC), 'name'))),
+    (int) $antigo->query('SELECT COUNT(*) FROM usuarios WHERE telas_mais IS NOT NULL OR telas_menos IS NOT NULL')->fetchColumn(),
+], [['telas_mais', 'telas_menos'], 0]);
 // D142 (migração 020): nascem os 3 perfis e todo usuário existente ganha o perfil do seu nível.
 conferir('Banco antigo: 3 perfis criados e nenhum usuário sem perfil', [(int) $antigo->query('SELECT COUNT(*) FROM perfis')->fetchColumn(), (int) $antigo->query('SELECT COUNT(*) FROM usuarios WHERE perfil_id IS NULL')->fetchColumn(), (int) $antigo->query("SELECT COUNT(*) FROM usuarios u JOIN perfis p ON p.id = u.perfil_id WHERE p.nivel = u.perfil")->fetchColumn() === (int) $antigo->query('SELECT COUNT(*) FROM usuarios')->fetchColumn()], [3, 0, true]);
 // D146 (migração 022): as tabelas das rotas existem e quem faz entregas abre a tela Entregas.
