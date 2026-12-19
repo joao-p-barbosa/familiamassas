@@ -30,10 +30,6 @@ const pares = [
   ['perigo', 'superficie', 4.5, 'mensagem de erro sobre cartão'],
   ['perigo', 'fundo', 4.5, 'mensagem de erro sobre o fundo'],
   ['info', 'info-suave', 4.5, 'selo de informação'],
-  ['texto', 'alerta-suave', 4.5, 'texto sobre o cartão amarelo (20 a 29 min)'],
-  ['texto-2', 'alerta-suave', 4.5, 'texto secundário sobre o cartão amarelo'],
-  ['texto', 'perigo-suave', 4.5, 'texto sobre o cartão vermelho (30 min ou mais)'],
-  ['texto-2', 'perigo-suave', 4.5, 'texto secundário sobre o cartão vermelho'],
   ['sucesso', 'superficie-2', 4.5, 'valor a cobrar (verde) na caixa da cobrança'],
   ['troco', 'superficie', 4.5, 'troco (laranja) sobre cartão'],
   ['troco', 'superficie-2', 4.5, 'troco (laranja) na caixa da cobrança'],
@@ -48,6 +44,12 @@ const fixos = [
   ['#ffffff', 'mapa-loja', 4.5, 'ícone do pino da loja no mapa'],
   ['#ffffff', 'mapa-alerta', 4.5, '"!" do pino de ocorrência no mapa (D151)'],
   ['alerta', 'superficie', 4.5, 'aviso de ocorrência no topo da página de acompanhamento (D154)'],
+  // Quadro de pedidos (D175): número da coluna na cor da etapa, ponto e régua da etapa, borda do cartão atrasado.
+  ['info', 'superficie', 4.5, 'número da coluna Novos'],
+  ['info', 'superficie-2', 3, 'ponto e régua da etapa Novos'],
+  ['alerta', 'superficie-2', 3, 'ponto e régua da etapa Em preparo'],
+  ['sucesso', 'superficie-2', 3, 'ponto e régua da etapa Prontos'],
+  ['perigo', 'superficie', 3, 'borda do cartão atrasado'],
 ];
 
 const luminancia = (hex) => {

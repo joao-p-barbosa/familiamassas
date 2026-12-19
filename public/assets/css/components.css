@@ -916,7 +916,9 @@ dialog.folha[data-arrastando] {
 
 /* ---------- Cartão de pedido (Kanban) ---------- */
 .cartao-pedido {
+  container-type: inline-size;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--e-3);
   padding: var(--e-4);
   border: 1px solid var(--cor-borda);
@@ -935,6 +937,9 @@ dialog.folha[data-arrastando] {
   font-weight: 800;
   line-height: 1;
   font-variant-numeric: tabular-nums;
+}
+.cartao-pedido__tempo svg {
+  flex: none;   /* o relógio não encolhe quando o cartão fica estreito */
 }
 .cartao-pedido__tempo {
   display: inline-flex;
@@ -991,34 +996,105 @@ dialog.folha[data-arrastando] {
 }
 /* Cor pelo tempo em Novo + Em preparo (public/assets/js/shared/tempo.js):
    até 19 min neutro; 20 a 29 min amarelo (atencao); 30 min ou mais vermelho (atrasado).
-   A cor nunca vai sozinha: o texto "Atenção" / "Atrasado" aparece junto do tempo. */
-.cartao-pedido[data-faixa="atencao"] {
-  border-color: var(--cor-alerta);
-  background: var(--cor-alerta-suave);
+   O cartão não é pintado: só a borda muda de cor, e o texto "Atenção" / "Atrasado" vira selo ao lado do tempo
+   (a cor nunca vai sozinha). Só o vermelho pulsa (efeito von Restorff): o diferente salta aos olhos. */
+.cartao-pedido[data-faixa] {
+  position: relative;
+  border-color: var(--faixa);
+  box-shadow: var(--sombra-1), 0 0 0 1px var(--faixa);
 }
-.cartao-pedido[data-faixa="atencao"] .cartao-pedido__tempo {
-  color: var(--cor-alerta);
+.cartao-pedido[data-faixa="atencao"] {
+  --faixa: var(--cor-alerta);
 }
 .cartao-pedido[data-faixa="atrasado"] {
-  border-color: var(--cor-perigo);
-  background: var(--cor-perigo-suave);
+  --faixa: var(--cor-perigo);
+  --ritmo: 2.6s;
 }
-.cartao-pedido[data-faixa="atrasado"] .cartao-pedido__tempo {
-  color: var(--cor-perigo);
+.cartao-pedido[data-faixa] .cartao-pedido__tempo {
+  color: var(--faixa);
 }
-.cartao-pedido[data-faixa] .cartao-pedido__itens {
-  color: var(--cor-texto);
+/* Duas linhas saem da borda, crescem um pouco e somem, uma atrás da outra. */
+.cartao-pedido[data-faixa="atrasado"]::before,
+.cartao-pedido[data-faixa="atrasado"]::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  outline: 2px solid var(--faixa);
+  outline-offset: 0;
+  opacity: 0;
+  pointer-events: none;
+  animation: pulso-atrasado var(--ritmo) cubic-bezier(0.25, 0.6, 0.35, 1) infinite;
+}
+.cartao-pedido[data-faixa="atrasado"]::after {
+  animation-delay: calc(var(--ritmo) / 2);
+}
+@keyframes pulso-atrasado {
+  0% {
+    outline-offset: 0;
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.6;
+  }
+  100% {
+    outline-offset: 7px;
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cartao-pedido[data-faixa="atrasado"]::before,
+  .cartao-pedido[data-faixa="atrasado"]::after {
+    animation: none;
+  }
 }
 .cartao-pedido__faixa {
+  padding: 0.125rem var(--e-2);
+  border-radius: 999px;
   font-size: var(--texto-2);
   font-weight: 800;
   white-space: nowrap;
+}
+.cartao-pedido[data-faixa="atencao"] .cartao-pedido__faixa {
+  background: var(--cor-alerta-suave);
+  color: var(--cor-alerta);
+}
+.cartao-pedido[data-faixa="atrasado"] .cartao-pedido__faixa {
+  background: var(--cor-perigo-suave);
+  color: var(--cor-perigo);
 }
 .cartao-pedido__avancar {
   white-space: nowrap;
 }
 .cartao-pedido__faixa[hidden] {
   display: none;
+}
+/* Cartão estreito (quatro colunas no computador): o tempo fica em cima do selo "Atrasado", o puxador continua na
+   linha do número e o botão pode quebrar a linha em vez de passar da borda. */
+@container (max-width: 16rem) {
+  .cartao-pedido__topo {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    row-gap: var(--e-1);
+  }
+  .cartao-pedido__numero,
+  .cartao-pedido__pega {
+    grid-row: span 2;
+  }
+  .cartao-pedido__tempo,
+  .cartao-pedido__faixa {
+    grid-column: 2;
+    justify-self: end;
+  }
+  .cartao-pedido__pega {
+    grid-column: 3;
+    grid-row: 1 / span 2;
+  }
+  .cartao-pedido__avancar {
+    padding-inline: var(--e-2);
+    font-size: var(--texto-3);
+    white-space: normal;
+  }
 }
 /* Quem pediu e como vai chegar: a modalidade é o que a equipe procura primeiro. */
 .cartao-pedido__modalidade {
