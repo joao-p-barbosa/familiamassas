@@ -19,7 +19,7 @@ final class AdminUsuarioController
         Resposta::json(['usuarios' => (new UsuarioRepository())->listar(), 'eu' => $eu['id']]);
     }
 
-    /** POST /api/admin/usuarios  {nome, login, perfil, senha} */
+    /** POST /api/admin/usuarios  {nome, telefone?, login, senha, ativo?, perfil_id, telas?}: a senha nasce provisória (D179). */
     public function criar(Requisicao $req): void
     {
         Sessao::exigir($req, ['admin'], true);
@@ -27,7 +27,7 @@ final class AdminUsuarioController
         Resposta::json((new UsuarioRepository())->porId($criado['id']), 201);
     }
 
-    /** PUT /api/admin/usuarios/{id}  {nome?, login?, perfil?, ativo?} */
+    /** PUT /api/admin/usuarios/{id}  {nome?, telefone?, login?, senha?, perfil_id?, ativo?, telas?}: senha nova de outra pessoa fica provisória. */
     public function atualizar(Requisicao $req): void
     {
         $eu = Sessao::exigir($req, ['admin'], true);
@@ -45,9 +45,9 @@ final class AdminUsuarioController
     /** POST /api/admin/usuarios/{id}/senha  {senha}: define a senha (a pessoa troca depois com o proprietário, se quiser). */
     public function senha(Requisicao $req): void
     {
-        Sessao::exigir($req, ['admin'], true);
+        $eu = Sessao::exigir($req, ['admin'], true);
         $id = (int) $req->parametro('id');
-        (new UsuarioService())->definirSenha($id, $req->json());
+        (new UsuarioService())->definirSenha($id, $req->json(), $eu);   // D179: de outra pessoa, fica provisória
         Sessao::renovarMarcaDaSenha($id);   // trocou a própria senha: segue logado aqui; as outras sessões caem
         Resposta::json(['ok' => true]);
     }

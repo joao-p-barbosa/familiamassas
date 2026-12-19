@@ -71,6 +71,15 @@ final class WhatsAppController
         self::exigirConector($req);
         $dados = $req->json();
         $estado = (string) ($dados['estado'] ?? '');
+        // D181: o sinal de uma sessão do WhatsApp da equipe vem com a conta (sem ela, é o número da loja).
+        if ((int) ($dados['conta'] ?? 0) > 0) {
+            if (!in_array($estado, \App\Integrations\WhatsApp\ContasDaEquipe::ESTADOS, true)) {
+                throw ErroHttp::validacao(['estado' => 'Estado desconhecido.']);
+            }
+            (new \App\Integrations\WhatsApp\ContasDaEquipe())->registrarSinal((int) $dados['conta'], $estado, isset($dados['qr']) ? (string) $dados['qr'] : null, isset($dados['numero']) ? (string) $dados['numero'] : null);
+            Resposta::json(['ok' => true]);
+            return;
+        }
         if (!in_array($estado, Conector::ESTADOS, true)) {
             throw ErroHttp::validacao(['estado' => 'Estado desconhecido.']);
         }
@@ -84,6 +93,11 @@ final class WhatsAppController
         ignore_user_abort(true);   // idem: o conector não deve ver a resposta da IA se perder por causa do tempo
         self::exigirConector($req);
         $lista = $req->json()['mensagens'] ?? [];
+        $conta = (int) ($req->json()['conta'] ?? 0);
+        if ($conta > 0) {   // D181: WhatsApp de uma pessoa da equipe: só entra no CRM, sem robô
+            Resposta::json(['ok' => true] + (new \App\Services\CrmService())->receberDaEquipe($conta, is_array($lista) ? $lista : []));
+            return;
+        }
         Resposta::json(['ok' => true] + (new Conector())->receber(is_array($lista) ? $lista : [], new Bot()));
     }
 
@@ -184,9 +198,9 @@ final class WhatsAppController
             'webhook' => WhatsApp::urlDoSite() . '/webhook/whatsapp.php',
             'modelo_status' => WhatsApp::modeloDeStatus(),
             'humano_horas' => max(1, (new \App\Repositories\ConfigRepository())->inteiro('whatsapp_humano_horas', 2)),
-            'recebidas_24h' => $conta("SELECT COUNT(*) FROM whatsapp_eventos WHERE direcao = 'in' AND criado_em >= ?", [$ontem]),
-            'enviadas_24h' => $conta("SELECT COUNT(*) FROM whatsapp_eventos WHERE direcao = 'out' AND tipo NOT IN ('falha', 'falha_entrega') AND criado_em >= ?", [$ontem]),
-            'falhas_24h' => $conta("SELECT COUNT(*) FROM whatsapp_eventos WHERE tipo IN ('falha', 'falha_entrega') AND criado_em >= ?", [$ontem]),
+            'recebidas_24h' => $conta("SELECT COUNT(*) FROM whatsapp_eventos WHERE conta_id = 0 AND direcao = 'in' AND criado_em >= ?", [$ontem]),
+            'enviadas_24h' => $conta("SELECT COUNT(*) FROM whatsapp_eventos WHERE conta_id = 0 AND direcao = 'out' AND tipo NOT IN ('falha', 'falha_entrega') AND criado_em >= ?", [$ontem]),
+            'falhas_24h' => $conta("SELECT COUNT(*) FROM whatsapp_eventos WHERE conta_id = 0 AND tipo IN ('falha', 'falha_entrega') AND criado_em >= ?", [$ontem]),
             'envios_pendentes' => $conta('SELECT COUNT(*) FROM whatsapp_envios_pendentes WHERE proxima_tentativa_em <> ?', [Avisos::DESISTIU]),
             'pedidos_whatsapp_hoje' => $conta("SELECT COUNT(*) FROM pedidos WHERE origem = 'whatsapp' AND criado_em >= ?", [Relogio::inicioDoDiaDaLoja()]),
             'fila' => (new Avisos())->pendentes(20),

@@ -62,7 +62,7 @@ $pdo->prepare("INSERT INTO itens_pedido (pedido_id, item_id, tipo, nome, quantid
 echo "\nMIGRAÇÃO 016 NO POSTGRES\n";
 $contar = static fn (): array => array_map(static fn (string $t): int => (int) $pdo->query("SELECT COUNT(*) FROM {$t}")->fetchColumn(), ['pedidos', 'itens_pedido']);
 $contagemAntes = $contar();
-$conferir('Só de 016 a 026 são aplicadas', Banco::migrar($pdo), [16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]);
+$conferir('Só de 016 a 028 são aplicadas', Banco::migrar($pdo), [16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28]);
 $conferir('A versão do banco passa a ser a atual', (int) $pdo->query('SELECT versao FROM esquema_versao WHERE id = 1')->fetchColumn(), Banco::VERSAO_DO_ESQUEMA);
 
 $itens = $pdo->query('SELECT id, nome, tipo, preco_centavos, preparo_min, categoria_id, grupos FROM itens ORDER BY id')->fetchAll();

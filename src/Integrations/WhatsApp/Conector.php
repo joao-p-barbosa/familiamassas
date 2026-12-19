@@ -146,7 +146,7 @@ final class Conector
      */
     public function ultimaRecebida(): ?string
     {
-        $valor = Banco::conexao()->query("SELECT MAX(criado_em) FROM whatsapp_eventos WHERE direcao = 'in'")->fetchColumn();
+        $valor = Banco::conexao()->query("SELECT MAX(criado_em) FROM whatsapp_eventos WHERE conta_id = 0 AND direcao = 'in'")->fetchColumn();
         return is_string($valor) && $valor !== '' ? $valor : null;
     }
 

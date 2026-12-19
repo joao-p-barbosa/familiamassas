@@ -40,6 +40,8 @@ if (in_array('pg', $argv ?? [], true) && $urlPgTeste === '') {
 }
 $banco = sys_get_temp_dir() . '/familiamassas-teste-' . bin2hex(random_bytes(4)) . '.sqlite';
 $configBancoDeTeste = [];   // o que os processos filhos precisam saber para abrir o mesmo banco
+// D179: o usuário raiz dos testes é outro login; o "admin" do seed é o proprietário da loja nos testes antigos.
+Env::definir('USUARIO_RAIZ', 'raiz.teste');
 if ($emPg) {
     $urlDireta = (string) preg_replace('/-pooler(?=\.)/', '', $urlPgTeste);   // a criação do schema pede conexão direta, não o pooler
     $criarSchemaDeTeste = static function () use ($urlDireta): array {
@@ -757,7 +759,7 @@ echo "\nPERFIS E TELAS\n";
 conferir('Só existem os perfis proprietário (admin) e atendente', Sessao::PERFIS, ['admin', 'atendente']);
 conferir('Os dois perfis entram no quadro de pedidos (o salão é uma coluna dele)', [PainelController::telaInicial('atendente'), PainelController::telaInicial('admin')], ['/painel/pedidos', '/painel/pedidos']);
 conferir('Menu da atendente: pedidos e o lançamento de caixa de hoje (D92, D140); o cardápio é do proprietário', [array_keys(PainelController::menuDo('atendente')), PainelController::TELAS['cardapio']['perfis']], [['pedidos', 'central', 'fechamento'], ['admin']]);
-conferir('Menu do proprietário: pedidos, vendas, lançamento de caixa, cardápio, usuários (Perfis abre por dentro dela, D176), configurações, WhatsApp (com o assistente dentro, D119), privacidade (D136), iFood, 99Food e impressora', array_keys(PainelController::menuDo('admin')), ['pedidos', 'central', 'vendas', 'fechamento', 'cardapio', 'usuarios', 'configuracoes', 'whatsapp', 'privacidade', 'ifood', '99food', 'impressora']);
+conferir('Menu do proprietário: pedidos, vendas, lançamento de caixa, cardápio, usuários (Perfis abre por dentro dela, D176), configurações, WhatsApp (com o assistente dentro, D119), privacidade (D136), iFood, 99Food e impressora', array_keys(PainelController::menuDo('admin')), ['pedidos', 'central', 'crm', 'vendas', 'fechamento', 'cardapio', 'usuarios', 'configuracoes', 'whatsapp', 'privacidade', 'ifood', '99food', 'impressora']);
 conferir('Perfis saiu do menu, mas o Proprietário ainda a abre; um perfil de nível Proprietário só com Usuários não a abre', [isset(PainelController::telasDe('admin')['perfis']), isset(PainelController::telasDe(['perfil' => 'admin', 'perfil_id' => 70, 'telas' => ['usuarios']])['perfis'])], [true, false]);
 conferir('"Produtos do atendimento" é uma tela de apoio: fora do menu, mas a atendente a abre', [isset(PainelController::menuDo('atendente')['atendimento']), PainelController::TELAS['atendimento']['perfis']], [false, ['admin', 'atendente']]);
 conferir('Cozinha, Salão e Histórico do salão não são mais telas', [isset(PainelController::TELAS['cozinha']), isset(PainelController::TELAS['salao']), isset(PainelController::TELAS['historico'])], [false, false, false]);
@@ -809,6 +811,50 @@ conferir('Sessão de antes do teto (sem a hora do login) continua e passa a cont
 $_SESSION['entrou_em'] = '2026-01-01';
 conferir('Hora do login em formato inválido derruba a sessão', Sessao::usuario(), null);
 unset($_SESSION['usuario'], $_SESSION['marca_senha'], $_SESSION['entrou_em']);
+// D179: cadastro no modelo do Gregório: telefone, senha provisória e o usuário raiz.
+$joana = $gestao->criar(['nome' => 'Joana Lima', 'telefone' => '(21) 98888-7777', 'login' => 'joana.lima', 'perfil' => 'atendente', 'senha' => 'provisoria-1', 'ativo' => false]);
+$registroJoana = $usuariosRepo->porId($joana['id']);
+conferir('Cria com telefone (só dígitos), situação inativa e a senha nasce provisória', [$registroJoana['telefone'], $registroJoana['ativo'], $registroJoana['senha_provisoria']], ['21988887777', false, true]);
+conferir('Telefone sem DDD é recusado; com +55 vale sem o 55; vazio vale', [
+    array_keys(camposDoErro(fn () => $gestao->atualizar($joana['id'], ['telefone' => '98888-7777'], $proprietario))),
+    $gestao->atualizar($joana['id'], ['telefone' => '+55 21 3333-4444'], $proprietario)['telefone'],
+    $gestao->atualizar($joana['id'], ['telefone' => ''], $proprietario)['telefone'],
+], [['telefone'], '2133334444', '']);
+$gestao->atualizar($joana['id'], ['ativo' => true], $proprietario);
+$_SESSION['usuario'] = ['id' => $joana['id'], 'nome' => 'Joana Lima', 'login' => 'joana.lima', 'perfil' => 'atendente'];
+$_SESSION['marca_senha'] = $usuariosRepo->marcaDaSenha($joana['id']);
+$_SESSION['entrou_em'] = time();
+$_SERVER['REQUEST_METHOD'] = 'GET';
+$_SERVER['REQUEST_URI'] = '/api/admin/pedidos';
+$reqPedidos = new \App\Core\Requisicao();
+(new ReflectionProperty(Sessao::class, 'iniciada'))->setValue(null, true);   // no teste a sessão é o $_SESSION, sem cookie
+conferir('Com a senha provisória, a API do painel recusa tudo até a pessoa criar a dela', codigoDoErro(fn () => Sessao::exigir($reqPedidos)), '403 trocar_senha');
+$joanaSessao = Sessao::usuario();
+conferir('Criar a própria senha: curta, diferente da confirmação e igual à provisória são recusadas', [
+    array_keys(camposDoErro(fn () => $gestao->criarMinhaSenha($joanaSessao, ['senha' => 'curta', 'confirmacao' => 'curta']))),
+    array_keys(camposDoErro(fn () => $gestao->criarMinhaSenha($joanaSessao, ['senha' => 'minha-senha-1', 'confirmacao' => 'minha-senha-2']))),
+    array_keys(camposDoErro(fn () => $gestao->criarMinhaSenha($joanaSessao, ['senha' => 'provisoria-1', 'confirmacao' => 'provisoria-1']))),
+], [['senha'], ['confirmacao'], ['senha']]);
+$gestao->criarMinhaSenha($joanaSessao, ['senha' => 'minha-senha-1', 'confirmacao' => 'minha-senha-1']);
+Sessao::renovarMarcaDaSenha($joana['id']);
+conferir('Depois de criar a senha: deixa de ser provisória, guarda só o hash e a sessão segue', [
+    $usuariosRepo->porId($joana['id'])['senha_provisoria'], password_verify('minha-senha-1', (string) $usuariosRepo->hashDaSenha($joana['id'])),
+    str_starts_with((string) $usuariosRepo->hashDaSenha($joana['id']), '$2y$'), Sessao::usuario()['id'] ?? null,
+], [false, true, true, $joana['id']]);
+$gestao->atualizar($joana['id'], ['senha' => 'outra-provisoria-2'], $proprietario);
+$gestao->atualizar(1, ['senha' => 'senha-do-dono-9'], $proprietario);
+conferir('Senha trocada pelo dono na tela fica provisória; a dele mesmo não', [$usuariosRepo->porId($joana['id'])['senha_provisoria'], $usuariosRepo->porId(1)['senha_provisoria']], [true, false]);
+unset($_SESSION['usuario'], $_SESSION['marca_senha'], $_SESSION['entrou_em']);
+$raizId = $usuariosRepo->criar('Mantenedor', 'raiz.teste', 'admin', password_hash('senha-da-raiz-1', PASSWORD_DEFAULT), null);
+conferir('Usuário raiz: fora da lista e abre todas as telas', [in_array($raizId, array_column($usuariosRepo->listar(), 'id'), true), $usuariosRepo->porId($raizId)['raiz'], $usuariosRepo->porId($raizId)['telas']], [false, true, ['*']]);
+conferir('Usuário raiz: ninguém o edita, troca a senha dele nem o apaga pela tela (404)', [
+    codigoDoErro(fn () => $gestao->atualizar($raizId, ['ativo' => false], $proprietario)),
+    codigoDoErro(fn () => $gestao->definirSenha($raizId, ['senha' => 'trocada-123'], $proprietario)),
+    codigoDoErro(fn () => $gestao->apagar($raizId, $proprietario)),
+], ['404 nao_encontrado', '404 nao_encontrado', '404 nao_encontrado']);
+conferir('Usuário raiz não conta como proprietário da loja (a loja precisa de um dela)', $usuariosRepo->adminsAtivos() >= 1 && !in_array('raiz.teste', array_column($usuariosRepo->listar(), 'login'), true), true);
+$usuariosRepo->apagar($raizId);
+$usuariosRepo->apagar($joana['id']);
 // D163: a foto enviada é regravada pelo GD. Sai sem EXIF, sem texto escondido e sem bytes depois do fim da imagem.
 $desenhar = static function (int $largura, int $altura, string $tipo): string {
     $tela = imagecreatetruecolor($largura, $altura);
@@ -893,10 +939,10 @@ $lista = $perfisSrv->listar();
 $porNome = static fn (string $nome): array => array_values(array_filter($lista['perfis'], static fn (array $p): bool => $p['nome'] === $nome))[0];
 conferir('Nascem Proprietário e Atendente (do sistema) e Entregador (comum, faz entregas)', [array_column($lista['perfis'], 'nome'), $porNome('Proprietário')['sistema'], $porNome('Atendente')['sistema'], $porNome('Entregador')['sistema'], $porNome('Entregador')['faz_entregas']], [['Proprietário', 'Atendente', 'Entregador'], true, true, false, true]);
 conferir('Os usuários do seed já têm o perfil do nível deles', [$usuariosRepo->porId(1)['perfil_nome'], $usuariosRepo->porId(2)['perfil_nome']], ['Proprietário', 'Atendente']);
-conferir('Um nível de Atendente só oferece as telas da operação; o de Proprietário, todas menos Perfis', [array_keys($lista['telas']['atendente']), in_array('perfis', array_keys($lista['telas']['admin']), true), in_array('vendas', array_keys($lista['telas']['admin']), true)], [['pedidos', 'entregas', 'central', 'fechamento'], false, true]);
-$caixa = $perfisSrv->criar(['nome' => ' Caixa ', 'nivel' => 'atendente', 'telas' => ['fechamento', 'vendas', 'fechamento', 'xyz'], 'faz_entregas' => false]);
+conferir('Um nível de Atendente oferece tudo menos Usuários e Perfis (D180); o de Proprietário, todas menos Perfis', [array_keys($lista['telas']['atendente']), in_array('perfis', array_keys($lista['telas']['admin']), true), in_array('usuarios', array_keys($lista['telas']['admin']), true)], [['pedidos', 'entregas', 'central', 'crm', 'vendas', 'fechamento', 'cardapio', 'configuracoes', 'whatsapp', 'privacidade', 'ifood', '99food', 'impressora'], false, true]);
+$caixa = $perfisSrv->criar(['nome' => ' Caixa ', 'nivel' => 'atendente', 'telas' => ['fechamento', 'usuarios', 'fechamento', 'xyz'], 'faz_entregas' => false]);
 $caixaPerfil = $perfisRepo->porId($caixa['id']);
-conferir('Criar perfil: nome sem espaços; só entram telas que o nível permite, sem repetir (vendas e xyz ficam de fora)', [$caixaPerfil['nome'], $caixaPerfil['telas'], $caixaPerfil['nivel'], $caixaPerfil['sistema']], ['Caixa', ['fechamento'], 'atendente', false]);
+conferir('Criar perfil: nome sem espaços; só entram telas que o nível permite, sem repetir (usuarios e xyz ficam de fora)', [$caixaPerfil['nome'], $caixaPerfil['telas'], $caixaPerfil['nivel'], $caixaPerfil['sistema']], ['Caixa', ['fechamento'], 'atendente', false]);
 conferir('Nome repetido (sem olhar maiúsculas) é recusado', array_keys(camposDoErro(fn () => $perfisSrv->criar(['nome' => 'caixa', 'nivel' => 'atendente', 'telas' => ['pedidos']]))), ['nome']);
 conferir('Sem tela marcada e nível inválido são recusados', [array_keys(camposDoErro(fn () => $perfisSrv->criar(['nome' => 'Vazio', 'nivel' => 'atendente', 'telas' => []]))), array_keys(camposDoErro(fn () => $perfisSrv->criar(['nome' => 'Vazio', 'nivel' => 'dono', 'telas' => ['pedidos']])))], [['telas'], ['nivel']]);
 $joana = $gestao->criar(['nome' => 'Joana Caixa', 'login' => 'joana.caixa', 'perfil_id' => $caixa['id'], 'senha' => 'senha-forte-2']);
@@ -931,7 +977,7 @@ $bia = $gestao->criar(['nome' => 'Bia Salão', 'login' => 'bia.salao', 'perfil_i
 $biaReg = $usuariosRepo->porId($bia['id']);
 conferir('Criar com telas próprias: ganha Central, perde Lançamento de caixa, e o ajuste fica guardado como "a mais" e "a menos"', [$biaReg['telas'], $biaReg['telas_mais'], $biaReg['telas_menos'], $biaReg['telas_perfil']], [['pedidos', 'central'], ['central'], ['fechamento'], ['pedidos', 'fechamento']]);
 conferir('O menu e o acesso da API seguem as telas da pessoa', [array_keys(PainelController::menuDo($biaReg)), App\Core\Acesso::permitido($biaReg, 'GET', '/api/admin/fechamento'), App\Core\Acesso::permitido($biaReg, 'GET', '/api/admin/central')], [['pedidos', 'central'], false, true]);
-conferir('Tela fora do nível (Vendas), tela inventada e Entregas num perfil que não entrega são ignoradas', $gestao->atualizar($bia['id'], ['telas' => ['pedidos', 'vendas', 'xyz', 'entregas']], $proprietario)['telas'], ['pedidos']);
+conferir('Tela fora do nível (Usuários), tela inventada e Entregas num perfil que não entrega são ignoradas', $gestao->atualizar($bia['id'], ['telas' => ['pedidos', 'usuarios', 'xyz', 'entregas']], $proprietario)['telas'], ['pedidos']);
 conferir('Sem nenhuma tela é recusado', array_keys(camposDoErro(fn () => $gestao->atualizar($bia['id'], ['telas' => []], $proprietario))), ['telas']);
 conferir('Editar só o nome mantém o ajuste', $gestao->atualizar($bia['id'], ['nome' => 'Bia do Salão'], $proprietario)['telas'], ['pedidos']);
 $entregaBia = $gestao->atualizar($bia['id'], ['perfil_id' => $entregadorPerfil['id']], $proprietario);
@@ -956,6 +1002,60 @@ conferir('Proprietário abre tudo, menos o app do entregador (ele não é de per
 conferir('Entregador: só o app dele; o quadro de pedidos fica fechado', [$pode($motoAcesso, 'GET', '/api/entregador'), $pode($motoAcesso, 'POST', '/api/entregador/paradas'), $pode($motoAcesso, 'GET', '/api/admin/pedidos'), $pode($motoAcesso, 'PATCH', '/api/admin/pedidos/5/status')], [true, true, false, false]);
 conferir('Prefixo respeita a barra: "cardapio" não abre "cardapio-precos"; rota desconhecida é recusada; sair vale para todos', [Acesso::telasDaRota('PUT', '/api/admin/cardapio-precos'), $pode($donoAcesso, 'GET', '/api/admin/xyz'), $pode($caixaAcesso, 'POST', '/api/admin/logout')], [['cardapio'], false, true]);
 conferir('Usuários lê os perfis (para escolher o de cada pessoa), mas só a tela Perfis grava neles', [Acesso::telasDaRota('GET', '/api/admin/perfis'), Acesso::telasDaRota('POST', '/api/admin/perfis')], [['perfis', 'usuarios'], ['perfis']]);
+
+echo "\nMÓDULOS DO PROPRIETÁRIO CONCEDIDOS A UM ATENDENTE (D180)\n";
+$gerente = ['perfil' => 'atendente', 'perfil_id' => 60, 'telas' => ['pedidos', 'vendas', 'cardapio'], 'faz_entregas' => false];
+conferir('Atendente com Vendas e Cardápio marcados: as telas entram no menu; Configurações e Usuários não', [array_keys(PainelController::menuDo($gerente)), isset(PainelController::telasDe($gerente)['configuracoes']), isset(PainelController::telasDe($gerente)['usuarios'])], [['pedidos', 'vendas', 'cardapio'], false, false]);
+conferir('O "*" sozinho não dá as telas do Proprietário a um nível Atendente', [isset(PainelController::telasDe('atendente')['vendas']), isset(PainelController::telasDe(['perfil' => 'atendente', 'perfil_id' => null, 'telas' => ['*']])['cardapio'])], [false, false]);
+conferir('A rota de um módulo concedido passa na conferência de nível; a de um não concedido e a de Usuários, não', [Acesso::concedida($gerente, 'GET', '/api/admin/vendas'), Acesso::concedida($gerente, 'PUT', '/api/admin/cardapio/itens/1'), Acesso::concedida($gerente, 'PUT', '/api/admin/configuracoes'), Acesso::concedida(['perfil' => 'atendente', 'perfil_id' => 61, 'telas' => ['usuarios'], 'faz_entregas' => false], 'GET', '/api/admin/usuarios')], [true, true, false, false]);
+conferir('Usuários e Perfis nunca são concedíveis', [!empty(PainelController::TELAS['usuarios']['concedivel']), !empty(PainelController::TELAS['perfis']['concedivel'])], [false, false]);
+$zeca = $gestao->criar(['nome' => 'Zeca Gerente', 'login' => 'zeca.gerente', 'perfil_id' => $porNome('Atendente')['id'], 'senha' => 'senha-forte-4', 'telas' => ['pedidos', 'vendas', 'usuarios']]);
+conferir('Na pessoa, Vendas entra como "a mais" e Usuários é ignorado', $usuariosRepo->porId($zeca['id'])['telas_mais'], ['vendas']);
+$gestao->apagar($zeca['id'], $proprietario);
+
+echo "\nCRM: WHATSAPP DA LOJA E DA EQUIPE (D181)\n";
+$crm = new App\Services\CrmService();
+$contasEquipe = new App\Integrations\WhatsApp\ContasDaEquipe();
+$conversasCrm = new App\Integrations\WhatsApp\Conversas();
+$donoCrm = ['id' => 1, 'perfil' => 'admin', 'nome' => 'Dono'];
+$lia = $gestao->criar(['nome' => 'Lia Vendas', 'login' => 'lia.vendas', 'perfil_id' => $porNome('Atendente')['id'], 'senha' => 'senha-forte-4', 'telas' => ['pedidos', 'crm']]);
+$liaSessao = $usuariosRepo->porId($lia['id']) + ['nome' => 'Lia Vendas'];
+$semCrm = $gestao->criar(['nome' => 'Rui Caixa', 'login' => 'rui.caixa', 'perfil_id' => $porNome('Atendente')['id'], 'senha' => 'senha-forte-4']);
+conferir('A tela CRM só abre para quem recebeu o módulo; a rota do CRM segue a tela', [isset(PainelController::telasDe($liaSessao)['crm']), isset(PainelController::telasDe($usuariosRepo->porId($semCrm['id']))['crm']), Acesso::telasDaRota('GET', '/api/admin/crm/conversas/0/5521999998888')], [true, false, ['crm']]);
+conferir('Conectar o WhatsApp de quem não abre o CRM é recusado', (function () use ($crm, $donoCrm, $semCrm): ?string { try { $crm->conectar($donoCrm, $semCrm['id']); return null; } catch (App\Core\ErroHttp $e) { return $e->codigo; } })(), 'sem_crm');
+conferir('A pessoa não conecta o WhatsApp de outra; o proprietário conecta o de qualquer um', (function () use ($crm, $liaSessao): ?string { try { $crm->conectar($liaSessao, 1); return null; } catch (App\Core\ErroHttp $e) { return $e->codigo; } })(), 'sem_permissao');
+$contaLia = $crm->conectar($liaSessao, $lia['id']);
+conferir('A conta nasce desconectada e sem sinal até o conector abrir a sessão; conectar de novo não duplica', [$contaLia['estado'], $crm->conectar($donoCrm, $lia['id'])['id'] === $contaLia['id'], in_array($contaLia['id'], $contasEquipe->idsParaOConector(), true)], ['sem_sinal', true, true]);
+$contasEquipe->registrarSinal($contaLia['id'], 'aguardando_qr', 'data:image/png;base64,AAAA', null);
+conferir('O sinal com o QR aparece para a dona da conta', $crm->contasVisiveis($liaSessao)[1]['qr'], 'data:image/png;base64,AAAA');
+$contasEquipe->registrarSinal($contaLia['id'], 'conectado', null, '5521977776666');
+conferir('Conectada: some o QR e fica o número', [$contasEquipe->porId($contaLia['id'])['estado'], $contasEquipe->porId($contaLia['id'])['qr'], $contasEquipe->porId($contaLia['id'])['numero']], ['conectado', null, '5521977776666']);
+$crm->receberDaEquipe($contaLia['id'], [
+    ['id' => 'L1', 'telefone' => '5521911112222', 'texto' => 'Oi, vocês entregam no Rio da Prata?', 'nome' => 'Marta', 'direcao' => 'in'],
+    ['id' => 'L2', 'telefone' => '5521911112222', 'texto' => 'Entregamos sim!', 'direcao' => 'out'],
+    ['id' => 'L3', 'telefone' => '5521911112222', 'texto' => 'Oba', 'direcao' => 'in'],
+    ['id' => 'L3', 'telefone' => '5521911112222', 'texto' => 'Oba', 'direcao' => 'in'],
+    ['id' => '', 'telefone' => '5521911112222', 'texto' => 'sem id'],
+]);
+$conversasCrm->registrarEvento('loja.crm.1', '5521911112222', 'in', 'text', ['texto' => 'Quero uma lasanha', 'nome' => 'Marta']);
+conferir('A conversa da equipe não entra no histórico do robô (a conta 0 só vê a dela)', array_column($conversasCrm->mensagens('5521911112222'), 'texto'), ['Quero uma lasanha']);
+$listaLia = $crm->conversas($liaSessao);
+conferir('A atendente vê a conversa da loja e a dela; cada uma com o próprio "não lidas" e a mensagem repetida conta uma vez', array_map(static fn (array $c): array => [$c['conta'] === 0 ? 'loja' : 'minha', $c['ultima'], $c['nao_lidas'], $c['nome']], $listaLia), [['loja', 'Quero uma lasanha', 1, 'Marta'], ['minha', 'Oba', 2, 'Marta']]);
+conferir('Filtro "Minhas": só a conta da pessoa', array_column($crm->conversas($liaSessao, 'minhas'), 'conta'), [$contaLia['id']]);
+$abertaLia = $crm->conversa($liaSessao, $contaLia['id'], '5521911112222');
+conferir('Abrir a conversa traz as mensagens em ordem, sem robô, e marca como lida', [array_column($abertaLia['mensagens'], 'direcao'), $abertaLia['robo'], $abertaLia['pode_enviar'], array_column($crm->conversas($liaSessao, 'nao_lidas'), 'conta')], [['in', 'out', 'in'], null, true, [0]]);
+conferir('Busca por nome e por parte do telefone', [count($crm->conversas($liaSessao, 'tudo', 'mart')), count($crm->conversas($liaSessao, 'tudo', '1111')), count($crm->conversas($liaSessao, 'tudo', 'xyz'))], [2, 2, 0]);
+$teoCrm = $gestao->criar(['nome' => 'Téo Vendas', 'login' => 'teo.vendas', 'perfil_id' => $porNome('Atendente')['id'], 'senha' => 'senha-forte-4', 'telas' => ['crm']]);
+$teoSessao = $usuariosRepo->porId($teoCrm['id']) + ['nome' => 'Téo Vendas'];
+conferir('Outra atendente não vê nem abre a conversa da Lia; o proprietário vê todas as contas', [array_column($crm->conversas($teoSessao), 'conta'), (function () use ($crm, $teoSessao, $contaLia): ?int { try { $crm->conversa($teoSessao, $contaLia['id'], '5521911112222'); return null; } catch (App\Core\ErroHttp $e) { return $e->status; } })(), count($crm->contasVisiveis($donoCrm))], [[0], 404, 2]);
+conferir('Botão do quadro de pedidos: abre a conversa mais recente com o telefone; sem conversa, a conta conectada da pessoa', [$crm->abrirPorTelefone($liaSessao, '5521911112222')['conta'], $crm->abrirPorTelefone($liaSessao, '5521900001111')['conta'], $crm->abrirPorTelefone($teoSessao, '5521900001111')['conta']], [0, $contaLia['id'], 0]);
+conferir('Mensagem de uma conta que não existe mais é ignorada', $crm->receberDaEquipe(9999, [['id' => 'X', 'telefone' => '5521911112222', 'texto' => 'oi']]), ['registradas' => 0, 'ignoradas' => 1]);
+conferir('A equipe do CRM (só o proprietário vê) lista quem abre o módulo', [in_array('Lia Vendas', array_column($crm->equipe($donoCrm), 'nome'), true), in_array('Rui Caixa', array_column($crm->equipe($donoCrm), 'nome'), true), (function () use ($crm, $liaSessao): ?string { try { $crm->equipe($liaSessao); return null; } catch (App\Core\ErroHttp $e) { return $e->codigo; } })()], [true, false, 'sem_permissao']);
+$crm->remover($donoCrm, $contaLia['id']);
+conferir('Remover a conta: o conector deixa de abrir a sessão', in_array($contaLia['id'], $contasEquipe->idsParaOConector(), true), false);
+foreach ([$lia, $semCrm, $teoCrm] as $u) {
+    $gestao->apagar($u['id'], $proprietario);
+}
 
 echo "\nAPP DO ENTREGADOR: INÍCIO E INCLUSÃO POR QR (D146)\n";
 $entregas = new App\Services\EntregaService();
@@ -1436,6 +1536,29 @@ conferir('O SVG tem a margem de 4 módulos e fundo branco', [str_contains(QrCode
 preg_match('/^\$VERSAO = (\d+)/m', (string) file_get_contents(dirname(__DIR__) . '/impressora/agente.ps1'), $vAgente);
 conferir('D168: a versão que o servidor anuncia é a do programa da impressora, e ela já desenha o QR', [(int) ($vAgente[1] ?? 0), App\Integrations\Impressao\AgenteImpressao::VERSAO_ATUAL >= App\Integrations\Impressao\AgenteImpressao::VERSAO_DO_QR],
     [App\Integrations\Impressao\AgenteImpressao::VERSAO_ATUAL, true]);
+
+// O QR sai sempre na comanda de entrega da loja: é regra do código, sem ajuste que desligue (conferido a pedido do dono, 19/12).
+$qrNaComanda = static function (array $pedido): bool {
+    foreach (App\Integrations\Impressao\Comanda::linhas($pedido, ['nome_loja' => 'Loja', 'com_preco' => true]) as $linha) {
+        if (($linha['e'] ?? '') === 'qr') {
+            return !empty($linha['q']);
+        }
+    }
+    return false;
+};
+$entregaDaLoja = $pedidosRepoE->porId($pedidos->criar(['tipo' => 'entrega', 'endereco' => $endE, 'pagamento' => ['forma' => 'pix']] + $base)['id']);
+$retiradaQr = $pedidosRepoE->porId($pedidos->criar(['tipo' => 'retirada', 'pagamento' => ['forma' => 'pix']] + $base)['id']);
+$linhaQr = array_values(array_filter(App\Integrations\Impressao\Comanda::linhas($entregaDaLoja, ['nome_loja' => 'Loja', 'com_preco' => false]), static fn (array $l): bool => ($l['e'] ?? '') === 'qr'));
+conferir('Comanda de entrega da loja sai com o QR (com ou sem preço), apontando para /e/<código>; retirada não leva', [
+    $qrNaComanda($entregaDaLoja), count($linhaQr), $linhaQr[0]['q'] === App\Helpers\QrCode::matriz(App\Services\EntregaService::enderecoDoQr($entregaDaLoja)),
+    str_ends_with((string) App\Services\EntregaService::enderecoDoQr($entregaDaLoja), '/e/' . $entregaDaLoja['codigo']), $qrNaComanda($retiradaQr),
+], [true, 1, true, true, false]);
+conferir('Entrega feita pelo entregador do app (iFood/99Food) e pedido cancelado não levam QR; entrega da loja pedida pelo app leva', [
+    App\Services\EntregaService::enderecoDoQr(['plataforma' => ['entrega_da_plataforma' => true]] + $entregaDaLoja) !== null,
+    $qrNaComanda(['status' => 'cancelado'] + $entregaDaLoja),
+    App\Services\EntregaService::enderecoDoQr(['plataforma' => ['entrega_da_plataforma' => false]] + $entregaDaLoja) !== null,
+], [false, false, true]);
+conferir('Todo pedido nasce com o código de 16 letras que o QR usa', [preg_match('/^[0-9a-f]{16}$/', $entregaDaLoja['codigo']), preg_match('/^[0-9a-f]{16}$/', $retiradaQr['codigo'])], [1, 1]);
 
 echo "\nCOMANDAS COMPARTILHADAS (D143)\n";
 $comandasRepo = new App\Repositories\ComandaRepository();
@@ -3418,7 +3541,7 @@ $contarAntigo = static fn () => array_map(static fn (string $t): int => (int) $a
 $contagemAntes = $contarAntigo();
 
 $aplicadas = App\Core\Banco::migrar($antigo, $arquivoAntigo);
-conferir('Banco da versão 1 recebe as migrações 002 a 026', $aplicadas, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]);
+conferir('Banco da versão 1 recebe as migrações 002 a 028', $aplicadas, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28]);
 // D166 (migração 025): pedidos.origem aceita '99food' sem recriar a tabela (nada some em cascata) e as tabelas da 99Food existem.
 conferir('Migração 025: pedidos, itens e histórico com as mesmas linhas; integrity_check ok', [$contarAntigo(), (string) $antigo->query('PRAGMA integrity_check')->fetchColumn()], [$contagemAntes, 'ok']);
 $origemAceita = static function (PDO $banco, string $origem): string {
@@ -3440,6 +3563,14 @@ conferir('Migração 026: usuários ganham as colunas do ajuste de telas, vazias
     array_values(array_intersect(['telas_mais', 'telas_menos'], array_column($antigo->query('PRAGMA table_info(usuarios)')->fetchAll(PDO::FETCH_ASSOC), 'name'))),
     (int) $antigo->query('SELECT COUNT(*) FROM usuarios WHERE telas_mais IS NOT NULL OR telas_menos IS NOT NULL')->fetchColumn(),
 ], [['telas_mais', 'telas_menos'], 0]);
+conferir('Migração 027: usuários ganham telefone (vazio) e a marca de senha provisória (desligada: todos seguem com a senha de hoje)', [
+    array_values(array_intersect(['telefone', 'senha_provisoria'], array_column($antigo->query('PRAGMA table_info(usuarios)')->fetchAll(PDO::FETCH_ASSOC), 'name'))),
+    (int) $antigo->query('SELECT COUNT(*) FROM usuarios WHERE telefone IS NOT NULL OR senha_provisoria <> 0')->fetchColumn(),
+], [['telefone', 'senha_provisoria'], 0]);
+conferir('Migração 028 (D181): as mensagens antigas ficam no número da loja (conta 0) e nascem as tabelas do CRM', [
+    (int) $antigo->query('SELECT COUNT(*) FROM whatsapp_eventos WHERE conta_id <> 0')->fetchColumn(),
+    (int) $antigo->query("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('whatsapp_contas', 'crm_lidas')")->fetchColumn(),
+], [0, 2]);
 // D142 (migração 020): nascem os 3 perfis e todo usuário existente ganha o perfil do seu nível.
 conferir('Banco antigo: 3 perfis criados e nenhum usuário sem perfil', [(int) $antigo->query('SELECT COUNT(*) FROM perfis')->fetchColumn(), (int) $antigo->query('SELECT COUNT(*) FROM usuarios WHERE perfil_id IS NULL')->fetchColumn(), (int) $antigo->query("SELECT COUNT(*) FROM usuarios u JOIN perfis p ON p.id = u.perfil_id WHERE p.nivel = u.perfil")->fetchColumn() === (int) $antigo->query('SELECT COUNT(*) FROM usuarios')->fetchColumn()], [3, 0, true]);
 // D146 (migração 022): as tabelas das rotas existem e quem faz entregas abre a tela Entregas.

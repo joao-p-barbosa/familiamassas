@@ -15,6 +15,10 @@ use App\Repositories\UsuarioRepository;
  * D176: além do perfil, cada pessoa pode ter as telas ajustadas só para ela ("telas": a lista final que ela abre). O que
  * difere do perfil fica guardado como "a mais" e "a menos"; se o perfil mudar depois, o ajuste continua valendo por cima.
  * O Proprietário do sistema abre sempre todas as telas e não tem ajuste. Trocar o perfil sem mandar "telas" volta ao padrão dele.
+ *
+ * D179 (modelo do Gregório): o cadastro tem telefone e situação; a senha que alguém define aqui é provisória (no próximo login a
+ * pessoa cria a dela, pessoal e intransferível). A senha é guardada só como hash (password_hash). O usuário raiz (USUARIO_RAIZ)
+ * não aparece na lista e ninguém o edita, troca a senha dele nem o apaga por esta tela: para ela, ele não existe (404).
  */
 final class UsuarioService
 {
@@ -30,6 +34,7 @@ final class UsuarioService
     {
         $erros = [];
         $nome = self::nome($dados['nome'] ?? '', $erros);
+        $telefone = self::telefone($dados['telefone'] ?? '', $erros);
         $login = $this->login($dados['login'] ?? '', null, $erros);
         $perfilDeAcesso = $this->perfil($dados, null, $erros);
         $senha = (string) ($dados['senha'] ?? '');
@@ -40,7 +45,9 @@ final class UsuarioService
         if ($erros !== []) {
             throw ErroHttp::validacao($erros);
         }
-        $id = $this->usuarios->criar($nome, $login, $perfilDeAcesso['nivel'], password_hash($senha, PASSWORD_DEFAULT), $perfilDeAcesso['id']);
+        $ativo = !array_key_exists('ativo', $dados) || (bool) $dados['ativo'];
+        // D179: a senha inicial é provisória; no primeiro login a pessoa cria a dela.
+        $id = $this->usuarios->criar($nome, $login, $perfilDeAcesso['nivel'], password_hash($senha, PASSWORD_DEFAULT), $perfilDeAcesso['id'], $telefone, $ativo, true);
         $this->usuarios->ajustarTelas($id, $mais, $menos);
         return ['id' => $id];
     }
@@ -48,9 +55,14 @@ final class UsuarioService
     /** @param array{id:int} $quem quem está mexendo (não pode desativar nem rebaixar a si mesmo) */
     public function atualizar(int $id, array $dados, array $quem): array
     {
-        $atual = $this->usuarios->porId($id) ?? throw ErroHttp::naoEncontrado('Usuário não encontrado.');
+        $atual = $this->doPainel($id);
         $erros = [];
         $nome = self::nome($dados['nome'] ?? $atual['nome'], $erros);
+        $telefone = array_key_exists('telefone', $dados) ? self::telefone($dados['telefone'], $erros) : null;
+        $senha = (string) ($dados['senha'] ?? '');
+        if ($senha !== '' && mb_strlen($senha) < 8) {
+            $erros['senha'] = 'A senha precisa de pelo menos 8 caracteres.';
+        }
         $login = $this->login($dados['login'] ?? $atual['login'], $id, $erros);
         $perfilDeAcesso = $this->perfil($dados, $atual, $erros);
         $ativo = array_key_exists('ativo', $dados) ? (bool) $dados['ativo'] : $atual['ativo'];
@@ -70,15 +82,19 @@ final class UsuarioService
             && !in_array('usuarios', \App\Repositories\UsuarioRepository::telasDaPessoa($perfilDeAcesso['telas'], $mais, $menos), true)) {
             throw new ErroHttp(409, 'proprio_usuario', 'Você não pode tirar a tela Usuários do seu próprio usuário.');
         }
-        $this->usuarios->atualizar($id, $nome, $login, $perfil, $ativo, $perfilDeAcesso['id']);
+        $this->usuarios->atualizar($id, $nome, $login, $perfil, $ativo, $perfilDeAcesso['id'], $telefone);
         $this->usuarios->ajustarTelas($id, $mais, $menos);
+        if ($senha !== '') {
+            // D179: senha definida por outra pessoa é provisória; a própria (o dono editando a si mesmo) não.
+            $this->usuarios->trocarSenha($id, password_hash($senha, PASSWORD_DEFAULT), $id !== $quem['id']);
+        }
         return $this->usuarios->porId($id);
     }
 
     /** @param array{id:int} $quem quem está excluindo (não pode excluir a si mesmo) */
     public function apagar(int $id, array $quem): void
     {
-        $atual = $this->usuarios->porId($id) ?? throw ErroHttp::naoEncontrado('Usuário não encontrado.');
+        $atual = $this->doPainel($id);
         if ($id === $quem['id']) {
             throw new ErroHttp(409, 'proprio_usuario', 'Você não pode excluir o seu próprio usuário.');
         }
@@ -99,21 +115,67 @@ final class UsuarioService
         return $login;
     }
 
-    public function definirSenha(int $id, array $dados): void
+    /** Define a senha de alguém pela tela Usuários. D179: é provisória, a não ser que seja a de quem está mexendo. */
+    public function definirSenha(int $id, array $dados, ?array $quem = null): void
     {
-        $this->usuarios->porId($id) ?? throw ErroHttp::naoEncontrado('Usuário não encontrado.');
+        $this->doPainel($id);
         $senha = (string) ($dados['senha'] ?? '');
         if (mb_strlen($senha) < 8) {
             throw ErroHttp::validacao(['senha' => 'A senha precisa de pelo menos 8 caracteres.']);
         }
-        $this->usuarios->trocarSenha($id, password_hash($senha, PASSWORD_DEFAULT));
+        $this->usuarios->trocarSenha($id, password_hash($senha, PASSWORD_DEFAULT), $id !== ($quem['id'] ?? null));
+    }
+
+    /**
+     * D179: a pessoa cria a própria senha (depois de entrar com a provisória, ou quando quiser). Pede a confirmação e não aceita
+     * repetir a senha atual. Tira a marca de provisória.
+     * @param array{id:int} $quem
+     */
+    public function criarMinhaSenha(array $quem, array $dados): void
+    {
+        $senha = (string) ($dados['senha'] ?? '');
+        $erros = [];
+        if (mb_strlen($senha) < 8) {
+            $erros['senha'] = 'A senha precisa de pelo menos 8 caracteres.';
+        } elseif ($senha !== (string) ($dados['confirmacao'] ?? '')) {
+            $erros['confirmacao'] = 'As duas senhas não são iguais.';
+        } elseif (($hash = $this->usuarios->hashDaSenha($quem['id'])) !== null && password_verify($senha, $hash)) {
+            $erros['senha'] = 'Crie uma senha diferente da provisória.';
+        }
+        if ($erros !== []) {
+            throw ErroHttp::validacao($erros);
+        }
+        $this->usuarios->trocarSenha($quem['id'], password_hash($senha, PASSWORD_DEFAULT), false);
+    }
+
+    /** O usuário pela tela Usuários: o raiz não existe para ela (D179). */
+    private function doPainel(int $id): array
+    {
+        $atual = $this->usuarios->porId($id);
+        if ($atual === null || $atual['raiz']) {
+            throw ErroHttp::naoEncontrado('Usuário não encontrado.');
+        }
+        return $atual;
+    }
+
+    /** D179: telefone com DDD (10 ou 11 dígitos), guardado só com os dígitos. Vazio vale (não informado). */
+    private static function telefone(mixed $valor, array &$erros): string
+    {
+        $digitos = preg_replace('/\D/', '', is_string($valor) ? $valor : '');
+        if (strlen($digitos) >= 12 && str_starts_with($digitos, '55')) {
+            $digitos = substr($digitos, 2);
+        }
+        if ($digitos !== '' && !in_array(strlen($digitos), [10, 11], true)) {
+            $erros['telefone'] = 'Informe o telefone com DDD, como (21) 99999-9999.';
+        }
+        return $digitos;
     }
 
     private static function nome(mixed $valor, array &$erros): string
     {
         $nome = mb_substr(trim(is_string($valor) ? $valor : ''), 0, 80);
         if (mb_strlen($nome) < 2) {
-            $erros['nome'] = 'Informe o nome.';
+            $erros['nome'] = 'Informe o nome completo.';
         }
         return $nome;
     }

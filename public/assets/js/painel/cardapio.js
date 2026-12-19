@@ -1,16 +1,18 @@
 // Cadastro do cardápio (Etapa 5): itens (padrão ou customizável, D129), categorias, preços por tamanho (D87), tamanhos, massas, molhos e ingredientes.
-// O interruptor de cada linha marca "esgotado" na hora. Só o administrador cria, edita, ordena e apaga.
+// O interruptor de cada linha marca "esgotado" na hora. Quem abre o módulo Cardápio cria, edita, ordena e apaga (D180).
 import { $, esc, delegar } from '../shared/dom.js';
 import { icone } from '../shared/icones.js';
 import { reais, centavosDeTexto, textoDeCentavos, plural } from '../shared/formato.js';
 import { api } from '../shared/api.js';
 import { abrirFolha, fecharFolha } from '../shared/folha.js';
 import { avisar } from '../shared/avisos.js';
-import { recipienteDaTela, ehAdmin, mostrarErro, confirmar } from './casca.js';
+import { recipienteDaTela, telas, mostrarErro, confirmar } from './casca.js';
 import { fotoDoCardapio } from './foto.js';
 import { miniatura } from '../shared/miniatura.js';
 
 const conteudo = recipienteDaTela();   // o contêiner desta tela (criado pelo roteador)
+// D180: quem abre o módulo Cardápio (o Proprietário ou alguém que o recebeu) cria, edita, ordena e apaga.
+const ehAdmin = Boolean(telas.cardapio);
 
 const ABAS = [
   { id: 'itens', titulo: 'Itens', um: 'item', novo: 'Novo item' },

@@ -21,14 +21,15 @@ final class Conversas
     /**
      * Registra uma mensagem. Devolve false se este wamid já existia (evento repetido): quem chamou não deve fazer nada.
      * @param array<string,mixed> $resumo
+     * @param int $conta D181: o número que recebeu ou enviou (0 = o da loja; senão o WhatsApp de uma pessoa da equipe, só do CRM)
      */
-    public function registrarEvento(string $wamid, string $telefone, string $direcao, string $tipo, array $resumo): bool
+    public function registrarEvento(string $wamid, string $telefone, string $direcao, string $tipo, array $resumo, int $conta = 0): bool
     {
         $consulta = Banco::conexao()->prepare(
-            'INSERT INTO whatsapp_eventos (wamid, telefone, direcao, tipo, payload_resumido, criado_em) VALUES (?, ?, ?, ?, ?, ?)
+            'INSERT INTO whatsapp_eventos (wamid, telefone, direcao, tipo, payload_resumido, criado_em, conta_id) VALUES (?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT (wamid) DO NOTHING',
         );
-        $consulta->execute([mb_substr($wamid, 0, 200), $telefone, $direcao, mb_substr($tipo, 0, 30), json_encode($resumo, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), Relogio::agora()]);
+        $consulta->execute([mb_substr($wamid, 0, 200), $telefone, $direcao, mb_substr($tipo, 0, 30), json_encode($resumo, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), Relogio::agora(), $conta]);
         return $consulta->rowCount() === 1;
     }
 
@@ -73,7 +74,7 @@ final class Conversas
     /** O bot (ou alguém da loja) já mandou alguma mensagem a este telefone nas últimas 24 h? Falha de envio não conta. */
     public function enviouNasUltimas24h(string $telefone): bool
     {
-        $consulta = Banco::conexao()->prepare("SELECT 1 FROM whatsapp_eventos WHERE telefone = ? AND direcao = 'out' AND tipo NOT IN ('falha', 'falha_entrega') AND criado_em >= ? LIMIT 1");
+        $consulta = Banco::conexao()->prepare("SELECT 1 FROM whatsapp_eventos WHERE conta_id = 0 AND telefone = ? AND direcao = 'out' AND tipo NOT IN ('falha', 'falha_entrega') AND criado_em >= ? LIMIT 1");
         $consulta->execute([$telefone, gmdate('Y-m-d H:i:s', time() - self::JANELA_SEGUNDOS)]);
         return $consulta->fetchColumn() !== false;
     }
@@ -134,13 +135,14 @@ final class Conversas
     }
 
     /**
-     * Mensagens de uma conversa, da mais antiga para a mais nova.
+     * Mensagens de uma conversa, da mais antiga para a mais nova. Sem $conta, só as do número da loja (as que o robô e a IA
+     * leem): as conversas do WhatsApp da equipe (D181) ficam só no CRM.
      * @return list<array{id:int, direcao:string, tipo:string, em:string, texto:string, botoes:array<string,string>, link:?array, erro:?string, nome:?string, botao:?string}>
      */
-    public function mensagens(string $telefone, int $limite = 40): array
+    public function mensagens(string $telefone, int $limite = 40, int $conta = 0): array
     {
-        $consulta = Banco::conexao()->prepare('SELECT id, direcao, tipo, payload_resumido, criado_em FROM whatsapp_eventos WHERE telefone = ? ORDER BY id DESC LIMIT ' . max(1, min(200, $limite)));
-        $consulta->execute([$telefone]);
+        $consulta = Banco::conexao()->prepare('SELECT id, direcao, tipo, payload_resumido, criado_em FROM whatsapp_eventos WHERE conta_id = ? AND telefone = ? ORDER BY id DESC LIMIT ' . max(1, min(200, $limite)));
+        $consulta->execute([$conta, $telefone]);
         $lista = [];
         foreach (array_reverse($consulta->fetchAll()) as $linha) {
             $resumo = json_decode((string) $linha['payload_resumido'], true);

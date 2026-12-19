@@ -17,4 +17,6 @@ return [
     'lgpd_dias_pedidos' => Env::get('LGPD_DIAS_PEDIDOS', '365'), // D136: depois disso o pedido perde nome, telefone e endereço (mínimo 30)
     'senha_admin_inicial' => Env::get('SENHA_ADMIN_INICIAL'),
     'senha_atendente_inicial' => Env::get('SENHA_ATENDENTE_INICIAL'),
+    // D179: o login do usuário raiz (quem mantém o sistema). Abre tudo, não aparece na tela Usuários e ninguém o apaga nem o edita.
+    'usuario_raiz' => Env::get('USUARIO_RAIZ', 'admin'),
 ];

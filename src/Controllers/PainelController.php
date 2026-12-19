@@ -16,6 +16,8 @@ final class PainelController
     /**
      * Quem pode abrir cada tela e em que grupo do menu lateral ela fica.
      * admin = proprietário (tudo); atendente = só Pedidos (o quadro, o Salão e os produtos do atendimento; D92).
+     * 'concedivel' (D180) = tela do Proprietário que um perfil ou um usuário de nível Atendente também pode receber, se for marcada
+     * para ele (o "*" não a inclui no nível Atendente). Usuários e Perfis nunca são concedíveis: quem gerencia acessos se promove.
      * 'oculta' = a tela existe mas não tem item no menu; 'menu_ativo' = qual item do menu fica marcado quando ela está aberta (e quem
      * abre esse item abre a tela); 'marca_menu' = só o item marcado, sem dar acesso (D176: Perfis marca Usuários, mas continua só do Proprietário).
      * O painel é uma SPA (public/assets/js/painel/app.js): esta lista também diz ao roteador do navegador o que cada perfil abre.
@@ -24,18 +26,19 @@ final class PainelController
         'pedidos'       => ['titulo' => 'Pedidos',                 'grupo' => 'Operação', 'perfis' => ['admin', 'atendente']],
         'entregas'      => ['titulo' => 'Entregas',                'grupo' => 'Operação', 'perfis' => ['admin', 'atendente'], 'so_quem_entrega' => true],   // D146: o app do entregador
         'central'       => ['titulo' => 'Central de entregas',     'grupo' => 'Operação', 'perfis' => ['admin', 'atendente']],   // D152: a loja acompanha os entregadores
+        'crm'           => ['titulo' => 'CRM',                     'grupo' => 'Operação', 'perfis' => ['admin'], 'concedivel' => true],   // D181: as conversas do WhatsApp da loja e da equipe
         'atendimento'   => ['titulo' => 'Produtos do atendimento', 'grupo' => 'Operação', 'perfis' => ['admin', 'atendente'], 'oculta' => true, 'menu_ativo' => 'pedidos'],
-        'vendas'        => ['titulo' => 'Vendas',                  'grupo' => 'Faturamento', 'perfis' => ['admin']],
+        'vendas'        => ['titulo' => 'Vendas',                  'grupo' => 'Faturamento', 'perfis' => ['admin'], 'concedivel' => true],
         'fechamento'    => ['titulo' => 'Lançamento de caixa',     'grupo' => 'Faturamento', 'perfis' => ['admin', 'atendente']],   // D140: a atendente lança o caixa de hoje
-        'cardapio'      => ['titulo' => 'Cardápio',                'grupo' => 'Loja',     'perfis' => ['admin']],
+        'cardapio'      => ['titulo' => 'Cardápio',                'grupo' => 'Loja',     'perfis' => ['admin'], 'concedivel' => true],
         'usuarios'      => ['titulo' => 'Usuários',                'grupo' => 'Loja',     'perfis' => ['admin']],
         'perfis'        => ['titulo' => 'Perfis',                  'grupo' => 'Loja',     'perfis' => ['admin'], 'oculta' => true, 'marca_menu' => 'usuarios'],   // D142: só o Proprietário do sistema (nunca entra na lista de telas de um perfil). D176: abre pelo botão "Perfis" da tela Usuários
-        'configuracoes' => ['titulo' => 'Configurações',           'grupo' => 'Loja',     'perfis' => ['admin']],
-        'whatsapp'      => ['titulo' => 'WhatsApp',                'grupo' => 'Loja',     'perfis' => ['admin']],
-        'privacidade'   => ['titulo' => 'Privacidade',             'grupo' => 'Loja',     'perfis' => ['admin']],   // D136 (LGPD)
-        'ifood'         => ['titulo' => 'iFood',                   'grupo' => 'Integrações', 'perfis' => ['admin']],
-        '99food'        => ['titulo' => '99Food',                  'grupo' => 'Integrações', 'perfis' => ['admin']],   // D171
-        'impressora'    => ['titulo' => 'Impressora',              'grupo' => 'Integrações', 'perfis' => ['admin']],
+        'configuracoes' => ['titulo' => 'Configurações',           'grupo' => 'Loja',     'perfis' => ['admin'], 'concedivel' => true],
+        'whatsapp'      => ['titulo' => 'WhatsApp',                'grupo' => 'Loja',     'perfis' => ['admin'], 'concedivel' => true],
+        'privacidade'   => ['titulo' => 'Privacidade',             'grupo' => 'Loja',     'perfis' => ['admin'], 'concedivel' => true],   // D136 (LGPD)
+        'ifood'         => ['titulo' => 'iFood',                   'grupo' => 'Integrações', 'perfis' => ['admin'], 'concedivel' => true],
+        '99food'        => ['titulo' => '99Food',                  'grupo' => 'Integrações', 'perfis' => ['admin'], 'concedivel' => true],   // D171
+        'impressora'    => ['titulo' => 'Impressora',              'grupo' => 'Integrações', 'perfis' => ['admin'], 'concedivel' => true],
     ];
 
     /** Telas que saíram do painel: quem tinha o endereço salvo cai no quadro de pedidos. */
@@ -67,7 +70,8 @@ final class PainelController
         $escolhidas = is_array($quem) && ($quem['perfil_id'] ?? null) !== null ? ($quem['telas'] ?? []) : ['*'];
         // D146: a tela Entregas só abre para quem é de um perfil que faz entregas (o "*" do Proprietário não a inclui sozinho; um nível sozinho não entrega).
         $entrega = is_array($quem) && !empty($quem['faz_entregas']);
-        return array_filter(self::TELAS, static fn (array $t, string $chave): bool => in_array($nivel, $t['perfis'], true)
+        return array_filter(self::TELAS, static fn (array $t, string $chave): bool => (in_array($nivel, $t['perfis'], true)
+                || (!empty($t['concedivel']) && in_array($t['menu_ativo'] ?? $chave, $escolhidas, true)))   // D180: marcada para a pessoa
             && (empty($t['so_quem_entrega']) || $entrega)
             && (in_array('*', $escolhidas, true) || in_array($t['menu_ativo'] ?? $chave, $escolhidas, true)), ARRAY_FILTER_USE_BOTH);
     }
@@ -86,14 +90,49 @@ final class PainelController
     {
         Sessao::iniciar($req);
         $usuario = Sessao::usuario();
-        Resposta::redirecionar($usuario ? self::telaInicial($usuario) : '/painel/login');
+        Resposta::redirecionar($usuario ? self::destino($usuario) : '/painel/login');
+    }
+
+    /** Para onde vai quem está logado: a tela inicial ou, com a senha provisória, a página de criar a senha (D179). */
+    private static function destino(array $usuario): string
+    {
+        return !empty($usuario['senha_provisoria']) ? '/painel/nova-senha' : self::telaInicial($usuario);
+    }
+
+    /** GET /painel/nova-senha (D179): quem entrou com a senha provisória cria a própria. */
+    public function paginaNovaSenha(Requisicao $req): void
+    {
+        Sessao::iniciar($req);
+        $usuario = Sessao::usuario();
+        if ($usuario === null) {
+            Resposta::redirecionar('/painel/login');
+            return;
+        }
+        $config = new ConfigRepository();
+        Resposta::pagina('painel/nova-senha', [
+            'nomeLoja' => $config->get('nome_loja', 'Nome do Restaurante'),
+            'tema' => $config->get('tema', 'italia'),
+            'csrf' => Sessao::csrf(),
+            'usuario' => $usuario,
+        ]);
+    }
+
+    /** POST /api/admin/minha-senha {senha, confirmacao} (D179): a pessoa logada cria a própria senha. */
+    public function apiMinhaSenha(Requisicao $req): void
+    {
+        Sessao::iniciar($req);
+        Sessao::exigirCsrf($req);
+        $usuario = Sessao::usuario() ?? throw new ErroHttp(401, 'nao_autenticado', 'Entre no painel para continuar.');
+        (new \App\Services\UsuarioService())->criarMinhaSenha($usuario, $req->json());
+        Sessao::renovarMarcaDaSenha($usuario['id']);   // esta sessão segue; outras sessões com a senha antiga caem
+        Resposta::json(['ir_para' => self::telaInicial($usuario)]);
     }
 
     public function paginaLogin(Requisicao $req): void
     {
         Sessao::iniciar($req);
         if ($usuario = Sessao::usuario()) {
-            Resposta::redirecionar(self::telaInicial($usuario));
+            Resposta::redirecionar(self::destino($usuario));
             return;
         }
         $config = new ConfigRepository();
@@ -117,8 +156,8 @@ final class PainelController
             Resposta::redirecionar('/painel/login');
             return;
         }
-        if (preg_match('/^[0-9a-f]{16}$/', $codigo) !== 1 || !isset(self::telasDe($usuario)['entregas'])) {
-            Resposta::redirecionar(self::telaInicial($usuario));
+        if (preg_match('/^[0-9a-f]{16}$/', $codigo) !== 1 || !isset(self::telasDe($usuario)['entregas']) || !empty($usuario['senha_provisoria'])) {
+            Resposta::redirecionar(self::destino($usuario));
             return;
         }
         Resposta::redirecionar('/painel/entregas?incluir=' . $codigo);
@@ -130,6 +169,10 @@ final class PainelController
         $usuario = Sessao::usuario();
         if ($usuario === null) {
             Resposta::redirecionar('/painel/login');
+            return;
+        }
+        if (!empty($usuario['senha_provisoria'])) {   // D179
+            Resposta::redirecionar('/painel/nova-senha');
             return;
         }
         $tela = $req->parametro('tela');
@@ -211,7 +254,8 @@ final class PainelController
             $usuarios->trocarSenha((int) $usuario['id'], password_hash($senha, PASSWORD_DEFAULT));
         }
         Sessao::entrar(['id' => (int) $usuario['id'], 'nome' => $usuario['nome'], 'login' => $usuario['login'], 'perfil' => $usuario['perfil']]);
-        Resposta::json(['ir_para' => self::telaInicial(Sessao::usuario() ?? $usuario['perfil'])]);
+        $logado = Sessao::usuario();
+        Resposta::json(['ir_para' => $logado !== null ? self::destino($logado) : self::telaInicial($usuario['perfil'])]);
     }
 
     public function apiLogout(Requisicao $req): void

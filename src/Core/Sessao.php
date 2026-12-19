@@ -79,7 +79,8 @@ final class Sessao
         $_SESSION['marca_senha'] = $marca;
         $usuario = ['id' => $atual['id'], 'nome' => $atual['nome'], 'login' => $atual['login'], 'perfil' => $atual['perfil'],
                     'perfil_id' => $atual['perfil_id'], 'perfil_nome' => $atual['perfil_nome'], 'telas' => $atual['telas'],   // D142
-                    'faz_entregas' => $atual['faz_entregas']];   // D146
+                    'faz_entregas' => $atual['faz_entregas'],   // D146
+                    'senha_provisoria' => $atual['senha_provisoria']];   // D179
         $_SESSION['usuario'] = $usuario;
         return $usuario;
     }
@@ -138,7 +139,12 @@ final class Sessao
         if ($usuario === null) {
             throw new ErroHttp(401, 'nao_autenticado', 'Entre no painel para continuar.');
         }
-        if ($perfis !== [] && !in_array($usuario['perfil'], $perfis, true)) {
+        // D179: com a senha provisória, nada do painel abre até a pessoa criar a dela (POST /api/admin/minha-senha).
+        if (!empty($usuario['senha_provisoria'])) {
+            throw new ErroHttp(403, 'trocar_senha', 'Crie a sua senha antes de continuar.');
+        }
+        // D180: uma tela do Proprietário marcada para a pessoa (concedível) libera as rotas dela também no nível Atendente.
+        if ($perfis !== [] && !in_array($usuario['perfil'], $perfis, true) && !Acesso::concedida($usuario, $req->metodo, $req->caminho)) {
             throw new ErroHttp(403, 'sem_permissao', 'Seu perfil não tem acesso a isso.');
         }
         // D145 (#18): além do nível, a pessoa precisa abrir uma das telas que usam esta rota.
