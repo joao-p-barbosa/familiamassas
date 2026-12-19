@@ -40,7 +40,17 @@ export const TIPOS = {
 /** "Entrega", "Retirada", "Mesa 5" ou "Pra viagem": a modalidade do pedido como aparece no cartão. */
 export const rotuloDoTipo = (pedido) => (pedido.tipo === 'local' && pedido.mesa ? `Mesa ${pedido.mesa}` : TIPOS[pedido.tipo]?.rotulo ?? pedido.tipo);
 
-export const ORIGENS = { cardapio: 'Cardápio', whatsapp: 'WhatsApp', balcao: 'Salão', ifood: 'iFood' };
+/** Apps de entrega: o pedido deles chega pronto e só muda no próprio app (a mesma lista de App\\Integrations\\Plataformas). */
+export const PLATAFORMAS = { ifood: 'iFood', '99food': '99Food' };
+/** O nome do app com o artigo: forma '' (o iFood, a 99Food), 'de' (do/da) ou 'em' (no/na). app = bloco "plataforma" do pedido. */
+export const comArtigo = (app, forma = '') => `${{ '': '', de: 'd', em: 'n' }[forma]}${app?.artigo === 'a' ? 'a' : 'o'} ${app?.nome ?? ''}`;
+/** O que a loja faz com o dinheiro de um pedido de app: nada (pago online), receber do entregador do app ou cobrar o cliente. */
+export const cobrancaDoApp = (app, total) => (app.pago_online
+  ? { tipo: 'pago', texto: `Não cobrar: já pago ${comArtigo(app, 'em')}` }
+  : app.pago_pelo_entregador
+    ? { tipo: 'entregador', texto: app.a_cobrar_centavos ? `Receber ${reais(app.a_cobrar_centavos)} do entregador ${comArtigo(app, 'de')}` : `O entregador ${comArtigo(app, 'de')} paga a loja na coleta` }
+    : { tipo: 'cobrar', texto: `Cobrar ${reais(app.a_cobrar_centavos ?? total)}` });
+export const ORIGENS = { cardapio: 'Cardápio', whatsapp: 'WhatsApp', balcao: 'Salão', ...PLATAFORMAS };
 export const PAGAMENTOS = { pix: 'Pix', cartao: 'Cartão', dinheiro: 'Dinheiro', caixa: 'Na conta' };
 /** Cartão: crédito ou débito (a maquininha precisa saber). */
 export const TIPOS_DE_CARTAO = { credito: 'Crédito', debito: 'Débito' };
@@ -52,8 +62,8 @@ export const PAGAMENTOS_DO_CLIENTE = ['pix', 'cartao', 'dinheiro'];
 
 export const encerrado = (status) => status === 'concluido' || status === 'cancelado';
 
-/** Pedido que ainda pode ser editado no painel (a mesma regra do servidor, D125): em andamento, fora do iFood e com a conta aberta. */
-export const podeEditar = (p) => !encerrado(p.status) && p.origem !== 'ifood' && (p.atendimento_id == null || p.conta_aberta === true);
+/** Pedido que ainda pode ser editado no painel (a mesma regra do servidor, D125): em andamento, fora dos apps e com a conta aberta. */
+export const podeEditar = (p) => !encerrado(p.status) && !PLATAFORMAS[p.origem] && (p.atendimento_id == null || p.conta_aberta === true);
 
 /**
  * D167: a entrega que a loja faz anda pelo app do entregador. Pronta (aguardando o entregador) ou na rua numa rota aberta, ela
@@ -61,7 +71,7 @@ export const podeEditar = (p) => !encerrado(p.status) && p.origem !== 'ifood' &&
  * voltou) e quando a loja não tem ninguém que faz entregas (o quadro segue como antes). Entrega feita pelo app (iFood) não entra.
  */
 export function comOEntregador(p, haEntregador) {
-  if (!haEntregador || p.tipo !== 'entrega' || p.ifood?.entregue_por === 'IFOOD') return false;
+  if (!haEntregador || p.tipo !== 'entrega' || p.plataforma?.entrega_da_plataforma) return false;
   if (p.status === 'pronto') return true;
   return p.status === 'saiu_entrega' && p.rota_parada?.ativa === true && p.rota_parada.status !== 'ocorrencia';
 }

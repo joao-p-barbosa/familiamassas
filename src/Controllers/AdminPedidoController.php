@@ -34,6 +34,7 @@ final class AdminPedidoController
         $agora = Relogio::iso(Relogio::agora());
         // Reserva do processo de fundo (bin/ifood.php): enquanto o painel estiver aberto, o polling do iFood roda (no máximo 1 a cada 30 s).
         (new \App\Integrations\Ifood\Ifood())->cicloSeHora();
+        (new \App\Integrations\Food99\Food99())->cicloSeHora();   // eventos da 99Food que o processo de fundo ainda não pegou
         $pedidos = new PedidoRepository();
         $fechamento = $pedidos->fechamentoDoDia();
         if ($usuario['perfil'] !== 'admin') {

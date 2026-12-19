@@ -33,6 +33,7 @@ final class PainelController
         'whatsapp'      => ['titulo' => 'WhatsApp',                'grupo' => 'Loja',     'perfis' => ['admin']],
         'privacidade'   => ['titulo' => 'Privacidade',             'grupo' => 'Loja',     'perfis' => ['admin']],   // D136 (LGPD)
         'ifood'         => ['titulo' => 'iFood',                   'grupo' => 'Integrações', 'perfis' => ['admin']],
+        '99food'        => ['titulo' => '99Food',                  'grupo' => 'Integrações', 'perfis' => ['admin']],   // D171
         'impressora'    => ['titulo' => 'Impressora',              'grupo' => 'Integrações', 'perfis' => ['admin']],
     ];
 

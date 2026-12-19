@@ -297,8 +297,9 @@ final class PedidoService
     public function definirEntregador(int $id, mixed $entregadorId): array
     {
         $pedido = $this->pedidos->porId($id) ?? throw ErroHttp::naoEncontrado('Pedido não encontrado.');
-        if ($pedido['tipo'] !== 'entrega' || $pedido['origem'] === 'ifood') {
-            throw new ErroHttp(409, 'sem_entregador', 'Só os pedidos de entrega da loja têm entregador (o iFood entrega os dele).');
+        if ($pedido['tipo'] !== 'entrega' || \App\Integrations\Plataformas::eDePlataforma($pedido)) {
+            $app = \App\Integrations\Plataformas::eDePlataforma($pedido) ? \App\Integrations\Plataformas::nome($pedido['origem']) : 'iFood';
+            throw new ErroHttp(409, 'sem_entregador', "Só os pedidos de entrega da loja têm entregador (o {$app} entrega os dele).");
         }
         if ($pedido['status'] === 'cancelado') {
             throw new ErroHttp(409, 'pedido_encerrado', 'Este pedido foi cancelado.');
@@ -343,7 +344,7 @@ final class PedidoService
             throw new ErroHttp(409, 'conflito', 'Outra pessoa acabou de mover este pedido. A tela já vai atualizar.');
         }
         $this->avisarCliente($id);   // cada avanço no Kanban avisa o cliente que veio pelo WhatsApp
-        (new \App\Integrations\Ifood\Ifood())->statusMudou($pedido, $para, $motivo, $codigoIfood);   // pedido do iFood: a etapa volta para o app (D78)
+        \App\Integrations\Plataformas::statusMudou($pedido, $para, $motivo, $codigoIfood);   // pedido de app: a etapa volta para o app (D78)
         return $this->pedidos->porId($id);
     }
 
@@ -362,8 +363,9 @@ final class PedidoService
         if (in_array($pedido['status'], PedidoRepository::ENCERRADOS, true)) {
             throw new ErroHttp(409, 'pedido_encerrado', 'Pedido concluído ou cancelado não pode mais ser editado.');
         }
-        if ($pedido['origem'] === 'ifood') {
-            throw new ErroHttp(409, 'pedido_ifood', 'Pedido do iFood é alterado pelo próprio iFood.');
+        if (\App\Integrations\Plataformas::eDePlataforma($pedido)) {
+            $app = \App\Integrations\Plataformas::nome($pedido['origem']);
+            throw new ErroHttp(409, 'pedido_' . $pedido['origem'], "Pedido do {$app} é alterado pelo próprio {$app}.");
         }
         if ($pedido['atendimento_id'] !== null && $pedido['conta_aberta'] !== true) {
             throw new ErroHttp(409, 'conta_encerrada', 'A conta deste atendimento já foi fechada: não dá para editar o pedido.');

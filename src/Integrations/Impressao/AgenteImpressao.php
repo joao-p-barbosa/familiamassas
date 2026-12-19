@@ -24,7 +24,9 @@ final class AgenteImpressao
     /** O programa que sai hoje (impressora/agente.ps1, $VERSAO). Desde o v7 ele desenha o QR do entregador (D146). */
     public const VERSAO_ATUAL = 7;
     public const VERSAO_DO_QR = 7;
-    public const ORIGENS = ['cardapio', 'whatsapp', 'ifood', 'balcao'];
+    public const ORIGENS = ['cardapio', 'whatsapp', 'ifood', '99food', 'balcao'];
+    /** Origens que chegaram depois de a loja gravar a lista: imprimem até a tela Impressora ser salva de novo (D170). */
+    private const ORIGENS_NOVAS = ['99food'];
     public const LARGURAS = [58, 72, 80, 100, 104];
     public const FONTES = ['p', 'm', 'g', 'gg', 'xg'];   // gg e xg: agente v5 (o v4 imprime como média)
     /**
@@ -69,7 +71,7 @@ final class AgenteImpressao
             'fonte' => in_array($c->get('comanda_fonte', 'm'), self::FONTES, true) ? $c->get('comanda_fonte', 'm') : 'm',
             'vias' => max(1, min(3, $c->inteiro('comanda_vias', 1))),
             'com_preco' => $c->get('comanda_mostra_preco', '0') === '1',
-            'origens' => is_array($origens) ? array_values(array_intersect(self::ORIGENS, $origens)) : self::ORIGENS,
+            'origens' => is_array($origens) ? array_values(array_intersect(self::ORIGENS, $c->get('impressao_origens_v2') === '1' ? $origens : [...$origens, ...self::ORIGENS_NOVAS])) : self::ORIGENS,
         ];
     }
 
@@ -115,6 +117,7 @@ final class AgenteImpressao
             'comanda_vias' => (string) $vias,
             'comanda_mostra_preco' => !empty($d['com_preco']) ? '1' : '0',
             'impressao_origens' => json_encode($origens),
+            'impressao_origens_v2' => '1',   // a lista gravada já conhece as ORIGENS_NOVAS
         ]);
         return [];
     }

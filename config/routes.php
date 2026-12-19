@@ -13,6 +13,7 @@ use App\Controllers\AdminUsuarioController;
 use App\Controllers\CentralController;
 use App\Controllers\EntregadorController;
 use App\Controllers\FaturamentoController;
+use App\Controllers\Food99Controller;
 use App\Controllers\IntegracoesController;
 use App\Controllers\PainelController;
 use App\Controllers\PublicoController;
@@ -167,6 +168,10 @@ return static function (Roteador $r): void {
     $r->post('/api/admin/whatsapp/conversas/{telefone}/responder', $whatsapp->responder(...));
     $r->post('/api/admin/whatsapp/conversas/{telefone}/bot', $whatsapp->devolverAoBot(...));
 
+    // ---------- 99Food (D169) ----------
+    // Webhook da 99Food: sem sessão; vale a assinatura didi-header-sign (md5 do corpo cru + App Secret).
+    $r->post('/webhook/99food', (new Food99Controller())->webhook(...));
+
     // ---------- iFood (D76 a D78) ----------
     $integracoes = new IntegracoesController();
     $r->get('/api/admin/ifood', $integracoes->ifood(...));
@@ -179,6 +184,16 @@ return static function (Roteador $r): void {
     $r->put('/api/admin/ifood/ajustes', $integracoes->ifoodAjustes(...));
     $r->post('/api/admin/ifood/simular', $integracoes->ifoodSimular(...));
     $r->post('/api/admin/ifood/sincronizar', $integracoes->ifoodSincronizar(...));
+    $r->get('/api/admin/99food', $integracoes->food99(...));
+    $r->get('/api/admin/pedidos/{id}/99food/motivos', $integracoes->food99Motivos(...));
+    $r->put('/api/admin/99food/credenciais', $integracoes->food99Credenciais(...));
+    $r->delete('/api/admin/99food/credenciais', $integracoes->food99RemoverCredenciais(...));
+    $r->post('/api/admin/99food/conectar', $integracoes->food99Conectar(...));
+    $r->post('/api/admin/99food/link', $integracoes->food99Link(...));
+    $r->post('/api/admin/99food/desligar', $integracoes->food99Desligar(...));
+    $r->post('/api/admin/99food/loja', $integracoes->food99Loja(...));
+    $r->put('/api/admin/99food/ajustes', $integracoes->food99Ajustes(...));
+    $r->post('/api/admin/99food/simular', $integracoes->food99Simular(...));
     $r->get('/cron/ifood', $integracoes->ifoodCron(...));
 
     // ---------- Impressora e agente de impressão (D79 a D81) ----------

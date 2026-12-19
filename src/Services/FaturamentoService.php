@@ -6,6 +6,7 @@ namespace App\Services;
 use App\Core\Banco;
 use App\Core\ErroHttp;
 use App\Core\Relogio;
+use App\Integrations\Plataformas;
 use App\Repositories\PedidoRepository;
 
 /**
@@ -18,7 +19,7 @@ use App\Repositories\PedidoRepository;
  */
 final class FaturamentoService
 {
-    public const CANAIS = ['cardapio' => 'Cardápio digital', 'whatsapp' => 'WhatsApp', 'ifood' => 'iFood', 'balcao' => 'Balcão', 'salao' => 'Salão'];
+    public const CANAIS = ['cardapio' => 'Cardápio digital', 'whatsapp' => 'WhatsApp', 'ifood' => 'iFood', '99food' => '99Food', 'balcao' => 'Balcão', 'salao' => 'Salão'];
     public const PAGAMENTOS = ['pix' => 'Pix', 'cartao' => 'Cartão', 'dinheiro' => 'Dinheiro'];
     public const DIAS = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
     private const POR_PAGINA = 30;
@@ -424,13 +425,13 @@ final class FaturamentoService
     public function taxasDeEntrega(string $data): int
     {
         [$inicio, $fim] = self::intervalo($data, $data);
-        $sql = Banco::conexao()->prepare("SELECT COALESCE(SUM(taxa_entrega_centavos), 0) FROM pedidos WHERE tipo = 'entrega' AND origem <> 'ifood' AND status = 'concluido' AND criado_em >= ? AND criado_em < ?");
+        $sql = Banco::conexao()->prepare("SELECT COALESCE(SUM(taxa_entrega_centavos), 0) FROM pedidos WHERE tipo = 'entrega' AND " . Plataformas::sqlForaDosApps('origem') . " AND status = 'concluido' AND criado_em >= ? AND criado_em < ?");
         $sql->execute([$inicio, $fim]);
         return (int) $sql->fetchColumn();
     }
 
     /**
-     * Extrato das taxas de entrega (D141): uma linha por entrega concluída da loja (o iFood cobra a dele), da mais nova para a mais
+     * Extrato das taxas de entrega (D141): uma linha por entrega concluída da loja (os apps cobram a deles), da mais nova para a mais
      * antiga, com a distância estimada e o entregador. O valor do pedido é o dos itens, sem a taxa.
      * @return array{periodo:array{de:string,ate:string}, hoje:string, resumo:array<string,mixed>, por_entregador:list<array<string,mixed>>, lancamentos:list<array<string,mixed>>}
      */
@@ -439,7 +440,7 @@ final class FaturamentoService
         [$inicio, $fim] = self::intervalo($de, $ate);
         $sql = Banco::conexao()->prepare("SELECT p.id, p.numero_dia, p.criado_em, p.cliente_nome, p.entrega_km, p.subtotal_centavos, p.taxa_entrega_centavos, p.entregador_id, u.nome AS entregador_nome
                                           FROM pedidos p LEFT JOIN usuarios u ON u.id = p.entregador_id
-                                          WHERE p.tipo = 'entrega' AND p.origem <> 'ifood' AND p.status = 'concluido' AND p.criado_em >= ? AND p.criado_em < ?
+                                          WHERE p.tipo = 'entrega' AND " . Plataformas::sqlForaDosApps('p.origem') . " AND p.status = 'concluido' AND p.criado_em >= ? AND p.criado_em < ?
                                           ORDER BY p.criado_em DESC, p.id DESC LIMIT 2000");
         $sql->execute([$inicio, $fim]);
         $linhas = [];

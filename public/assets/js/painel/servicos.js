@@ -193,7 +193,7 @@ function avisarProntosDoSalao() {
 export async function imprimirPendentes() {
   // Modo agente (D79): o computador da loja imprime; o navegador só imprime quando alguém pede (Reimprimir).
   if (!estacao.ativa || ajustes.impressao_modo === 'agente') return;
-  const origens = ajustes.impressao_origens ?? ['cardapio', 'whatsapp', 'ifood', 'balcao'];
+  const origens = ajustes.impressao_origens ?? ['cardapio', 'whatsapp', 'ifood', '99food', 'balcao'];
   for (const p of fonte.lista()) {
     if (!origens.includes(p.origem)) continue;
     if (p.impresso_em || !['novo', 'em_preparo'].includes(p.status) || imprimindo.has(p.id)) continue;

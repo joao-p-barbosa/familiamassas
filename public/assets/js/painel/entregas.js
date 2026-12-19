@@ -864,7 +864,7 @@ function linkDoMapa(pedido) {
  */
 function cobrancaDe(c) {
   const valor = reais(c.valor_centavos);
-  if (c.forma === 'pago') return { pago: true, curto: 'Pago pelo iFood: não cobrar', lembrete: 'Pago pelo iFood: não precisa cobrar nada.' };
+  if (c.forma === 'pago') return { pago: true, curto: `Pago pelo ${c.app}: não cobrar`, lembrete: `Pago pelo ${c.app}: não precisa cobrar nada.` };
   if (c.forma === 'dinheiro') {
     if (c.troco_centavos !== null) {
       const troco = reais(c.troco_centavos);
@@ -901,7 +901,7 @@ function cabecalhoHtml(p, parada = null) {
 
 function foneHtml(p) {
   const c = p.cliente;
-  return c.telefone_texto ? `<p class="parada__fone">${esc(c.telefone_texto)}${c.localizador ? ` · código iFood <strong>${esc(c.localizador)}</strong>` : ''}</p>` : '';
+  return c.telefone_texto ? `<p class="parada__fone">${esc(c.telefone_texto)}${c.localizador ? ` · código ${esc(p.app ?? '')} <strong>${esc(c.localizador)}</strong>` : ''}</p>` : '';
 }
 
 function clienteHtml(p) {
@@ -958,7 +958,7 @@ function contatoHtml(p) {
   const fone = discavel(p.cliente.telefone);
   const contato = [
     fone ? `<a class="botao botao--secundario" href="tel:+${esc(fone)}">${icone('telefone', 18)}Ligar</a>` : '',
-    fone && p.origem !== 'ifood' ? `<a class="botao botao--secundario" href="https://wa.me/${esc(fone)}" target="_blank" rel="noopener">${icone('conversa', 18)}WhatsApp</a>` : '',
+    fone && !p.app ? `<a class="botao botao--secundario" href="https://wa.me/${esc(fone)}" target="_blank" rel="noopener">${icone('conversa', 18)}WhatsApp</a>` : '',
   ].filter(Boolean);
   return contato.length ? `<div class="parada__contato">${contato.join('')}</div>` : '';
 }

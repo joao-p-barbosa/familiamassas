@@ -8,6 +8,7 @@ use App\Core\ErroHttp;
 use App\Core\Requisicao;
 use App\Core\Resposta;
 use App\Core\Sessao;
+use App\Integrations\Food99\Food99;
 use App\Integrations\Ifood\Ifood;
 use App\Integrations\Impressao\AgenteImpressao;
 use App\Integrations\Impressao\Instalador;
@@ -109,6 +110,95 @@ final class IntegracoesController
             throw ErroHttp::naoEncontrado();
         }
         Resposta::json((new Ifood())->cicloSeHora());
+    }
+
+    // ============================== 99Food (D171) ==============================
+
+    /** GET /api/admin/99food: a situação da tela (sem token nem credencial). Aproveita para rodar o ciclo, se for a hora. */
+    public function food99(Requisicao $req): void
+    {
+        Sessao::exigir($req, ['admin']);
+        $food99 = new Food99();
+        $food99->cicloSeHora();
+        Resposta::json($food99->situacao());
+    }
+
+    /** GET /api/admin/pedidos/{id}/99food/motivos: a lista fixa de motivos de cancelamento da 99Food para este pedido. */
+    public function food99Motivos(Requisicao $req): void
+    {
+        Sessao::exigir($req);
+        Resposta::json((new Food99())->motivosDeCancelamento((int) $req->parametro('id')));
+    }
+
+    /** PUT /api/admin/99food/credenciais   {"app_id", "app_secret" (vazio = mantém o salvo)} */
+    public function food99Credenciais(Requisicao $req): void
+    {
+        Sessao::exigir($req, ['admin'], true);
+        $d = $req->json();
+        Resposta::json((new Food99())->salvarCredenciais(
+            mb_substr((string) ($d['app_id'] ?? ''), 0, 40),
+            mb_substr((string) ($d['app_secret'] ?? ''), 0, 400),
+        ));
+    }
+
+    public function food99RemoverCredenciais(Requisicao $req): void
+    {
+        Sessao::exigir($req, ['admin'], true);
+        Resposta::json((new Food99())->removerCredenciais());
+    }
+
+    /** POST /api/admin/99food/conectar: pede o token da loja agora. */
+    public function food99Conectar(Requisicao $req): void
+    {
+        Sessao::exigir($req, ['admin'], true);
+        Resposta::json((new Food99())->conectar());
+    }
+
+    /** POST /api/admin/99food/link   {"novo": bool}: o link de autorização para o superadministrador da loja na 99Food (D173). */
+    public function food99Link(Requisicao $req): void
+    {
+        Sessao::exigir($req, ['admin'], true);
+        Resposta::json((new Food99())->gerarLink((bool) ($req->json()['novo'] ?? false)));
+    }
+
+    /** POST /api/admin/99food/desligar: desliga a loja do aplicativo na 99Food e esquece aqui. */
+    public function food99Desligar(Requisicao $req): void
+    {
+        Sessao::exigir($req, ['admin'], true);
+        Resposta::json((new Food99())->desligarLoja());
+    }
+
+    /** POST /api/admin/99food/loja   {"acao": "abrir" | "pausar" | "fechar", "pausa": 1-4, "motivo": 1001-1006} */
+    public function food99Loja(Requisicao $req): void
+    {
+        Sessao::exigir($req, ['admin'], true);
+        $d = $req->json();
+        Resposta::json((new Food99())->mudarLoja((string) ($d['acao'] ?? ''), (int) ($d['pausa'] ?? 0), (int) ($d['motivo'] ?? 0)));
+    }
+
+    /** PUT /api/admin/99food/ajustes   {"confirmar_auto": bool} */
+    public function food99Ajustes(Requisicao $req): void
+    {
+        Sessao::exigir($req, ['admin'], true);
+        Resposta::json((new Food99())->salvarAjustes((bool) ($req->json()['confirmar_auto'] ?? true)));
+    }
+
+    /**
+     * POST /api/admin/99food/simular   {"tipo": "retirada" | "loja" | "99food", "dinheiro": bool}: pedido de teste no formato da
+     * 99Food, pelo mesmo caminho do webhook. Não chama a 99Food.
+     */
+    public function food99Simular(Requisicao $req): void
+    {
+        Sessao::exigir($req, ['admin'], true);
+        $d = $req->json();
+        $tipo = match ($d['tipo'] ?? 'loja') {
+            'retirada' => Food99::RETIRADA,
+            '99food' => Food99::ENTREGA_DA_99,
+            default => Food99::ENTREGA_DA_LOJA,
+        };
+        $food99 = new Food99();
+        $criado = $food99->simularPedido($tipo, (bool) ($d['dinheiro'] ?? false));
+        Resposta::json(['pedido_id' => $criado['id'], 'situacao' => $food99->situacao()], 201);
     }
 
     // ============================== Impressora (painel) ==============================

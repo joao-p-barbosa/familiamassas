@@ -17,7 +17,7 @@ import { imprimirTeste } from './impressao.js';
 
 const conteudo = recipienteDaTela();
 const ATUALIZAR_MS = 4000;
-const ORIGENS = [['cardapio', 'Cardápio'], ['whatsapp', 'WhatsApp'], ['ifood', 'iFood'], ['balcao', 'Salão (mesa e pra viagem)']];
+const ORIGENS = [['cardapio', 'Cardápio'], ['whatsapp', 'WhatsApp'], ['ifood', 'iFood'], ['99food', '99Food'], ['balcao', 'Salão (mesa e pra viagem)']];
 const LARGURAS = [[58, '58 mm (cupom pequeno)'], [72, '72 mm'], [80, '80 mm (cupom padrão)'], [100, '100 mm (etiqueta 4")'], [104, '104 mm']];
 const PAPEIS = [[0, 'Rolo contínuo (cupom)'], [150, 'Etiqueta de 150 mm (100 × 150)'], [100, 'Etiqueta de 100 mm'], [-1, 'Outra altura…']];
 const FONTES = [['p', 'Pequena'], ['m', 'Média'], ['g', 'Grande'], ['gg', 'Muito grande'], ['xg', 'Enorme']];

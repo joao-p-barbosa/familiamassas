@@ -5,7 +5,7 @@
  * O servidor entrega esta mesma casca para qualquer endereço /painel/{tela} que o perfil possa abrir (link direto e F5 funcionam).
  * O menu segue o conceito do Cantinho de Sabores: cartão à esquerda que recolhe para só ícones no desktop (a escolha
  * fica num cookie, lido aqui para a página já nascer no estado certo) e vira gaveta no celular.
- * @var string $tela          a tela do endereço aberto (pedidos | atendimento | cardapio | usuarios | configuracoes | whatsapp | ifood | impressora)
+ * @var string $tela          a tela do endereço aberto (pedidos | atendimento | cardapio | usuarios | configuracoes | whatsapp | ifood | 99food | impressora)
  * @var string $telaDoMenu     o item do menu que fica marcado
  * @var string $titulo
  * @var array<string, array{titulo:string, grupo:string}> $menu  telas que este perfil pode abrir, na ordem do menu
@@ -31,6 +31,7 @@ $icones = [
     'atendimento'   => '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/>',
     'usuarios'      => '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.2a6.5 6.5 0 0 1 3.5 5.8"/>',
     'ifood'         => '<path d="M5 8.5h14l-1.2 10.2a1.5 1.5 0 0 1-1.5 1.3H7.7a1.5 1.5 0 0 1-1.5-1.3L5 8.5Z"/><path d="M9 8.5V7a3 3 0 0 1 6 0v1.5"/><path d="M9.5 13.5l2 2 3.5-3.5"/>',
+    '99food'        => '<path d="M4 11.5h16a8 8 0 0 1-16 0Z"/><path d="M9.5 3.5c-1 1.2 1 2.3 0 3.5M14.5 3.5c-1 1.2 1 2.3 0 3.5"/>',
     'vendas'        => '<path d="M4 19.5h16"/><path d="M7 16V11M12 16V6.5M17 16v-7"/>',
     'fechamento'    => '<rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 9.5h17M8 3.5v3M16 3.5v3"/><path d="m9 14.5 2 2 4-4"/>',
     'impressora'    => '<path d="M7 9V4h10v5"/><rect x="3.5" y="9" width="17" height="8" rx="1.5"/><path d="M7 14h10v6H7z"/>',

@@ -226,3 +226,26 @@ O PHP fala com o Node em `POST http://127.0.0.1:3001/enviar` (`{telefone, texto}
 - **`acompanhar`** → status do último pedido em andamento do telefone e o link `/pedido/{codigo}`; sem pedido: botões `pedir` e `atendente`.
 - **`atendente`** → modo humano por `whatsapp_humano_horas` (padrão 2 h): o bot fica em silêncio e a conversa aparece na caixa de entrada do painel.
 - **Avisos de status** (só pedidos com `origem = whatsapp`, D58): "Recebemos seu pedido #N" (total, previsão e link), "em preparo", "pronto", "saiu para entrega", "esperando você no balcão", "concluído", "cancelado" (com o motivo). Dentro da janela de 24 h vai texto; fora dela, o template `WHATSAPP_MODELO_STATUS` (padrão `atualizacao_pedido`, parâmetros `{{1}}` número e `{{2}}` status).
+
+## 99Food (D169 a D171, `docs/99FOOD.md`)
+
+### Webhook da 99Food (sem sessão)
+| Método e rota | O que faz |
+|---|---|
+| `POST /webhook/99food` | Todos os eventos da 99Food (`orderNew`, `orderCancel`, `shopStatus`...), no endereço cadastrado como "Callback address" do aplicativo. Exige `didi-header-sign: <md5(corpo cru . App Secret)>`; errada, ausente ou sem `FOOD99_APP_SECRET` configurado → `401 {"errno":401,"errmsg":"invalid sign"}` e nada é gravado. Certa → grava o evento em `food99_eventos` (id = sha256 do corpo; o mesmo corpo de novo não vira outra linha) e responde `200 {"errno":0,"errmsg":"ok"}` na hora; o processamento é a Etapa 4. Banco fora do ar → `500 {"errno":1}` (a 99Food reenvia). Corpo acima de 1 MB → `413`. |
+
+### Tela 99Food do painel (D171; sessão de proprietário, permissão da tela `99food`)
+| Método e rota | O que faz |
+|---|---|
+| `GET /api/admin/99food` | Situação da tela: modo (`real` ou `simulado`), credenciais (origem, App ID, se há secret salvo; **nunca** o secret nem o token), estado da conexão, `app_shop_id`, validade do token, `status_loja`, endereço e hora do último webhook, último erro, confirmação automática, tempos e motivos de pausa, eventos e etapas pendentes, as 5 últimas etapas que falharam e os 10 últimos pedidos. Roda o ciclo se for a hora. |
+| `PUT /api/admin/99food/credenciais` | `{"app_id", "app_secret"}`. App ID só com números; secret de 8 a 200 caracteres sem espaço, guardado cifrado (vazio mantém o salvo). Trocar esquece o token. `409 food99_credenciais_no_ambiente` se as variáveis de ambiente estão definidas; `409 food99_sem_app_key` sem `APP_KEY`. |
+| `DELETE /api/admin/99food/credenciais` | Apaga as credenciais da tela e o token. |
+| `POST /api/admin/99food/conectar` | Pede o token da loja agora. `{"ok", "situacao"}`; `409 food99_sem_credenciais` sem credenciais; `409 food99_sem_loja` sem loja ligada. |
+| `POST /api/admin/99food/link` | `{"novo": bool}` → link de autorização da 99Food (vale 7 dias; guardado e devolvido em `situacao.link`). `502 food99_link` quando a 99Food não devolve um link https (D173). |
+| `POST /api/admin/99food/desligar` | Desliga a loja do aplicativo na 99Food (Unbind Store) e esquece a loja aqui. `429` dentro de 1 minuto; `502 food99_desligar` quando a 99Food recusa. |
+| `POST /api/admin/99food/loja` | `{"acao": "abrir" \| "pausar" \| "fechar", "pausa": 1-4, "motivo": 1001-1006}` → `setStatus` (store_status 1, 3 ou 2; a pausa vai com `auto_switch: 2` e volta sozinha). A resposta é a situação com `status_loja` em "abrindo", "pausando" ou "fechando"; o estado real chega pelo webhook `shopStatus`. `422` sem tempo ou motivo de pausa; `429 food99_loja` dentro de 1 minuto da última; `502 food99_loja` quando a 99Food recusa (com o requestId); `409 food99_desconectada` sem token. |
+| `PUT /api/admin/99food/ajustes` | `{"confirmar_auto": bool}`. |
+| `POST /api/admin/99food/simular` | `{"tipo": "loja" \| "99food" \| "retirada", "dinheiro": bool}` → pedido de teste no formato da 99Food (não chama a 99Food). `201 {"pedido_id", "situacao"}`. |
+| `GET /api/admin/pedidos/{id}/99food/motivos` | A lista fixa de motivos de cancelamento (`{"origem": "99food", "motivos": [{"codigo", "descricao"}]}`); 1060, 1071 e 1072 só na entrega da loja. O código escolhido vai em `ifood_codigo` no `PATCH /api/admin/pedidos/{id}/status`; em 1080 ("Outro motivo") o texto escrito vai em `motivo`. |
+
+Concluir no quadro uma retirada da 99Food chama `POST /v1/order/order/finish` na 99Food (D172).

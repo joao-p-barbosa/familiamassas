@@ -15,7 +15,8 @@ use App\Repositories\PedidoRepository;
  * Guarda: uma vez por dia, quem estiver de passagem (o polling do painel ou o processo de fundo) roda aplicarRetencao().
  *   * pedidos e contas do salão com mais de LGPD_DIAS_PEDIDOS dias (padrão 365) perdem nome, telefone, endereço, local no
  *     mapa e observação. O pedido em si (itens, valores, datas) fica: é o faturamento da loja;
- *   * o JSON original do iFood perde o cliente (nome, CPF da nota, telefone) e o endereço depois de 30 dias;
+ *   * o JSON original do iFood e da 99Food perde o cliente (nome, CPF da nota, telefone) e o endereço depois de 30 dias (os
+ *     webhooks já processados da 99Food perdem o corpo);
  *   * cadastro de cliente sem pedido no mesmo prazo dos pedidos, conversa do WhatsApp parada há 90 dias, pedido pelo chat
  *     largado há 7 dias e tentativas de login (com o IP) de mais de 7 dias são apagados;
  *   * posições do GPS do entregador com mais de LGPD_DIAS_GPS dias (padrão 7) são apagadas (D151); a distância andada fica na rota.
@@ -100,6 +101,7 @@ final class Privacidade
         $r['participantes'] = $sql->rowCount();
 
         $r['ifood'] = $this->limparIfood($antes(self::DIAS_IFOOD));
+        $r['food99'] = $this->limparFood99($antes(self::DIAS_IFOOD));   // D171: a 99Food no mesmo prazo do iFood
 
         $sql = $pdo->prepare('DELETE FROM clientes WHERE atualizado_em < ? AND NOT EXISTS (SELECT 1 FROM pedidos p WHERE p.cliente_id = clientes.id AND p.criado_em >= ?)');
         $sql->execute([$limitePedidos, $limitePedidos]);
@@ -142,6 +144,36 @@ final class Privacidade
             $n++;
         }
         return $n;
+    }
+
+    /**
+     * 99Food: tira do pedido guardado o endereço de entrega (nome, telefone, CPF, endereço e localizador) e o telefone, e apaga o
+     * corpo dos webhooks já processados (o corpo do orderNew traz o pedido inteiro). Valores e itens continuam para conferência.
+     */
+    private function limparFood99(string $antesDe): int
+    {
+        $pdo = Banco::conexao();
+        $sql = $pdo->prepare("SELECT pedido_id, dados FROM food99_pedidos WHERE criado_em < ? AND (telefone <> '' OR dados LIKE '%\"receive_address\"%') LIMIT 500");
+        $sql->execute([$antesDe]);
+        $grava = $pdo->prepare("UPDATE food99_pedidos SET dados = ?, telefone = '' WHERE pedido_id = ?");
+        $n = 0;
+        foreach ($sql->fetchAll() as $linha) {
+            $grava->execute([self::semDadosPessoaisDa99Food((string) $linha['dados']), $linha['pedido_id']]);
+            $n++;
+        }
+        $sql = $pdo->prepare('UPDATE food99_eventos SET corpo = NULL WHERE recebido_em < ? AND processado_em IS NOT NULL AND corpo IS NOT NULL');
+        $sql->execute([$antesDe]);
+        return $n + $sql->rowCount();
+    }
+
+    public static function semDadosPessoaisDa99Food(string $json): string
+    {
+        $o = json_decode($json, true, 512, JSON_BIGINT_AS_STRING);
+        if (!is_array($o)) {
+            return '{}';
+        }
+        unset($o['receive_address']);
+        return (string) json_encode($o, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     }
 
     public static function semDadosPessoaisDoIfood(string $json): string

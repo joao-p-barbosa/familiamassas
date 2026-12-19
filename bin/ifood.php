@@ -1,5 +1,6 @@
 <?php
-// Processo de fundo do iFood (D77): faz o polling de eventos a cada 30 s, mesmo com o painel fechado.
+// Processo de fundo do iFood (D77) e da 99Food (D170): faz o polling do iFood a cada 30 s e processa os eventos da 99Food,
+// mesmo com o painel fechado.
 // O polling é também o que mantém a loja aberta no app do iFood, por isso não pode depender de alguém estar com o painel aberto.
 // No contêiner ele sobe sempre (docker/entrypoint.sh) e só trabalha quando há credenciais (variáveis de ambiente ou tela iFood). No computador:
 //   php -d extension=pdo_sqlite bin/ifood.php            (fica rodando; Ctrl+C para parar)
@@ -10,6 +11,7 @@ declare(strict_types=1);
 require dirname(__DIR__) . '/src/bootstrap.php';
 
 use App\Core\Banco;
+use App\Integrations\Food99\Food99;
 use App\Integrations\Ifood\Ifood;
 use App\Repositories\ConfigRepository;
 
@@ -38,9 +40,20 @@ while (true) {
         fwrite(STDERR, '[ifood] erro: ' . $e->getMessage() . "\n");
         Banco::esquecerConexao();   // conexão derrubada: abre outra na próxima volta
     }
+    // 99Food (D170): os eventos chegam pelo webhook; aqui eles viram pedido e as etapas voltam. Num try separado: um erro da
+    // 99Food nunca para o polling do iFood (e vice-versa).
+    try {
+        $r = (new Food99())->cicloSeHora();
+        if ($r['rodou'] && ($r['eventos'] > 0 || $r['acoes'] > 0)) {
+            fwrite(STDERR, sprintf("[99food] %s: %d evento(s), %d pedido(s) novo(s), %d etapa(s) enviada(s)\n", gmdate('H:i:s'), $r['eventos'], $r['pedidos'], $r['acoes']));
+        }
+    } catch (Throwable $e) {
+        fwrite(STDERR, '[99food] erro: ' . $e->getMessage() . "\n");
+        Banco::esquecerConexao();
+    }
     if ($umaVez) {
         break;
     }
     // Sem credenciais (nem no ambiente nem na tela) não há o que buscar: confere de novo só a cada 30 s.
-    sleep(App\Integrations\Ifood\IfoodApi::configurada() ? 5 : 30);
+    sleep(App\Integrations\Ifood\IfoodApi::configurada() || App\Integrations\Food99\Food99Api::configurada() ? 5 : 30);
 }
