@@ -184,6 +184,14 @@ return static function (Roteador $r): void {
     $r->put('/api/admin/ifood/ajustes', $integracoes->ifoodAjustes(...));
     $r->post('/api/admin/ifood/simular', $integracoes->ifoodSimular(...));
     $r->post('/api/admin/ifood/sincronizar', $integracoes->ifoodSincronizar(...));
+    $r->get('/api/admin/99food', $integracoes->food99(...));
+    $r->get('/api/admin/pedidos/{id}/99food/motivos', $integracoes->food99Motivos(...));
+    $r->put('/api/admin/99food/credenciais', $integracoes->food99Credenciais(...));
+    $r->delete('/api/admin/99food/credenciais', $integracoes->food99RemoverCredenciais(...));
+    $r->post('/api/admin/99food/conectar', $integracoes->food99Conectar(...));
+    $r->post('/api/admin/99food/loja', $integracoes->food99Loja(...));
+    $r->put('/api/admin/99food/ajustes', $integracoes->food99Ajustes(...));
+    $r->post('/api/admin/99food/simular', $integracoes->food99Simular(...));
     $r->get('/cron/ifood', $integracoes->ifoodCron(...));
 
     // ---------- Impressora e agente de impressão (D79 a D81) ----------

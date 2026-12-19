@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace App\Integrations\Impressao;
 
 use App\Core\Relogio;
+use App\Integrations\Plataformas;
 use App\Repositories\CardapioRepository;
 use App\Services\PedidoService;
 
@@ -26,7 +27,7 @@ use App\Services\PedidoService;
 final class Comanda
 {
     private const TIPOS = ['entrega' => 'Entrega', 'retirada' => 'Retirada', 'local' => 'Mesa', 'viagem' => 'Pra viagem'];
-    private const ORIGENS = ['cardapio' => 'Cardápio', 'whatsapp' => 'WhatsApp', 'balcao' => 'Salão'] + \App\Integrations\Plataformas::NOMES;
+    private const ORIGENS = ['cardapio' => 'Cardápio', 'whatsapp' => 'WhatsApp', 'balcao' => 'Salão'] + Plataformas::NOMES;
     private const PAGAMENTOS = ['pix' => 'Pix', 'cartao' => 'Cartão', 'dinheiro' => 'Dinheiro', 'caixa' => 'Na conta'];
     private const CARTAO = ['credito' => 'Crédito', 'debito' => 'Débito'];
 
@@ -52,6 +53,9 @@ final class Comanda
         }
         if ($app !== null) {
             $l[] = ['t' => $app['nome'] . ' nº ' . $app['display_id'] . ($app['simulado'] ? ' (TESTE)' : ''), 'e' => 'destaque', 'a' => 'c'];
+            if (($app['id_completo'] ?? '') !== '') {   // 99Food: o order_id inteiro na comanda (lista "Before Going Live")
+                $l[] = ['t' => 'ID ' . $app['nome'] . ': ' . $app['id_completo'], 'e' => 'pequeno', 'a' => 'c'];
+            }
         }
         $tipo = $pedido['tipo'] === 'local' && $pedido['mesa'] ? 'Mesa ' . $pedido['mesa'] : (self::TIPOS[$pedido['tipo']] ?? $pedido['tipo']);
         $l[] = ['t' => mb_strtoupper($tipo), 'e' => 'caixa', 'a' => 'c'];
@@ -81,7 +85,7 @@ final class Comanda
         }
         if ($app !== null) {
             if ($pedido['tipo'] === 'entrega') {
-                $l[] = ['t' => $app['entrega_da_plataforma'] ? 'Entregador do ' . $app['nome'] : 'Entrega da loja', 'e' => 'negrito'];
+                $l[] = ['t' => $app['entrega_da_plataforma'] ? 'Entregador ' . Plataformas::comArtigo($app, 'de') : 'Entrega da loja', 'e' => 'negrito'];
             }
             if ($app['codigo_coleta'] !== '') {
                 $l[] = ['t' => 'Código de coleta: ' . $app['codigo_coleta'], 'e' => 'negrito'];
@@ -151,7 +155,12 @@ final class Comanda
                 $l[] = ['t' => '', 'e' => 'linha'];
             }
             $aCobrar = (int) ($app['a_cobrar_centavos'] ?? $pedido['total_centavos']);
-            $l[] = ['t' => $app['pago_online'] ? 'PAGO ONLINE - NÃO COBRAR' : 'COBRAR ' . self::reais($aCobrar), 'e' => 'caixa', 'a' => 'c'];
+            $l[] = ['t' => match (true) {
+                $app['pago_online'] => 'PAGO ONLINE - NÃO COBRAR',
+                // o cliente paga ao entregador da 99Food; quem paga a loja, na coleta, é o entregador
+                !empty($app['pago_pelo_entregador']) => $aCobrar > 0 ? 'RECEBER ' . self::reais($aCobrar) . ' DO ENTREGADOR' : 'O ENTREGADOR PAGA NA COLETA',
+                default => 'COBRAR ' . self::reais($aCobrar),
+            }, 'e' => 'caixa', 'a' => 'c'];
             $l[] = ['t' => (string) $app['pagamento_texto'], 'e' => 'pequeno', 'a' => 'c'];
             // Cupom e quem paga (app ou loja): exigência da homologação do iFood.
             foreach ($app['cupons'] ?? [] as $cupom) {

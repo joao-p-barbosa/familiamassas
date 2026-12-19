@@ -5,7 +5,7 @@ import { reais, hora, telefone } from '../shared/formato.js';
 import { api } from '../shared/api.js';
 import { abrirFolha, fecharFolha } from '../shared/folha.js';
 import { avisar } from '../shared/avisos.js';
-import { FLUXOS, STATUS, ACAO_PARA, TIPOS, ORIGENS, rotuloDoPagamento, encerrado, proximaEtapa, etapaAnterior, linhasMontagem, rotuloDoTipo, linkDoPonto, podeEditar, comOEntregador } from '../shared/pedido.js';
+import { FLUXOS, STATUS, ACAO_PARA, TIPOS, ORIGENS, rotuloDoPagamento, encerrado, proximaEtapa, etapaAnterior, linhasMontagem, rotuloDoTipo, linkDoPonto, podeEditar, comOEntregador, comArtigo, cobrancaDoApp } from '../shared/pedido.js';
 import { mostrarErro } from './casca.js';
 import { reimprimir } from './impressao.js';
 import { navegar } from './roteador.js';
@@ -81,9 +81,9 @@ function desenhar() {
         <span class="selo">${p.impresso_em ? `Impresso às ${hora(p.impresso_em)}` : 'Comanda não impressa'}</span>
       </div>
 
-      ${p.plataforma?.falhas ? `<p class="detalhe__obs">${icone('alerta', 18)}<span><strong>O ${esc(p.plataforma.nome)} não recebeu uma etapa deste pedido.</strong> Confira no app de pedidos do ${esc(p.plataforma.nome)} (o motivo está na tela ${esc(p.plataforma.nome)}).</span></p>` : ''}
-      ${p.plataforma?.alerta ? `<p class="detalhe__obs">${icone('alerta', 18)}<span><strong>Atenção no ${esc(p.plataforma.nome)}:</strong> ${esc(p.plataforma.alerta)}</span></p>` : ''}
-      ${p.plataforma && !p.plataforma.confirmado && p.status === 'novo' ? `<p class="detalhe__obs">${icone('relogio', 18)}<span>Este pedido ainda não foi confirmado no ${esc(p.plataforma.nome)}.${p.plataforma.simulado ? '' : ` Sem confirmação em ${p.plataforma.prazo_confirmacao_min} minutos, o ${esc(p.plataforma.nome)} cancela o pedido sozinho.`}</span></p>` : ''}
+      ${p.plataforma?.falhas ? `<p class="detalhe__obs">${icone('alerta', 18)}<span><strong>${p.plataforma.artigo === 'a' ? 'A' : 'O'} ${esc(p.plataforma.nome)} não recebeu uma etapa deste pedido.</strong> Confira no app de pedidos ${esc(comArtigo(p.plataforma, 'de'))} (o motivo está na tela ${esc(p.plataforma.nome)}).</span></p>` : ''}
+      ${p.plataforma?.alerta ? `<p class="detalhe__obs">${icone('alerta', 18)}<span><strong>Atenção ${esc(comArtigo(p.plataforma, 'em'))}:</strong> ${esc(p.plataforma.alerta)}</span></p>` : ''}
+      ${p.plataforma && !p.plataforma.confirmado && p.status === 'novo' ? `<p class="detalhe__obs">${icone('relogio', 18)}<span>Este pedido ainda não foi confirmado ${esc(comArtigo(p.plataforma, 'em'))}.${p.plataforma.simulado ? '' : ` Sem confirmação em ${p.plataforma.prazo_confirmacao_min} minutos, ${esc(comArtigo(p.plataforma))} cancela o pedido sozinh${p.plataforma.artigo === 'a' ? 'a' : 'o'}.`}</span></p>` : ''}
       ${comEntregador ? `<p class="detalhe__obs detalhe__obs--info">${icone('moto', 18)}<span>${p.status === 'pronto' ? '<strong>Aguardando o entregador.</strong> Ele lê o QR da comanda, sai e conclui a entrega pelo app.' : '<strong>Com o entregador.</strong> Ele conclui a entrega pelo app. Se não der para entregar, o pedido volta para a loja decidir.'}</span></p>` : ''}
       ${p.observacoes ? `<p class="detalhe__obs">${icone('alerta', 18)}<span><strong>Observação do pedido:</strong> ${esc(p.observacoes)}</span></p>` : ''}
 
@@ -115,7 +115,7 @@ function desenhar() {
           ${p.plataforma?.telefone ? `<div><dt>Telefone (${esc(p.plataforma.nome)})</dt><dd>${esc(p.plataforma.telefone)}${p.plataforma.localizador ? `, localizador ${esc(p.plataforma.localizador)}` : ''}</dd></div>` : ''}
           ${p.plataforma?.codigo_coleta ? `<div><dt>Código de coleta</dt><dd>${esc(p.plataforma.codigo_coleta)}</dd></div>` : ''}
           ${p.plataforma?.documento ? `<div><dt>CPF/CNPJ na nota</dt><dd>${esc(p.plataforma.documento)}</dd></div>` : ''}
-          ${p.plataforma ? `<div><dt>Pagamento</dt><dd>${esc(p.plataforma.pagamento_texto)}<br><strong>${p.plataforma.pago_online ? `Não cobrar: já pago no ${esc(p.plataforma.nome)}` : `Cobrar ${reais(p.plataforma.a_cobrar_centavos ?? p.total_centavos)}`}</strong></dd></div>` : `<div><dt>Pagamento</dt><dd>${rotuloDoPagamento(p.pagamento, p.cartao_tipo)}${p.troco_para_centavos ? `, troco para ${reais(p.troco_para_centavos)} (levar ${reais(p.troco_para_centavos - p.total_centavos)})` : ''}</dd></div>`}
+          ${p.plataforma ? `<div><dt>Pagamento</dt><dd>${esc(p.plataforma.pagamento_texto)}<br><strong>${esc(cobrancaDoApp(p.plataforma, p.total_centavos).texto)}</strong></dd></div>` : `<div><dt>Pagamento</dt><dd>${rotuloDoPagamento(p.pagamento, p.cartao_tipo)}${p.troco_para_centavos ? `, troco para ${reais(p.troco_para_centavos)} (levar ${reais(p.troco_para_centavos - p.total_centavos)})` : ''}</dd></div>`}
         </dl>
       </section>
 
@@ -172,14 +172,19 @@ delegar(lateral, 'change', '[data-entregador]', async (e, campo) => {
 
 // ---------- Cancelar com motivo ----------
 export async function pedirCancelamento(id) {
-  // Pedido do iFood: o iFood diz quais motivos aceita para ESTE pedido (GET cancellationReasons) e a pessoa escolhe um da lista.
+  // Pedido de app: o iFood diz quais motivos aceita para ESTE pedido (GET cancellationReasons); a 99Food tem uma lista fixa
+  // (D171). A pessoa escolhe um da lista. Na 99Food, "Outro motivo" (1080) pede o texto.
+  const pedido = fonte.pedidos.get(id);
+  const app = pedido?.ifood ? 'ifood' : pedido?.origem === '99food' ? '99food' : null;
   let motivosIfood = null;
-  if (fonte.pedidos.get(id)?.ifood) {
+  if (app) {
     try {
-      const r = await api(`/api/admin/pedidos/${id}/ifood/motivos`);
+      const r = await api(`/api/admin/pedidos/${id}/${app}/motivos`);
       motivosIfood = r.motivos?.length ? r.motivos : null;
-    } catch { /* sem a lista do iFood: cai nos motivos de sempre e o servidor escolhe um código válido */ }
+    } catch { /* sem a lista do app: cai nos motivos de sempre e o servidor escolhe um código válido */ }
   }
+  const OUTRO_99 = '1080';
+  const pedeTexto = (codigo) => app === '99food' && codigo === OUTRO_99;
   const opcoes = motivosIfood ? motivosIfood.map((m) => ({ valor: m.codigo, rotulo: m.descricao })) : MOTIVOS.map((m) => ({ valor: m, rotulo: m }));
   dialogo.innerHTML = `
     <header class="folha__topo">
@@ -188,7 +193,7 @@ export async function pedirCancelamento(id) {
     </header>
     <form class="folha__corpo cancelar" id="form-cancelar" novalidate>
       <fieldset class="grupo-opcoes">
-        <legend class="campo__rotulo">${motivosIfood ? 'Motivos aceitos pelo iFood para este pedido. O cliente vê este motivo.' : 'Por quê? O cliente vê este motivo.'}</legend>
+        <legend class="campo__rotulo">${motivosIfood ? `Motivos aceitos ${app === '99food' ? 'pela 99Food' : 'pelo iFood para este pedido'}. O cliente vê este motivo.` : 'Por quê? O cliente vê este motivo.'}</legend>
         ${opcoes.map((op) => `
           <label class="opcao">
             <input class="opcao__entrada" type="radio" name="motivo" value="${esc(op.valor)}">
@@ -196,9 +201,9 @@ export async function pedirCancelamento(id) {
             <span class="opcao__corpo"><span class="opcao__titulo">${esc(op.rotulo)}</span></span>
           </label>`).join('')}
       </fieldset>
-      ${motivosIfood ? '' : `
-      <label class="campo">
-        <span class="campo__rotulo">Outro motivo</span>
+      ${motivosIfood && app !== '99food' ? '' : `
+      <label class="campo" ${motivosIfood ? 'hidden' : ''} data-outro>
+        <span class="campo__rotulo">${motivosIfood ? 'Escreva o motivo' : 'Outro motivo'}</span>
         <input class="entrada" type="text" name="outro" maxlength="200" autocomplete="off">
       </label>`}
       <p class="campo__erro" id="erro-motivo" role="alert" hidden>Escolha ${motivosIfood ? 'um dos motivos' : 'ou escreva o motivo'}.</p>
@@ -208,15 +213,27 @@ export async function pedirCancelamento(id) {
       <button type="submit" form="form-cancelar" class="botao botao--perigo">Cancelar pedido</button>
     </footer>`;
   const form = $('#form-cancelar');
-  form.outro?.addEventListener('input', () => {
-    if (form.outro.value.trim()) form.querySelectorAll('[name="motivo"]').forEach((r) => (r.checked = false));
-  });
+  if (motivosIfood) {
+    // 99Food: o campo de texto só aparece em "Outro motivo".
+    form.addEventListener('change', () => {
+      const campo = form.querySelector('[data-outro]');
+      if (campo) campo.hidden = !pedeTexto(form.motivo.value);
+    });
+  } else {
+    form.outro?.addEventListener('input', () => {
+      if (form.outro.value.trim()) form.querySelectorAll('[name="motivo"]').forEach((r) => (r.checked = false));
+    });
+  }
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const escolhido = form.motivo.value;
-    const motivo = motivosIfood ? opcoes.find((op) => op.valor === escolhido)?.rotulo : (form.outro?.value.trim() || escolhido);
+    const motivo = !motivosIfood ? (form.outro?.value.trim() || escolhido)
+      : pedeTexto(escolhido) ? form.outro.value.trim()
+        : opcoes.find((op) => op.valor === escolhido)?.rotulo;
     if (!motivo) {
-      $('#erro-motivo').hidden = false;
+      const erro = $('#erro-motivo');
+      erro.textContent = pedeTexto(escolhido) ? 'Escreva o motivo: a 99Food pede o texto em "Outro motivo".' : `Escolha ${motivosIfood ? 'um dos motivos' : 'ou escreva o motivo'}.`;
+      erro.hidden = false;
       return;
     }
     const botao = dialogo.querySelector('button[type="submit"]');

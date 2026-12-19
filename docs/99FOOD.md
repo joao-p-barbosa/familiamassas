@@ -10,15 +10,14 @@ Branch: `testes`. Pesquisa feita em 2026-12-18. Plano aprovado em 2026-12-18.
 | 2. Banco | **Feita** (D166): migração 025. Testada no SQLite (PHP 8.5 e 8.3) e no Postgres 18 local: regras 736, integrações 164 e migração 12. |
 | 3. Cliente da API e webhook | **Feita** (D169): `Food99Api`, `Food99` (token e webhook) e `POST /webhook/99food`. Testada no SQLite (regras 755, integrações 191) e no Postgres 18 local (739 e 191); a rota foi conferida com `curl` num servidor local. |
 | 4. Pedido no Kanban | **Feita** (D170): eventos viram pedido, a confirmação sai sozinha e as etapas do quadro voltam para a 99Food. Testada no SQLite (regras 755, integrações 220) e no Postgres 18 local (739, 220 e migração 12); cartão e detalhe conferidos no navegador com pedidos simulados. |
-| 5. Painel, comanda, LGPD | **Próxima.** |
+| 5. Painel, comanda, LGPD | **Feita** (D171): tela 99Food, cancelar com a lista fixa, textos do painel e da comanda, limpeza de 30 dias. Testada no SQLite (regras 755, integrações 239) e no Postgres 18 local (739, 239 e migração 12); tela, cartão e cancelamento conferidos no navegador em 1280 e 390 px. |
 | 6 e 7 | Dependem da conta de desenvolvedor (já existe) e dos passos do portal (seção 3). |
 
-Para retomar a Etapa 5:
-- Tela 99Food (chamar `/hierarquia-visual` antes): credenciais (`food99_app_id`, `food99_app_secret` cifrado), loja, abrir/pausar/fechar (`Food99Api::statusDaLoja`), último webhook, últimos erros, ações com falha, confirmação automática (`food99_confirmar_auto`) e o botão do simulador (`Food99::simularPedido`, com retirada, entrega da loja e entrega da 99Food). Permissão nova no `Acesso` e rota no `roteador.js`.
-- Cancelar pelo painel: hoje o pedido da 99Food usa os motivos livres e vai como 1080 ("Outro motivo") com o texto. Mostrar a lista fixa (`Food99Api::MOTIVOS_CANCELAMENTO`, sem 1060/1071/1072 fora da entrega da loja) e mandar o `reason_id`.
-- Textos do painel escritos para o iFood: "Pago **no** 99Food" (o certo é "na") e, na entrega da 99Food em dinheiro, o cartão diz "cobrar", mas quem paga à loja é o entregador da 99Food (`pagamento_texto` já diz certo).
-- Comanda: "99Food nº {order_index}", o `order_id` completo (item da lista "Before Going Live"), "PAGO ONLINE - NÃO COBRAR" ou o valor, e quem entrega.
-- `Privacidade`: apagar nome, telefone e endereço do `dados` de `food99_pedidos` e do `corpo` de `food99_eventos` depois de 30 dias.
+Para retomar a Etapa 6:
+- No portal: pôr o App ID e o App Secret na tela 99Food (ou em `FOOD99_APP_ID`/`FOOD99_APP_SECRET`) e cadastrar como Callback URL o endereço que a tela mostra (precisa ser HTTPS público: no computador, um túnel). Depois, "Conectar loja" pede o token.
+- Abrir, pausar e fechar seguem a página "Set Store Status" da cópia da documentação (tempos 1 a 4, motivos 1001 a 1006, pausa com `auto_switch: 2`). Conferir no portal e com a loja de teste; o `shopStatus` diz 1 (aberta) ou 2 (fora do ar) e não diferencia pausa de fechada.
+- A tela mostra o `app_shop_id` (`familiamassas-1`); ele é o ID que a loja recebe ao ligar o aplicativo. Se o portal pedir outro formato, falta um campo para trocá-lo.
+- Telefone do entregador da loja no `saiu`: hoje vai o WhatsApp da loja (o cadastro de pessoas não tem telefone).
 - Retirada: a conclusão vem do `orderFinish`; a chamada "Confirm Order Pickup" (`/v1/order/order/...`, ver a cópia da documentação) ainda não existe.
 - Entrega da 99Food em dinheiro: o `shop_paid_money` só vem depois que a 99Food chama o entregador. A 99Food recomenda consultar o pedido (`/v1/order/order/detail`) para pegar o valor; ainda não é feito.
 - Para testar no Postgres sem o Neon, use um contêiner descartável. **Atenção:** o `.env` vale antes da variável de ambiente, e o `.env` local tem `TEST_DATABASE_URL` apontando para o Neon. Por isso o `.env` precisa ser coberto por um arquivo vazio. Na raiz do projeto, no Git Bash:

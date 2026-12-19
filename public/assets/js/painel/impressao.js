@@ -6,7 +6,7 @@
 import { esc, guardado } from '../shared/dom.js';
 import { reais, hora, dataHora, telefone as formatarTelefone } from '../shared/formato.js';
 import { api } from '../shared/api.js';
-import { ORIGENS, rotuloDoPagamento, rotuloDoTipo } from '../shared/pedido.js';
+import { ORIGENS, rotuloDoPagamento, rotuloDoTipo, comArtigo } from '../shared/pedido.js';
 import { ajustes, mostrarErro } from './casca.js';
 
 const CHAVE = 'fm_estacao_v1';
@@ -68,13 +68,14 @@ export function comandaHtml(pedido, { largura = ajustes.comanda_largura_mm, comP
   const app = pedido.plataforma;
   const doApp = app ? `
       <p class="comanda__tipo">${esc(app.nome)} nº ${esc(app.display_id)}${app.simulado ? ' (teste)' : ''}</p>
+      ${app.id_completo ? `<p class="comanda__via">ID ${esc(app.nome)}: ${esc(app.id_completo)}</p>` : ''}
       ${app.agendado_para ? `<p class="comanda__tipo">Agendado para ${dataHora(app.agendado_para)}</p>` : ''}` : '';
   const appCliente = app ? `
-        ${pedido.tipo === 'entrega' ? `<p><b>${app.entrega_da_plataforma ? `Entregador do ${esc(app.nome)}` : 'Entrega da loja'}</b></p>` : ''}
+        ${pedido.tipo === 'entrega' ? `<p><b>${app.entrega_da_plataforma ? `Entregador ${esc(comArtigo(app, 'de'))}` : 'Entrega da loja'}</b></p>` : ''}
         ${app.codigo_coleta ? `<p><b>Código de coleta: ${esc(app.codigo_coleta)}</b></p>` : ''}` : '';
   const appPagamento = app ? `
       <div class="comanda__bloco">
-        <p class="comanda__tipo">${app.pago_online ? 'Pago online - não cobrar' : `Cobrar ${reais(app.a_cobrar_centavos ?? pedido.total_centavos)}`}</p>
+        <p class="comanda__tipo">${app.pago_online ? 'Pago online - não cobrar' : app.pago_pelo_entregador ? (app.a_cobrar_centavos ? `Receber ${reais(app.a_cobrar_centavos)} do entregador` : 'O entregador paga na coleta') : `Cobrar ${reais(app.a_cobrar_centavos ?? pedido.total_centavos)}`}</p>
         <p class="comanda__via">${esc(app.pagamento_texto)}</p>
         ${(app.cupons ?? []).map((cupom) => `<p class="comanda__via">${esc(cupom)}</p>`).join('')}
       </div>` : '';

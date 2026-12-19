@@ -43,6 +43,7 @@ final class Acesso
         '/api/admin/privacidade'     => ['privacidade'],
         '/api/admin/whatsapp'        => ['whatsapp'],
         '/api/admin/ifood'           => ['ifood'],
+        '/api/admin/99food'          => ['99food'],
         '/api/admin/impressora'      => ['impressora'],
         '/api/entregador'            => ['entregas'],   // D146: o app do entregador
         '/api/admin/central'         => ['central'],    // D152: a Central de entregas da loja

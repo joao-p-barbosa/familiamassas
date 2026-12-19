@@ -11,7 +11,7 @@ import { icone } from '../shared/icones.js';
 import { reais, minutosDesde, duracao, plural, hora } from '../shared/formato.js';
 import { api } from '../shared/api.js';
 import { avisar } from '../shared/avisos.js';
-import { FLUXOS, STATUS, ACAO_PARA, TIPOS, ORIGENS, PAGAMENTOS, rotuloDoPagamento, encerrado, proximaEtapa, resumoMontagem, rotuloDoTipo, podeEditar, comOEntregador } from '../shared/pedido.js';
+import { FLUXOS, STATUS, ACAO_PARA, TIPOS, ORIGENS, PAGAMENTOS, rotuloDoPagamento, encerrado, proximaEtapa, resumoMontagem, rotuloDoTipo, podeEditar, comOEntregador, comArtigo } from '../shared/pedido.js';
 import { segundosDeProducao, minutosDe, faixaDeTempo, emProducao } from '../shared/tempo.js';
 import { ehAdmin, recipienteDaTela } from './casca.js';
 import { fonte, ouvir, recemChegados, imprimirPendentes } from './servicos.js';
@@ -261,8 +261,8 @@ function cartaoHtml(p) {
           <span class="selo">${esc(ORIGENS[p.origem] ?? p.origem)}${p.plataforma ? ` nº ${esc(p.plataforma.display_id)}` : ''}</span>
           ${p.tipo === 'entrega' && p.entregador_id ? `<span class="selo">${icone('moto', 14)}${esc(fonte.entregadores.find((e) => e.id === p.entregador_id)?.nome ?? 'Entregador')}</span>` : ''}
           ${p.plataforma?.falhas ? `<span class="selo selo--alerta">${esc(p.plataforma.nome)} não recebeu a etapa</span>` : ''}
-          ${p.plataforma?.alerta ? `<span class="selo selo--alerta">Atenção no ${esc(p.plataforma.nome)}</span>` : ''}
-          ${p.plataforma && !p.plataforma.confirmado && p.status === 'novo' && !p.plataforma.simulado ? `<span class="selo selo--alerta">Falta confirmar no ${esc(p.plataforma.nome)}</span>` : ''}
+          ${p.plataforma?.alerta ? `<span class="selo selo--alerta">Atenção ${esc(comArtigo(p.plataforma, 'em'))}</span>` : ''}
+          ${p.plataforma && !p.plataforma.confirmado && p.status === 'novo' && !p.plataforma.simulado ? `<span class="selo selo--alerta">Falta confirmar ${esc(comArtigo(p.plataforma, 'em'))}</span>` : ''}
           ${p.plataforma?.agendado_para ? `<span class="selo selo--alerta">Agendado ${hora(p.plataforma.agendado_para)}</span>` : ''}
           ${p.observacoes || p.itens.some((i) => i.observacoes) ? '<span class="selo selo--alerta">Tem observação</span>' : ''}
           ${p.editado_em ? `<span class="selo selo--alerta" title="Alterado às ${hora(p.editado_em)}">Editado</span>` : ''}
@@ -270,7 +270,7 @@ function cartaoHtml(p) {
         <span class="cartao-pedido__itens">${linhasDeItens(p)}</span>
       </button>
       <div class="cartao-pedido__rodape">
-        <span>${p.plataforma ? (p.plataforma.pago_online ? `Pago no ${esc(p.plataforma.nome)}` : `${esc(p.plataforma.nome)}: cobrar (${PAGAMENTOS[p.pagamento]})`) : rotuloDoPagamento(p.pagamento, p.cartao_tipo)}${preparo}</span>
+        <span>${p.plataforma ? (p.plataforma.pago_online ? `Pago ${esc(comArtigo(p.plataforma, 'em'))}` : p.plataforma.pago_pelo_entregador ? `${esc(p.plataforma.nome)}: o entregador paga` : `${esc(p.plataforma.nome)}: cobrar (${PAGAMENTOS[p.pagamento]})`) : rotuloDoPagamento(p.pagamento, p.cartao_tipo)}${preparo}</span>
         <span class="cartao-pedido__total">${reais(p.total_centavos)}</span>
       </div>
       ${proxima ? `<button type="button" class="botao botao--bloco cartao-pedido__avancar" data-avancar="${proxima}">${ACAO_PARA[proxima]}${icone('seta-dir', 18)}</button>` : ''}

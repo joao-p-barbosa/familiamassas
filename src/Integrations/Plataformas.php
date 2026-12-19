@@ -19,6 +19,19 @@ final class Plataformas
 {
     /** origem do pedido => nome que a equipe vê */
     public const NOMES = ['ifood' => 'iFood', '99food' => '99Food'];
+    /** Artigo de cada nome: "o iFood", "a 99Food" (no iFood, na 99Food; do iFood, da 99Food). */
+    public const ARTIGOS = ['ifood' => 'o', '99food' => 'a'];
+
+    /**
+     * O nome com o artigo, para os textos do painel e da comanda.
+     * @param array{nome:string, artigo?:string} $app o bloco "plataforma" do pedido
+     * @param string $forma '' (o/a), 'de' (do/da) ou 'em' (no/na)
+     */
+    public static function comArtigo(array $app, string $forma = ''): string
+    {
+        $artigo = ($app['artigo'] ?? 'o') === 'a' ? 'a' : 'o';
+        return ['' => '', 'de' => 'd', 'em' => 'n'][$forma] . $artigo . ' ' . $app['nome'];
+    }
 
     public static function eDePlataforma(array $pedido): bool
     {
@@ -51,11 +64,11 @@ final class Plataformas
         }
         $blocos = [];
         foreach (Ifood::dadosDosPedidos($porOrigem['ifood'] ?? []) as $id => $b) {
-            $blocos[$id] = ['nome' => self::NOMES['ifood'], 'entrega_da_plataforma' => ($b['entregue_por'] ?? '') === 'IFOOD',
+            $blocos[$id] = ['nome' => self::NOMES['ifood'], 'artigo' => self::ARTIGOS['ifood'], 'entrega_da_plataforma' => ($b['entregue_por'] ?? '') === 'IFOOD',
                 'prazo_confirmacao_min' => Ifood::PRAZO_CONFIRMACAO_MIN] + $b;
         }
         foreach (Food99::dadosDosPedidos($porOrigem['99food'] ?? []) as $id => $b) {
-            $blocos[$id] = ['nome' => self::NOMES['99food']] + $b;
+            $blocos[$id] = ['nome' => self::NOMES['99food'], 'artigo' => self::ARTIGOS['99food']] + $b;
         }
         return $blocos;
     }

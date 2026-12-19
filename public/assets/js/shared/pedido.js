@@ -42,6 +42,14 @@ export const rotuloDoTipo = (pedido) => (pedido.tipo === 'local' && pedido.mesa 
 
 /** Apps de entrega: o pedido deles chega pronto e só muda no próprio app (a mesma lista de App\\Integrations\\Plataformas). */
 export const PLATAFORMAS = { ifood: 'iFood', '99food': '99Food' };
+/** O nome do app com o artigo: forma '' (o iFood, a 99Food), 'de' (do/da) ou 'em' (no/na). app = bloco "plataforma" do pedido. */
+export const comArtigo = (app, forma = '') => `${{ '': '', de: 'd', em: 'n' }[forma]}${app?.artigo === 'a' ? 'a' : 'o'} ${app?.nome ?? ''}`;
+/** O que a loja faz com o dinheiro de um pedido de app: nada (pago online), receber do entregador do app ou cobrar o cliente. */
+export const cobrancaDoApp = (app, total) => (app.pago_online
+  ? { tipo: 'pago', texto: `Não cobrar: já pago ${comArtigo(app, 'em')}` }
+  : app.pago_pelo_entregador
+    ? { tipo: 'entregador', texto: app.a_cobrar_centavos ? `Receber ${reais(app.a_cobrar_centavos)} do entregador ${comArtigo(app, 'de')}` : `O entregador ${comArtigo(app, 'de')} paga a loja na coleta` }
+    : { tipo: 'cobrar', texto: `Cobrar ${reais(app.a_cobrar_centavos ?? total)}` });
 export const ORIGENS = { cardapio: 'Cardápio', whatsapp: 'WhatsApp', balcao: 'Salão', ...PLATAFORMAS };
 export const PAGAMENTOS = { pix: 'Pix', cartao: 'Cartão', dinheiro: 'Dinheiro', caixa: 'Na conta' };
 /** Cartão: crédito ou débito (a maquininha precisa saber). */

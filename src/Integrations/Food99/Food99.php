@@ -707,6 +707,8 @@ final class Food99
                 'localizador' => $detalhes['localizador'],
                 'codigo_coleta' => $f['codigo_coleta'],
                 'entrega_da_plataforma' => (int) $f['tipo_entrega'] === self::ENTREGA_DA_99,
+                // Entrega da 99Food paga em dinheiro: o cliente paga ao entregador da 99Food, e ele paga a loja na coleta.
+                'pago_pelo_entregador' => (int) $f['tipo_entrega'] === self::ENTREGA_DA_99 && (int) $f['pago_online'] !== 1,
                 'agendado_para' => null,
                 'confirmado' => $f['confirmado_em'] !== null,
                 'prazo_confirmacao_min' => self::PRAZO_CONFIRMACAO_MIN,
@@ -927,5 +929,198 @@ final class Food99
         Banco::conexao()->prepare('INSERT INTO food99_eventos (id, tipo, food99_pedido, recebido_em, processado_em, resultado) VALUES (?, ?, ?, ?, ?, ?)')
             ->execute(['simulado-' . bin2hex(random_bytes(8)), 'orderNew', $id, Relogio::agora(), Relogio::agora(), 'pedido_criado']);
         return $resultado;
+    }
+
+    // =====================================================================================================================
+    // Painel: credenciais, conexão, loja e situação (Etapa 5, D171)
+    // =====================================================================================================================
+
+    /** Tempos de pausa que a 99Food aceita (pause_time) e os motivos (pause_reason_code). */
+    public const PAUSAS = [1 => '10 minutos', 2 => '20 minutos', 3 => '30 minutos', 4 => 'Até o fim do dia'];
+    public const MOTIVOS_PAUSA = [
+        1002 => 'Falta de pessoal no momento', 1003 => 'Falta de ingrediente', 1005 => 'Muitos pedidos no salão',
+        1001 => 'Equipamento quebrado ou falta de luz, água ou gás', 1004 => 'Perto da hora de fechar', 1006 => 'Outro motivo',
+    ];
+
+    /**
+     * Grava o App ID e o App Secret digitados na tela 99Food (como no D82): o secret é cifrado e nunca volta para o navegador;
+     * em branco, mantém o salvo. Trocar as credenciais esquece o token da loja (ele é do aplicativo antigo).
+     * @return array<string,mixed> a situação atualizada
+     */
+    public function salvarCredenciais(string $appId, string $secret): array
+    {
+        $atual = Food99Api::credenciais();
+        if ($atual['origem'] === 'ambiente') {
+            throw new \App\Core\ErroHttp(409, 'food99_credenciais_no_ambiente', 'As credenciais vêm das variáveis de ambiente do servidor (FOOD99_APP_ID e FOOD99_APP_SECRET). Para trocar por aqui, apague essas variáveis no servidor.');
+        }
+        if (!\App\Core\Segredo::disponivel()) {
+            throw new \App\Core\ErroHttp(409, 'food99_sem_app_key', 'O servidor está sem APP_KEY, que protege o App Secret. Defina APP_KEY nas variáveis de ambiente.');
+        }
+        $appId = trim($appId);
+        $secret = trim($secret);
+        $erros = [];
+        if (!Food99Api::idValido($appId)) {
+            $erros['app_id'] = 'Cole o App ID do aplicativo (só números, como aparece no portal da 99Food).';
+        }
+        if ($secret === '' && $atual['secret'] === '') {
+            $erros['app_secret'] = 'Cole o App Secret do aplicativo.';
+        } elseif ($secret !== '' && preg_match('/^\S{8,200}$/', $secret) !== 1) {
+            $erros['app_secret'] = 'O App Secret não pode ter espaços nem quebras de linha (8 a 200 caracteres).';
+        }
+        if ($erros !== []) {
+            throw \App\Core\ErroHttp::validacao($erros);
+        }
+        $valores = ['food99_app_id' => $appId];
+        if ($secret !== '') {
+            $valores['food99_app_secret'] = \App\Core\Segredo::cifrar($secret);
+        }
+        $mudou = $appId !== $atual['id'] || $secret !== '';
+        $this->config->salvar($valores);
+        if ($mudou) {
+            $this->esquecerToken();
+        }
+        return $this->situacao();
+    }
+
+    /** Apaga as credenciais guardadas pela tela (as do ambiente não são tocadas) e esquece o token. */
+    public function removerCredenciais(): array
+    {
+        if (Food99Api::credenciais()['origem'] === 'ambiente') {
+            throw new \App\Core\ErroHttp(409, 'food99_credenciais_no_ambiente', 'As credenciais vêm das variáveis de ambiente do servidor: só dá para tirá-las lá.');
+        }
+        $this->config->salvar(['food99_app_id' => '', 'food99_app_secret' => '']);
+        $this->esquecerToken();
+        return $this->situacao();
+    }
+
+    private function esquecerToken(): void
+    {
+        $this->gravarConexao(['estado' => 'desconectado', 'auth_token' => null, 'token_expira_em' => null, 'ultimo_erro' => null, 'ultimo_erro_em' => null]);
+        $this->config->salvar(['food99_token_espera_ate' => '0']);
+    }
+
+    /**
+     * "Conectar": pede o token da loja agora (é o que prova que o App ID, o App Secret e a loja ligada ao aplicativo valem).
+     * @return array{ok:bool, situacao:array<string,mixed>}
+     */
+    public function conectar(): array
+    {
+        if (!Food99Api::configurada()) {
+            throw new \App\Core\ErroHttp(409, 'food99_sem_credenciais', 'Preencha o App ID e o App Secret antes de conectar.');
+        }
+        $this->config->salvar(['food99_token_espera_ate' => '0']);
+        return ['ok' => $this->token() !== null, 'situacao' => $this->situacao()];
+    }
+
+    /**
+     * Abre, pausa ou fecha a loja na 99Food (Set Store Status, no máximo 1 por minuto). A 99Food só aceita o pedido: o estado de
+     * verdade chega depois, no webhook shopStatus. Fechar (Business Close) vale também para o dia seguinte, até alguém abrir; uma
+     * loja fechada não pode ser pausada (abra antes). Loja fechada à mão no app da 99Food só abre pelo app.
+     * @return array<string,mixed> a situação atualizada
+     */
+    public function mudarLoja(string $acao, int $pausa = 0, int $motivo = 0): array
+    {
+        $campos = match ($acao) {
+            'abrir' => ['store_status' => 1],
+            'fechar' => ['store_status' => 2],
+            // auto_switch 2: a loja volta sozinha quando a pausa acaba (sem ele, alguém tem de abrir).
+            'pausar' => ['store_status' => 3, 'auto_switch' => 2, 'pause_time' => $pausa, 'pause_reason_code' => $motivo],
+            default => throw \App\Core\ErroHttp::validacao(['acao' => 'Escolha abrir, pausar ou fechar.']),
+        };
+        if ($acao === 'pausar') {
+            $erros = [];
+            if (!isset(self::PAUSAS[$pausa])) {
+                $erros['pausa'] = 'Escolha por quanto tempo a loja fica pausada.';
+            }
+            if (!isset(self::MOTIVOS_PAUSA[$motivo])) {
+                $erros['motivo_pausa'] = 'Escolha o motivo da pausa.';
+            }
+            if ($erros !== []) {
+                throw \App\Core\ErroHttp::validacao($erros);
+            }
+        }
+        $token = $this->token();
+        if ($token === null) {
+            throw new \App\Core\ErroHttp(409, 'food99_desconectada', 'A 99Food não está conectada. Confira as credenciais e clique em Conectar.');
+        }
+        $r = $this->api->statusDaLoja($token, $campos);
+        if (!$r['ok']) {
+            if ($r['errno'] === Food99Api::ERRNO_TOKEN_VENCIDO) {
+                $this->tokenRecusado();
+            }
+            throw new \App\Core\ErroHttp($r['limitado'] ? 429 : 502, 'food99_loja', (string) $r['erro'] . ($r['request_id'] !== '' ? " (requestId {$r['request_id']})" : ''));
+        }
+        $this->gravarConexao(['status_loja' => ['abrir' => 'abrindo', 'fechar' => 'fechando', 'pausar' => 'pausando'][$acao]]);
+        return $this->situacao();
+    }
+
+    public function salvarAjustes(bool $confirmarAuto): array
+    {
+        $this->config->salvar(['food99_confirmar_auto' => $confirmarAuto ? '1' : '0']);
+        return $this->situacao();
+    }
+
+    /**
+     * Motivos de cancelamento que a 99Food aceita para este pedido (lista fixa; "Sem entregador", "Fora da área" e "Área de
+     * risco" só na entrega da loja).
+     * @return array{origem:string, motivos:list<array{codigo:string, descricao:string}>}
+     */
+    public function motivosDeCancelamento(int $pedidoId): array
+    {
+        $f = $this->doPedido($pedidoId);
+        if ($f === null) {
+            return ['origem' => 'nenhum', 'motivos' => []];
+        }
+        $daLoja = (int) $f['tipo_entrega'] === self::ENTREGA_DA_LOJA;
+        $motivos = [];
+        foreach (Food99Api::MOTIVOS_CANCELAMENTO as $codigo => $descricao) {
+            if ($daLoja || !in_array($codigo, Food99Api::MOTIVOS_SO_ENTREGA_DA_LOJA, true)) {
+                $motivos[] = ['codigo' => (string) $codigo, 'descricao' => $descricao];
+            }
+        }
+        return ['origem' => '99food', 'motivos' => $motivos];
+    }
+
+    /** O que o painel mostra (nenhum token, nenhuma credencial). */
+    public function situacao(): array
+    {
+        $c = $this->conexao();
+        $pdo = Banco::conexao();
+        $cred = Food99Api::credenciais();
+        $ultimos = $pdo->query('SELECT f.pedido_id, f.numero, f.status_food99, f.simulado, f.pago_online, f.tipo_entrega, f.criado_em, p.status, p.cliente_nome, p.total_centavos
+                                FROM food99_pedidos f JOIN pedidos p ON p.id = f.pedido_id ORDER BY f.pedido_id DESC LIMIT 10')->fetchAll();
+        $falhas = $pdo->query("SELECT pedido_id, acao, erro, criado_em FROM food99_acoes WHERE estado = 'falhou' ORDER BY id DESC LIMIT 5")->fetchAll();
+        $tokenValido = ($c['auth_token'] ?? '') !== '' && ($c['token_expira_em'] ?? '') > Relogio::agora();
+        return [
+            'configurado' => Food99Api::configurada(),
+            'modo' => Food99Api::configurada() ? 'real' : 'simulado',
+            'credenciais' => [
+                'origem' => $cred['origem'],
+                'app_id' => $cred['id'],
+                'secret_salvo' => $cred['secret'] !== '' || $cred['secret_ilegivel'],
+                'secret_ilegivel' => $cred['secret_ilegivel'],
+                'editavel' => $cred['origem'] !== 'ambiente',
+                'app_key_ok' => \App\Core\Segredo::disponivel(),
+            ],
+            'estado' => Food99Api::configurada() ? ($tokenValido ? 'conectado' : ($c['estado'] === 'erro' ? 'erro' : 'desconectado')) : 'desconectado',
+            'app_shop_id' => $this->appShopId(),
+            'token_expira_em' => $tokenValido ? Relogio::iso($c['token_expira_em']) : null,
+            'status_loja' => $c['status_loja'] ?? null,
+            'webhook' => ['url' => \App\Integrations\WhatsApp\WhatsApp::urlDoSite() . '/webhook/99food', 'ultimo_em' => Relogio::iso($c['ultimo_webhook_em'] ?? null)],
+            'ultimo_erro' => $c['ultimo_erro'] ? ['mensagem' => $c['ultimo_erro'], 'em' => Relogio::iso($c['ultimo_erro_em'])] : null,
+            'confirmar_auto' => $this->config->get('food99_confirmar_auto', '1') === '1',
+            'prazo_confirmacao_min' => self::PRAZO_CONFIRMACAO_MIN,
+            'pausas' => self::PAUSAS,
+            'motivos_pausa' => self::MOTIVOS_PAUSA,
+            'eventos_pendentes' => (int) $pdo->query('SELECT COUNT(*) FROM food99_eventos WHERE processado_em IS NULL')->fetchColumn(),
+            'acoes_pendentes' => (int) $pdo->query("SELECT COUNT(*) FROM food99_acoes WHERE estado = 'pendente'")->fetchColumn(),
+            'acoes_com_falha' => array_map(static fn (array $f): array => ['pedido_id' => (int) $f['pedido_id'], 'acao' => $f['acao'], 'erro' => $f['erro'], 'em' => Relogio::iso($f['criado_em'])], $falhas),
+            'ultimos' => array_map(static fn (array $u): array => [
+                'pedido_id' => (int) $u['pedido_id'], 'numero' => $u['numero'], 'simulado' => (int) $u['simulado'] === 1,
+                'rotulo_99food' => (int) $u['status_food99'] >= self::CANCELADO ? 'Cancelado' : (self::ROTULOS_STATUS[(int) $u['status_food99']] ?? (string) $u['status_food99']),
+                'pago_online' => (int) $u['pago_online'] === 1, 'tipo_entrega' => (int) $u['tipo_entrega'], 'status' => $u['status'],
+                'cliente_nome' => $u['cliente_nome'], 'total_centavos' => (int) $u['total_centavos'], 'criado_em' => Relogio::iso($u['criado_em']),
+            ], $ultimos),
+        ];
     }
 }

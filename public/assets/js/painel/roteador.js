@@ -24,6 +24,7 @@ const MODULOS = {
   configuracoes: () => import('./configuracoes.js'),
   whatsapp: () => import('./whatsapp.js'),
   ifood: () => import('./ifood.js'),
+  '99food': () => import('./food99.js'),
   impressora: () => import('./impressora.js'),
   vendas: () => import('./vendas.js'),
   fechamento: () => import('./fechamento.js'),
@@ -39,7 +40,7 @@ const nomeDoMenu = (nome) => telas[nome]?.menu_ativo ?? nome;
 
 function analisar(endereco) {
   const url = new URL(endereco, location.origin);
-  const achou = url.pathname.match(/^\/painel\/([a-z]+)\/?$/);
+  const achou = url.pathname.match(/^\/painel\/([a-z0-9]+)\/?$/);
   return { nome: achou?.[1] ?? null, caminho: url.pathname.replace(/\/$/, '') + url.search, consulta: url.searchParams };
 }
 
@@ -147,7 +148,7 @@ document.addEventListener('click', (e) => {
   const link = e.target instanceof Element ? e.target.closest('a[href]') : null;
   if (!link || link.target === '_blank' || link.hasAttribute('download')) return;
   const url = new URL(link.href, location.href);
-  if (url.origin !== location.origin || !/^\/painel\/[a-z]+\/?$/.test(url.pathname) || url.pathname === '/painel/login') return;
+  if (url.origin !== location.origin || !/^\/painel\/[a-z0-9]+\/?$/.test(url.pathname) || url.pathname === '/painel/login') return;
   e.preventDefault();
   navegar(url.pathname + url.search);
 });
