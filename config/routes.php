@@ -37,6 +37,9 @@ return static function (Roteador $r): void {
     $r->get('/privacidade', $publico->paginaPrivacidade(...));          // D136: aviso de privacidade (LGPD art. 9)
     $r->get('/styleguide', $publico->paginaStyleguide(...));
     $r->get('/uploads/{nome}', $publico->foto(...));
+    $r->get('/robots.txt', $publico->robots(...));      // D178: buscadores e assistentes
+    $r->get('/sitemap.xml', $publico->sitemap(...));
+    $r->get('/llms.txt', $publico->llms(...));
 
     // ---------- API pública ----------
     $r->get('/api/cardapio', $publico->apiCardapio(...));

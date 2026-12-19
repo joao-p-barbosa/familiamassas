@@ -457,6 +457,46 @@ conferir('No calendário e no dia aberto: com venda "pendente", sem nada "sem mo
 $pdoFila->exec("DELETE FROM pedidos WHERE codigo = 'T-D177'");
 $pdoFila->prepare('DELETE FROM fechamentos_caixa WHERE data = ?')->execute([$diaAntes(28)]);
 $fat->reabrir($final['fechamento']['id'], 'Teste', $donoFat);
+// D178: o que buscadores e assistentes leem sai só dos dados da loja e do cardápio.
+$dadosSeo = [
+    'loja' => ['nome' => 'Casa Teste', 'endereco' => 'Estr. do Tingui, 3584 - Lj D - Campo Grande, Rio de Janeiro - RJ, 23075-007',
+               'whatsapp' => '5521985571553', 'tipos_pedido' => ['entrega', 'retirada'], 'area_entrega' => 'Campo Grande',
+               'horarios' => [[['19:00', '23:00']], [], [], [], [['19:00', '23:00']], [['19:00', '23:00']], [['19:00', '23:00']]]],
+    'categorias' => [['id' => 1, 'nome' => 'Pratos', 'estado' => 'disponivel'], ['id' => 2, 'nome' => 'Bebidas', 'estado' => 'disponivel']],
+    'tamanhos' => [['id' => 1, 'estado' => 'disponivel'], ['id' => 2, 'estado' => 'esgotado']],
+    'itens' => [
+        ['id' => 1, 'categoria_id' => 1, 'tipo' => 'customizavel', 'nome' => 'Monte sua massa', 'descricao' => '', 'preco_centavos' => 0,
+         'estado' => 'disponivel', 'grupos' => ['tamanhos'], 'precos' => [['tamanho_id' => 1, 'preco_centavos' => 3000], ['tamanho_id' => 2, 'preco_centavos' => 1700]]],
+        ['id' => 2, 'categoria_id' => 2, 'tipo' => 'padrao', 'nome' => 'Água', 'descricao' => '500 ml', 'preco_centavos' => 400, 'estado' => 'disponivel', 'grupos' => [], 'precos' => []],
+        ['id' => 3, 'categoria_id' => 2, 'tipo' => 'padrao', 'nome' => 'Suco', 'descricao' => '', 'preco_centavos' => 900, 'estado' => 'esgotado', 'grupos' => [], 'precos' => []],
+    ],
+];
+$seo = new \App\Services\VitrineParaBuscadores($dadosSeo, 'https://exemplo.test');
+conferir('SEO: título com bairro e cidade tirados do endereço; sem endereço nesse formato, título genérico', [
+    $seo->titulo(), \App\Services\VitrineParaBuscadores::localidade('Rua das Massas, Centro'),
+], ['Casa Teste · Massas em Campo Grande, Rio de Janeiro', '']);
+conferir('SEO: horário agrupado a partir da segunda, dias fechados ditos como fechados', $seo->horarioEmTexto(), [
+    ['dias' => 'Segunda a quarta', 'horas' => ''], ['dias' => 'Quinta a domingo', 'horas' => '19:00 às 23:00'],
+]);
+conferir('SEO: cardápio só com o que está à venda; prato montado "a partir de" o menor tamanho disponível', $seo->cardapio(), [
+    ['nome' => 'Pratos', 'itens' => [['nome' => 'Monte sua massa', 'descricao' => '', 'preco' => 'a partir de R$ 30,00']]],
+    ['nome' => 'Bebidas', 'itens' => [['nome' => 'Água', 'descricao' => '500 ml', 'preco' => 'R$ 4,00']]],
+]);
+$ldSeo = $seo->jsonLd();
+conferir('SEO: JSON-LD Restaurant com telefone internacional e um horário por dia aberto, sem nota nem avaliação', [
+    $ldSeo['@type'], $ldSeo['telephone'], count($ldSeo['openingHoursSpecification']), $ldSeo['openingHoursSpecification'][0]['dayOfWeek'],
+    isset($ldSeo['aggregateRating']), $seo->whatsappLegivel(),
+], ['Restaurant', '+5521985571553', 4, 'Sunday', false, '(21) 98557-1553']);
+conferir('SEO: robots.txt deixa o cardápio aberto, fecha painel, API e pedidos, e aponta o sitemap', [
+    str_contains($seo->robots(), "Allow: /\n"), str_contains($seo->robots(), 'Disallow: /painel'), str_contains($seo->robots(), 'Disallow: /api/'),
+    str_contains($seo->robots(), 'Disallow: /pedido/'), str_contains($seo->robots(), 'Sitemap: https://exemplo.test/sitemap.xml'),
+    str_contains($seo->sitemap(), '<loc>https://exemplo.test/</loc>'),
+], [true, true, true, true, true, true]);
+conferir('SEO: llms.txt traz endereço, horário, cardápio à venda e nada esgotado', [
+    str_contains($seo->llms(), 'Endereço: Estr. do Tingui'), str_contains($seo->llms(), '- Quinta a domingo: 19:00 às 23:00'),
+    str_contains($seo->llms(), '- Água: R$ 4,00 (500 ml)'), str_contains($seo->llms(), 'Suco'),
+], [true, true, true, false]);
+
 conferir('Caixa final sem caixa inicial é recusado', codigoDoErro(fn () => $fat->fechar($hojeFat, ['caixa_final_centavos' => 5000], $donoFat)), '422 validacao');
 conferir('Sem nenhum valor o lançamento é recusado', codigoDoErro(fn () => $fat->fechar($hojeFat, [], $donoFat)), '422 validacao');
 // Taxas de entrega do dia: só entrega concluída, no dia em que foi feita.
@@ -3300,7 +3340,7 @@ foreach ($arquivosDeTela as $arquivo) {
         '<style' => '~<style[\s>]~i',
         'on…=' => '~<[a-z][^>]*\son(click|load|error|change|input|submit|focus|blur|key\w+|mouse\w+)\s*=~i',
         'javascript:' => '~javascript:~i',
-        '<script> com código' => '~<script(?![^>]*(\ssrc=|\stype="application/json"))[^>]*>~i',
+        '<script> com código' => '~<script(?![^>]*(\ssrc=|\stype="application/(?:ld\+)?json"))[^>]*>~i',
         "setAttribute('style')" => '~setAttribute\(\s*[\'"]style~i',
     ];
     foreach ($padroes as $nome => $padrao) {

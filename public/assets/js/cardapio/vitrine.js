@@ -88,7 +88,7 @@ function destaqueHtml() {
   return `
     <section class="destaque" id="secao-monte" data-secao="monte" aria-labelledby="titulo-monte">
       <div class="destaque__texto">
-        <${comLoja ? 'h1' : 'h2'} class="destaque__titulo" id="titulo-monte">Monte seu prato</${comLoja ? 'h1' : 'h2'}>
+        <h2 class="destaque__titulo" id="titulo-monte">Monte seu prato</h2>
         <p class="destaque__passos">Massa, molho, os ingredientes que você quiser e o tamanho.</p>
         ${minimo !== null ? `<p class="destaque__preco">A partir de <strong class="numero">${reais(minimo)}</strong></p>` : ''}
       </div>

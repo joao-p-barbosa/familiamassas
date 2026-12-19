@@ -14,6 +14,8 @@ use App\Services\AcompanhamentoDoCliente;
 use App\Services\LojaService;
 use App\Services\PedidoService;
 use App\Services\TokenWhatsApp;
+use App\Services\VitrineParaBuscadores;
+use App\Integrations\WhatsApp\WhatsApp;
 
 // Lado do cliente: páginas do cardápio e a API pública.
 final class PublicoController
@@ -29,8 +31,10 @@ final class PublicoController
         // Link vindo do WhatsApp: ?t=<token>. Token inválido ou vencido é ignorado (segue como pedido normal).
         $t = $req->consulta('t');
         $telefone = $t !== '' ? (new TokenWhatsApp())->validar($t) : null;
+        $dados = self::dadosCardapio();
         Resposta::pagina('cardapio', [
-            'dados' => self::dadosCardapio(),
+            'dados' => $dados,
+            'vitrine' => new VitrineParaBuscadores($dados, WhatsApp::urlDoSite()),   // D178: o que buscadores e assistentes leem
             'whatsapp' => $telefone !== null ? ['t' => $t, 'telefone' => $telefone] : null,
             // Pedidos deste navegador (cookie): a Home mostra o acompanhamento mesmo depois de atualizar a página.
             'acompanhamento' => (new AcompanhamentoDoCliente())->paraHome($req),
@@ -54,6 +58,28 @@ final class PublicoController
     }
 
     /** Aviso de privacidade (D136): que dados a loja guarda, para quê, com quem, por quanto tempo e como pedir para ver ou apagar. */
+    // ---------- Arquivos da raiz para buscadores e assistentes (D178) ----------
+
+    public function robots(Requisicao $req): void
+    {
+        Resposta::texto(self::vitrine()->robots(), 'text/plain');
+    }
+
+    public function sitemap(Requisicao $req): void
+    {
+        Resposta::texto(self::vitrine()->sitemap(), 'application/xml');
+    }
+
+    public function llms(Requisicao $req): void
+    {
+        Resposta::texto(self::vitrine()->llms(), 'text/plain');
+    }
+
+    private static function vitrine(): VitrineParaBuscadores
+    {
+        return new VitrineParaBuscadores(self::dadosCardapio(), WhatsApp::urlDoSite());
+    }
+
     public function paginaPrivacidade(Requisicao $req): void
     {
         Resposta::pagina('privacidade', [
