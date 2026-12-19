@@ -41,7 +41,7 @@ export const TIPOS = {
 export const rotuloDoTipo = (pedido) => (pedido.tipo === 'local' && pedido.mesa ? `Mesa ${pedido.mesa}` : TIPOS[pedido.tipo]?.rotulo ?? pedido.tipo);
 
 /** Apps de entrega: o pedido deles chega pronto e só muda no próprio app (a mesma lista de App\\Integrations\\Plataformas). */
-export const PLATAFORMAS = { ifood: 'iFood' };
+export const PLATAFORMAS = { ifood: 'iFood', '99food': '99Food' };
 export const ORIGENS = { cardapio: 'Cardápio', whatsapp: 'WhatsApp', balcao: 'Salão', ...PLATAFORMAS };
 export const PAGAMENTOS = { pix: 'Pix', cartao: 'Cartão', dinheiro: 'Dinheiro', caixa: 'Na conta' };
 /** Cartão: crédito ou débito (a maquininha precisa saber). */

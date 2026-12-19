@@ -3,10 +3,11 @@ declare(strict_types=1);
 
 namespace App\Integrations;
 
+use App\Integrations\Food99\Food99;
 use App\Integrations\Ifood\Ifood;
 
 /**
- * Plataformas de pedido (iFood e, depois, 99Food): o único lugar que o resto do sistema consulta para saber se um pedido
+ * Plataformas de pedido (iFood e 99Food): o único lugar que o resto do sistema consulta para saber se um pedido
  * veio de um app de entrega. Comanda, entregas, Kanban e edição leem o bloco "plataforma" do pedido, nunca a origem direto.
  *
  * O bloco "plataforma" tem a mesma forma em todas as plataformas:
@@ -17,7 +18,7 @@ use App\Integrations\Ifood\Ifood;
 final class Plataformas
 {
     /** origem do pedido => nome que a equipe vê */
-    public const NOMES = ['ifood' => 'iFood'];
+    public const NOMES = ['ifood' => 'iFood', '99food' => '99Food'];
 
     public static function eDePlataforma(array $pedido): bool
     {
@@ -53,6 +54,9 @@ final class Plataformas
             $blocos[$id] = ['nome' => self::NOMES['ifood'], 'entrega_da_plataforma' => ($b['entregue_por'] ?? '') === 'IFOOD',
                 'prazo_confirmacao_min' => Ifood::PRAZO_CONFIRMACAO_MIN] + $b;
         }
+        foreach (Food99::dadosDosPedidos($porOrigem['99food'] ?? []) as $id => $b) {
+            $blocos[$id] = ['nome' => self::NOMES['99food']] + $b;
+        }
         return $blocos;
     }
 
@@ -61,6 +65,7 @@ final class Plataformas
     {
         match ($pedido['origem'] ?? '') {
             'ifood' => (new Ifood())->statusMudou($pedido, $para, $motivo, $codigoCancelamento),
+            '99food' => (new Food99())->statusMudou($pedido, $para, $motivo, $codigoCancelamento),
             default => null,
         };
     }

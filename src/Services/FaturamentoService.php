@@ -19,7 +19,7 @@ use App\Repositories\PedidoRepository;
  */
 final class FaturamentoService
 {
-    public const CANAIS = ['cardapio' => 'Cardápio digital', 'whatsapp' => 'WhatsApp', 'ifood' => 'iFood', 'balcao' => 'Balcão', 'salao' => 'Salão'];
+    public const CANAIS = ['cardapio' => 'Cardápio digital', 'whatsapp' => 'WhatsApp', 'ifood' => 'iFood', '99food' => '99Food', 'balcao' => 'Balcão', 'salao' => 'Salão'];
     public const PAGAMENTOS = ['pix' => 'Pix', 'cartao' => 'Cartão', 'dinheiro' => 'Dinheiro'];
     public const DIAS = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
     private const POR_PAGINA = 30;

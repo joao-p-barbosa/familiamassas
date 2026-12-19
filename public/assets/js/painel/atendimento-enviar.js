@@ -148,7 +148,7 @@ async function salvarEdicao() {
     }
     if (['total_mudou', 'esgotado', 'item_removido', 'montagem_invalida'].includes(erro.codigo)) await recarregarCardapio().catch(() => {});
     mostrarErroDoEnvio(Object.keys(erro.campos ?? {}).length ? Object.values(erro.campos).join(' ') : erro.message);
-    if (['pedido_encerrado', 'conta_encerrada', 'pedido_ifood', 'item_cancelado'].includes(erro.codigo)) {
+    if (['pedido_encerrado', 'conta_encerrada', 'pedido_ifood', 'pedido_99food', 'item_cancelado'].includes(erro.codigo)) {
       botao.replaceWith(Object.assign(document.createElement('a'), { className: 'botao botao--g botao--bloco', href: '/painel/pedidos', textContent: 'Voltar aos pedidos' }));
     }
   }
