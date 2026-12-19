@@ -8,11 +8,15 @@ Branch: `testes`. Pesquisa feita em 2026-12-18. Plano aprovado em 2026-12-18.
 |---|---|
 | 1. Terreno comum | **Feita** (D165): `App\Integrations\Plataformas` e o bloco `pedido.plataforma`. |
 | 2. Banco | **Feita** (D166): migração 025. Testada no SQLite (PHP 8.5 e 8.3) e no Postgres 18 local: regras 736, integrações 164 e migração 12. |
-| 3. Cliente da API e webhook | **Próxima.** Começar por `src/Integrations/Food99/Food99Api.php` e `POST /webhook/99food`. |
-| 4 a 7 | Não começadas. |
+| 3. Cliente da API e webhook | **Feita** (D169): `Food99Api`, `Food99` (token e webhook) e `POST /webhook/99food`. Testada no SQLite (regras 755, integrações 191) e no Postgres 18 local (739 e 191); a rota foi conferida com `curl` num servidor local. |
+| 4. Pedido no Kanban | **Próxima.** |
+| 5 a 7 | Não começadas. |
 
-Para retomar a Etapa 3:
-- Credenciais: chaves de configuração `food99_app_id` e `food99_app_secret`, com o secret cifrado (`Segredo`), como no D82. Também podem vir do ambiente, em `FOOD99_APP_ID` e `FOOD99_APP_SECRET` (`config/servicos.php`).
+Para retomar a Etapa 4:
+- Os eventos já chegam gravados em `food99_eventos` com `processado_em` vazio. A Etapa 4 lê essa fila no processo de fundo (`bin/ifood.php`, num `try/catch` separado do iFood), converte o `order_info` e confirma o pedido em menos de 5 minutos.
+- `Food99::token()` devolve o token da loja ou `null`; ação que recebe `errno 10102` chama `Food99::tokenRecusado()` e volta para a fila.
+- `Food99Api` já tem `confirmar`, `pronto`, `saiuParaEntrega`, `entregue`, `cancelar` (motivos em `MOTIVOS_CANCELAMENTO`) e `statusDaLoja`.
+- O `app_shop_id` da loja é `Food99::APP_SHOP_ID_PADRAO` (`familiamassas-1`) até a Etapa 7 ligar a loja de verdade.
 - `Plataformas::NOMES` ainda **não** tem `'99food'`. Ele entra na Etapa 4, junto com `dadosDosPedidos` e `statusMudou`. Entram também as listas de origem fora do `Plataformas`:
   - `AgenteImpressao::ORIGENS`;
   - `FaturamentoService::CANAIS`;
@@ -29,6 +33,7 @@ Para retomar a Etapa 3:
   ```
   - Antes, crie a rede com `docker network create fm-teste-net`.
   - `fm-php-teste` é o PHP 8.3 com as extensões da VPS (`pdo_pgsql`, `gd`, `zip`).
+  - Em `tests/integracoes.php`, a `APP_KEY` precisa estar **dentro** do arquivo que cobre o `.env` (uma linha `APP_KEY=...`), não em `-e`: com a variável de ambiente, o teste "Sem APP_KEY no servidor: não grava o secret" falha (o CI faz igual).
   - Assim, as três suítes no Postgres levam menos de 1 minuto (no Neon, mais de 30).
 - O dono tem acesso de superadministrador ao painel da loja na 99Food (merchant.99app.com). A página de autorização da Etapa 7 só funciona com esse acesso. A conta de desenvolvedor (NDA e qualificação, seção 3) ainda não existe.
 
@@ -220,3 +225,5 @@ Antes de testar, conferir no portal oficial cada item da seção 7.
 - Se existe algo que mantém a loja aberta, como o polling do iFood. A cópia não mostra nenhum.
 - Conflito na documentação: o app da loja precisa ou não ficar ligado no modo "B-App & OpenAPI"?
 - Formato do webhook `shopStatus`.
+- Exemplo do `sign` das chamadas: o md5 que a documentação imprime (`d471c1f8...`) não é o md5 do texto que ela mesma monta. O código segue o texto; conferir com a 99Food antes de enviar `sign`.
+- O exemplo do `orderNew` tem vírgulas faltando e um item quebrado; a versão corrigida está em `tests/fixtures/99food/orderNew.json`.

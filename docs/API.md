@@ -226,3 +226,10 @@ O PHP fala com o Node em `POST http://127.0.0.1:3001/enviar` (`{telefone, texto}
 - **`acompanhar`** → status do último pedido em andamento do telefone e o link `/pedido/{codigo}`; sem pedido: botões `pedir` e `atendente`.
 - **`atendente`** → modo humano por `whatsapp_humano_horas` (padrão 2 h): o bot fica em silêncio e a conversa aparece na caixa de entrada do painel.
 - **Avisos de status** (só pedidos com `origem = whatsapp`, D58): "Recebemos seu pedido #N" (total, previsão e link), "em preparo", "pronto", "saiu para entrega", "esperando você no balcão", "concluído", "cancelado" (com o motivo). Dentro da janela de 24 h vai texto; fora dela, o template `WHATSAPP_MODELO_STATUS` (padrão `atualizacao_pedido`, parâmetros `{{1}}` número e `{{2}}` status).
+
+## 99Food (D169, `docs/99FOOD.md`)
+
+### Webhook da 99Food (sem sessão)
+| Método e rota | O que faz |
+|---|---|
+| `POST /webhook/99food` | Todos os eventos da 99Food (`orderNew`, `orderCancel`, `shopStatus`...), no endereço cadastrado como "Callback address" do aplicativo. Exige `didi-header-sign: <md5(corpo cru . App Secret)>`; errada, ausente ou sem `FOOD99_APP_SECRET` configurado → `401 {"errno":401,"errmsg":"invalid sign"}` e nada é gravado. Certa → grava o evento em `food99_eventos` (id = sha256 do corpo; o mesmo corpo de novo não vira outra linha) e responde `200 {"errno":0,"errmsg":"ok"}` na hora; o processamento é a Etapa 4. Banco fora do ar → `500 {"errno":1}` (a 99Food reenvia). Corpo acima de 1 MB → `413`. |

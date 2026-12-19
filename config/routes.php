@@ -13,6 +13,7 @@ use App\Controllers\AdminUsuarioController;
 use App\Controllers\CentralController;
 use App\Controllers\EntregadorController;
 use App\Controllers\FaturamentoController;
+use App\Controllers\Food99Controller;
 use App\Controllers\IntegracoesController;
 use App\Controllers\PainelController;
 use App\Controllers\PublicoController;
@@ -166,6 +167,10 @@ return static function (Roteador $r): void {
     $r->get('/api/admin/whatsapp/conversa', $whatsapp->conversa(...));
     $r->post('/api/admin/whatsapp/conversas/{telefone}/responder', $whatsapp->responder(...));
     $r->post('/api/admin/whatsapp/conversas/{telefone}/bot', $whatsapp->devolverAoBot(...));
+
+    // ---------- 99Food (D169) ----------
+    // Webhook da 99Food: sem sessão; vale a assinatura didi-header-sign (md5 do corpo cru + App Secret).
+    $r->post('/webhook/99food', (new Food99Controller())->webhook(...));
 
     // ---------- iFood (D76 a D78) ----------
     $integracoes = new IntegracoesController();

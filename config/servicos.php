@@ -1,5 +1,5 @@
 <?php
-// Serviços externos: WhatsApp, conector por QR code, IA (OpenRouter), iFood, Google Maps e OSRM (a linha da rota).
+// Serviços externos: WhatsApp, conector por QR code, IA (OpenRouter), iFood, 99Food, Google Maps e OSRM (a linha da rota).
 // Lido por App\Core\Config::get('servicos.<grupo>.<chave>').
 declare(strict_types=1);
 
@@ -29,6 +29,11 @@ return [
         'client_secret' => Env::get('IFOOD_CLIENT_SECRET'),
         'tipo_app' => Env::get('IFOOD_TIPO_APP'),             // "centralizado" ou "distribuido"; vazio: o que a tela iFood gravou
         'base_url' => Env::get('IFOOD_BASE_URL'),             // vazio: App\Integrations\Ifood\IfoodApi::URL
+    ],
+    'food99' => [
+        'app_id' => Env::get('FOOD99_APP_ID'),
+        'app_secret' => Env::get('FOOD99_APP_SECRET'),
+        'base_url' => Env::get('FOOD99_BASE_URL'),            // vazio: App\Integrations\Food99\Food99Api::URL
     ],
     'google_maps' => [
         'api_key' => Env::get('GOOGLE_MAPS_API_KEY'),         // vazio: busca de endereço pelo OpenStreetMap

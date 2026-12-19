@@ -16,6 +16,8 @@ set_exception_handler(static function (Throwable $e): void {
 
 use App\Core\Banco;
 use App\Core\Env;
+use App\Integrations\Food99\Food99;
+use App\Integrations\Food99\Food99Api;
 use App\Integrations\Ifood\Ifood;
 use App\Integrations\Ifood\IfoodApi;
 use App\Integrations\Impressao\AgenteImpressao;
@@ -722,6 +724,199 @@ conferir('Instalador (D90): leva o driver da QIA-8388 (inf, catálogo assinado e
     $listaZip, str_contains($cmd, "Add-Printer -Name 'QIA-8388' -DriverName 'LABEL'"), str_contains($cmd, '-Verb RunAs'),
 ], [['LABELCORE.DLL', 'LABELUI.DLL', 'LabelPrinter.GPD', 'LabelPrinter.INI', 'labelprinter.inf', 'printer.cat'], true, true]);
 $agente->revogar();
+
+// ---------- 99Food: cliente da API e webhook (Etapa 3, D169) ----------
+echo "\n99FOOD: CLIENTE DA API\n";
+$chamadas99 = [];
+$respostas99 = [];
+$transporte99 = static function (string $metodo, string $url, array $cabecalhos, ?string $corpo) use (&$chamadas99, &$respostas99): array {
+    $caminho = (string) parse_url($url, PHP_URL_PATH);
+    parse_str((string) parse_url($url, PHP_URL_QUERY), $consulta);
+    $chamadas99[] = ['metodo' => $metodo, 'caminho' => $caminho, 'consulta' => $consulta, 'corpo' => $corpo, 'cabecalhos' => $cabecalhos];
+    foreach ($respostas99 as $padrao => $resposta) {
+        if (preg_match($padrao, $caminho) === 1) {
+            return $resposta($corpo);
+        }
+    }
+    return ['status' => 200, 'corpo' => '{"errno":0,"errmsg":"ok","requestId":"req-padrao","time":1,"data":true}', 'erro' => null];
+};
+$resposta99 = static fn (int $errno, mixed $dados = null, string $msg = 'ok'): array => ['status' => 200, 'corpo' => (string) json_encode(['errno' => $errno, 'errmsg' => $msg, 'requestId' => 'req-' . $errno, 'time' => 1, 'data' => $dados]), 'erro' => null];
+Food99Api::trocarTransportePadrao($transporte99);
+$api99 = new Food99Api($transporte99);
+$food99 = new Food99($api99);
+$cfg99 = new ConfigRepository();
+$liberarLimites99 = static function () use ($cfg99): void {
+    $cfg99->salvar(['food99_chamou_token' => '0', 'food99_chamou_renovar_token' => '0', 'food99_chamou_status_loja' => '0', 'food99_token_espera_ate' => '0']);
+};
+
+conferir('Assinatura das chamadas: tira vazios, ordena pela tabela ASCII e põe o secret no fim (exemplo da documentação)',
+    Food99Api::textoDaAssinatura(['app_id' => 12345, 'page_size' => 30, 'page_no' => 1, 'timestamp' => 1623814795, 'vazio' => ''], '87b69bab1a1548c1516189a5fb75e705'),
+    'app_id=12345&page_no=1&page_size=30&timestamp=162381479587b69bab1a1548c1516189a5fb75e705');
+conferir('Assinatura: lista vira "Array" (como no PHP da 99Food) e o sign é o md5 do texto', [
+    Food99Api::textoDaAssinatura(['shop_infos' => [1, 2], 'b' => 'x'], 'S'), Food99Api::assinar(['a' => '1'], 'S'),
+], ['b=x&shop_infos=ArrayS', md5('a=1S')]);
+conferir('Webhook: didi-header-sign = md5(corpo cru . secret); maiúscula aceita; errado, vazio ou sem secret recusa', [
+    Food99Api::assinaturaValida('12', '202cb962ac59075b964b07152d234b70', '3'),
+    Food99Api::assinaturaValida('12', '202CB962AC59075B964B07152D234B70', '3'),
+    Food99Api::assinaturaValida('12 ', '202cb962ac59075b964b07152d234b70', '3'),
+    Food99Api::assinaturaValida('12', '', '3'),
+    Food99Api::assinaturaValida('', md5(''), ''),
+], [true, true, false, false, false]);
+$exemplo99 = (string) file_get_contents(__DIR__ . '/fixtures/99food/orderNew.json');
+$lido99 = Food99Api::lerJson($exemplo99);
+conferir('JSON: ids de 64 bits sem perder dígitos (o exemplo da documentação e um acima do inteiro do PHP)', [
+    (string) $lido99['data']['order_info']['order_id'], (string) $lido99['app_id'],
+    Food99Api::lerJson('{"order_id":18446744073709551615}')['order_id'], $lido99['data']['order_info']['receive_address']['poi_lat'],
+], ['1152921547153933576', '5764607584567296012', '18446744073709551615', -19.9440597]);
+
+// Credenciais: ambiente primeiro; depois a tela (secret cifrado); sem nada, nenhuma.
+Env::definir('FOOD99_APP_ID', '');
+Env::definir('FOOD99_APP_SECRET', '');
+conferir('Sem credenciais: não configurada e o token nem é pedido', [Food99Api::credenciais()['origem'], Food99Api::configurada(), $food99->token(), count($chamadas99)], ['nenhuma', false, null, 0]);
+$cfg99->salvar(['food99_app_id' => '9999', 'food99_app_secret' => App\Core\Segredo::cifrar('segredo-do-painel-99')]);
+conferir('Credenciais da tela: o secret é decifrado', [Food99Api::credenciais()['origem'], Food99Api::credenciais()['secret']], ['painel', 'segredo-do-painel-99']);
+Env::definir('FOOD99_APP_ID', '1152921557674426642');
+Env::definir('FOOD99_APP_SECRET', 'segredo-99-que-nao-pode-vazar');
+conferir('Credenciais do ambiente valem primeiro', [Food99Api::credenciais()['origem'], Food99Api::credenciais()['id']], ['ambiente', '1152921557674426642']);
+
+// Token da loja.
+$expira99 = time() + 7200;
+$respostas99 = ['#/authtoken/get$#' => static fn (): array => $resposta99(0, ['app_id' => 1152921557674426642, 'app_shop_id' => Food99::APP_SHOP_ID_PADRAO, 'auth_token' => 'TOKEN-LOJA-1', 'token_expiration_time' => $expira99])];
+$chamadas99 = [];
+$liberarLimites99();
+$t1 = $food99->token();
+$t2 = $food99->token();
+$c99 = $food99->conexao();
+conferir('Token: GET com app_id, app_secret e app_shop_id na URL; guardado com a validade; a segunda vez não chama a 99Food', [
+    $t1, $t2, count($chamadas99), $chamadas99[0]['metodo'] . ' ' . $chamadas99[0]['caminho'], $chamadas99[0]['consulta'],
+    $c99['estado'], $c99['token_expira_em'], $c99['app_shop_id'],
+], ['TOKEN-LOJA-1', 'TOKEN-LOJA-1', 1, 'GET /v1/auth/authtoken/get',
+    ['app_id' => '1152921557674426642', 'app_secret' => 'segredo-99-que-nao-pode-vazar', 'app_shop_id' => Food99::APP_SHOP_ID_PADRAO],
+    'conectado', gmdate('Y-m-d H:i:s', $expira99), Food99::APP_SHOP_ID_PADRAO]);
+
+// Vencido: o get responde 10102 → renova; o get seguinte só depois de 30 s (limite), e aí vem o token novo.
+$food99->tokenRecusado();
+$respostas99 = [
+    '#/authtoken/get$#' => static fn (): array => $resposta99(10102, null, 'auth_token expired'),
+    '#/authtoken/refresh$#' => static fn (): array => $resposta99(0, true),
+];
+$chamadas99 = [];
+$liberarLimites99();
+$t3 = $food99->token();
+$t4 = $food99->token();
+conferir('Token vencido (10102): pede a renovação e não chama o get de novo antes de 30 s', [
+    $t3, $t4, array_map(static fn (array $c): string => $c['caminho'], $chamadas99),
+], [null, null, ['/v1/auth/authtoken/get', '/v1/auth/authtoken/refresh']]);
+$respostas99 = ['#/authtoken/get$#' => static fn (): array => $resposta99(0, ['auth_token' => 'TOKEN-LOJA-2', 'token_expiration_time' => $expira99])];
+$cfg99->salvar(['food99_chamou_token' => (string) (time() - 31)]);
+conferir('30 s depois o get traz o token novo', $food99->token(), 'TOKEN-LOJA-2');
+
+$food99->tokenRecusado();
+$respostas99 = ['#/authtoken/get$#' => static fn (): array => $resposta99(14106, null, 'app_secret is wrong')];
+$chamadas99 = [];
+$liberarLimites99();
+$t5 = $food99->token();
+$c99 = $food99->conexao();
+$t6 = $food99->token();
+conferir('Secret errado (14106): erro legível, sem o secret; estado "erro"; espera 2 minutos para tentar de novo', [
+    $t5, $c99['estado'], str_contains((string) $c99['ultimo_erro'], 'App Secret'), str_contains((string) $c99['ultimo_erro'], 'req-14106'),
+    str_contains((string) $c99['ultimo_erro'], 'segredo-99'), $t6, count($chamadas99),
+], [null, 'erro', true, true, false, null, 1]);
+$noBanco99 = json_encode([$food99->conexao(), $cfg99->todas()]);
+conferir('O secret do ambiente não fica no banco', str_contains((string) $noBanco99, 'segredo-99-que-nao-pode-vazar'), false);
+
+// Ações do pedido.
+$respostas99 = [];
+$chamadas99 = [];
+$r99 = $api99->confirmar('TOKEN-LOJA-2', '5764607801871631353');
+conferir('Confirmar: POST JSON com o order_id como número (64 bits inteiro) e o requestId guardado', [
+    $r99['ok'], $r99['request_id'], $chamadas99[0]['caminho'], $chamadas99[0]['corpo'], in_array('Content-Type: application/json', $chamadas99[0]['cabecalhos'], true),
+], [true, 'req-padrao', '/v1/order/order/confirm', '{"auth_token":"TOKEN-LOJA-2","order_id":5764607801871631353}', true]);
+$chamadas99 = [];
+$api99->pronto('T', '1');
+$api99->entregue('T', '2');
+$api99->cancelar('T', '3', 1030);
+$api99->cancelar('T', '4', 1080, 'Cliente ligou desistindo');
+$api99->saiuParaEntrega('T', '5', ['nome' => 'Carlos  da Silva', 'telefone' => '(11) 98888-7777'], 1737900000, 1737903600);
+conferir('Pronto, entregue, cancelar e saiu: caminhos e corpos', array_map(static fn (array $c): string => $c['caminho'] . ' ' . $c['corpo'], $chamadas99), [
+    '/v1/order/order/ready {"auth_token":"T","order_id":1}',
+    '/v1/order/order/delivered {"auth_token":"T","order_id":2}',
+    '/v1/order/order/cancel {"auth_token":"T","order_id":3,"reason_id":1030}',
+    '/v1/order/order/cancel {"auth_token":"T","order_id":4,"reason_id":1080,"reason":"Cliente ligou desistindo"}',
+    '/v1/order/selfdelivery/dispatch {"auth_token":"T","order_id":5,"courier_info":{"courier_name":"Carlos da Silva","courier_first_name":"Carlos","courier_last_name":"da Silva","courier_phone_code":"+55","courier_phone":"11988887777"},"limit_time":{"pickup_time":1737900000,"delivery_time":1737903600}}',
+]);
+$chamadas99 = [];
+$recusas99 = [
+    $api99->confirmar('T', '12abc')['erro'], $api99->cancelar('T', '1', 9999)['ok'], $api99->cancelar('T', '1', 1080, '  ')['erro'],
+    $api99->saiuParaEntrega('T', '1', ['nome' => '', 'telefone' => '1'], 1, 2)['ok'],
+];
+conferir('Recusado antes de chamar: id que não é número, motivo fora da lista, "Outro motivo" sem texto e entregador sem nome', [$recusas99, count($chamadas99)], [
+    ['Número de pedido da 99Food inválido.', false, 'Para "Outro motivo", escreva o motivo do cancelamento.', false], 0,
+]);
+$respostas99 = ['#/order/confirm$#' => static fn (): array => $resposta99(10002, null, 'order_id invalid')];
+$r99 = $api99->confirmar('T', '7');
+conferir('errno diferente de 0 com HTTP 200 é falha, com a mensagem e o requestId', [$r99['ok'], $r99['errno'], $r99['erro'], $r99['request_id']], [false, 10002, 'A 99Food recusou os dados enviados (10002): order_id invalid', 'req-10002']);
+$respostas99 = ['#/order/ready$#' => static fn (): array => ['status' => 502, 'corpo' => '<html>Bad gateway</html>', 'erro' => null]];
+$r99 = $api99->pronto('T', '7');
+$respostas99 = ['#/order/ready$#' => static fn (): array => ['status' => 0, 'corpo' => '', 'erro' => 'Could not resolve host: openapi.99food.com']];
+$r99b = $api99->pronto('T', '7');
+conferir('HTML de erro e queda de rede viram falha legível', [$r99['ok'], $r99['erro'], $r99b['ok'], $r99b['erro']], [
+    false, 'A 99Food está com instabilidade (502). Tenta de novo sozinho.', false, 'Sem conexão com a 99Food: Could not resolve host: openapi.99food.com',
+]);
+$respostas99 = [];
+$chamadas99 = [];
+$inicio99 = microtime(true);
+for ($i = 0; $i < 3; $i++) {
+    $api99->pronto('T', (string) $i);
+}
+conferir('Limite de 5 por segundo: 3 "pronto" seguidos levam pelo menos 400 ms', microtime(true) - $inicio99 >= 0.39, true);
+$liberarLimites99();
+$chamadas99 = [];
+$s1 = $api99->statusDaLoja('T', ['store_status' => 3, 'pause_time' => 1, 'pause_reason_code' => 1002]);
+$s2 = $api99->statusDaLoja('T', ['store_status' => 1]);
+conferir('Status da loja: no máximo 1 por minuto (a segunda nem sai)', [$s1['ok'], $s2['ok'], $s2['limitado'], count($chamadas99), $chamadas99[0]['corpo']], [
+    true, false, true, 1, '{"auth_token":"T","store_status":3,"pause_time":1,"pause_reason_code":1002}',
+]);
+
+echo "\n99FOOD: WEBHOOK\n";
+$segredo99 = 'segredo-99-que-nao-pode-vazar';
+$eventos99 = static fn (): array => App\Core\Banco::conexao()->query('SELECT id, tipo, food99_pedido, processado_em, resultado FROM food99_eventos ORDER BY recebido_em, id')->fetchAll();
+$w = $food99->receberWebhook($exemplo99, md5($exemplo99 . 'outro-secret'));
+conferir('Assinatura errada: 401 e nada gravado', [$w['status'], $w['corpo']['errno'], count($eventos99())], [401, 401, 0]);
+$w = $food99->receberWebhook($exemplo99, '');
+conferir('Sem assinatura: 401 e nada gravado', [$w['status'], count($eventos99())], [401, 0]);
+$w = $food99->receberWebhook($exemplo99, md5($exemplo99 . $segredo99));
+$lista99 = $eventos99();
+conferir('orderNew assinado: 200 {"errno":0,"errmsg":"ok"}, gravado com o pedido de 64 bits e esperando a Etapa 4', [
+    $w['status'], $w['corpo'], $w['repetido'], count($lista99), $lista99[0]['id'], $lista99[0]['tipo'], $lista99[0]['food99_pedido'], $lista99[0]['processado_em'],
+], [200, ['errno' => 0, 'errmsg' => 'ok'], false, 1, hash('sha256', $exemplo99), 'orderNew', '1152921547153933576', null]);
+conferir('O último webhook fica registrado na conexão', $food99->conexao()['ultimo_webhook_em'] !== null, true);
+$w = $food99->receberWebhook($exemplo99, md5($exemplo99 . $segredo99));
+conferir('O mesmo corpo de novo (reenvio): 200 errno 0, marcado repetido, sem segunda linha', [$w['status'], $w['corpo']['errno'], $w['repetido'], count($eventos99())], [200, 0, true, 1]);
+$cancel99 = '{"app_id":123,"app_shop_id":"xxx","type":"orderCancel","timestamp":1592970557,"data":{"order_id":5764607801871630353}}';
+$loja99 = '{"app_id":123,"app_shop_id":"xxx","type":"shopStatus","timestamp":1592970557,"data":{"biz_status":1}}';
+$imagem99 = '{"app_id":5764607549658103825,"type":"imageAuditStatus","timestamp":1608191929,"data":[{"head_img":"x","app_item_id_list":["023504_item"]}]}';
+$quebrado99 = 'isto não é json';
+foreach ([$cancel99, $loja99, $imagem99, $quebrado99] as $corpo99) {
+    $food99->receberWebhook($corpo99, md5($corpo99 . $segredo99));
+}
+$porTipo99 = [];
+foreach ($eventos99() as $e) {
+    $porTipo99[$e['tipo']] = $e['food99_pedido'];
+}
+ksort($porTipo99);
+conferir('Outros tipos (cancelamento, loja, lista em "data" e corpo que não é JSON) são gravados e respondidos com errno 0', $porTipo99, [
+    'desconhecido' => '', 'imageAuditStatus' => '', 'orderCancel' => '5764607801871630353', 'orderNew' => '1152921547153933576', 'shopStatus' => '',
+]);
+Env::definir('FOOD99_APP_SECRET', '');
+$cfg99->salvar(['food99_app_secret' => '']);
+$w = $food99->receberWebhook($cancel99 . ' ', md5($cancel99 . ' '));
+conferir('Sem App Secret configurado: todo webhook é recusado (401), mesmo com o md5 só do corpo', [$w['status'], count($eventos99())], [401, 5]);
+$rotas99 = (string) file_get_contents(dirname(__DIR__) . '/config/routes.php');
+conferir('A rota POST /webhook/99food existe', str_contains($rotas99, "\$r->post('/webhook/99food'"), true);
+Env::definir('FOOD99_APP_ID', '');
+$cfg99->salvar(['food99_app_id' => '']);
+Food99Api::trocarTransportePadrao(null);
 
 echo "\nOS DOIS ESQUEMAS TÊM AS TABELAS NOVAS\n";
 foreach (['schema.sqlite.sql', 'schema.pgsql.sql'] as $arquivo) {
