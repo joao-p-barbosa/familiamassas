@@ -13,7 +13,7 @@ import { api } from '../shared/api.js';
 import { avisar } from '../shared/avisos.js';
 import { FLUXOS, STATUS, ACAO_PARA, TIPOS, ORIGENS, PAGAMENTOS, rotuloDoPagamento, encerrado, proximaEtapa, resumoMontagem, rotuloDoTipo, podeEditar, comOEntregador, comArtigo } from '../shared/pedido.js';
 import { segundosDeProducao, minutosDe, faixaDeTempo, emProducao } from '../shared/tempo.js';
-import { ehAdmin, recipienteDaTela } from './casca.js';
+import { ehAdmin, recipienteDaTela, telas } from './casca.js';
 import { fonte, ouvir, recemChegados, imprimirPendentes } from './servicos.js';
 import { ferramentasHtml, ligarFerramentas, atualizarConexao } from './ferramentas.js';
 import { abrirDetalhe, pedirMovimento, SELO_STATUS } from './detalhe.js';
@@ -236,8 +236,18 @@ function linhasDeItens(p) {
 /** D167: a entrega da loja pronta ou na rua anda pelo app do entregador (sem botão, sem arrastar). */
 const doEntregador = (p) => comOEntregador(p, fonte.entregadores.length > 0);
 
+/**
+ * D181: o telefone do cliente para o botão de WhatsApp (abre a conversa no CRM). Só para quem abre o CRM; pedido do iFood e da
+ * 99Food fica de fora (o telefone delas é um número de atendimento da plataforma, não o do cliente).
+ */
+function whatsappDoCliente(p) {
+  const digitos = String(p.cliente_telefone ?? '').replace(/\D/g, '');
+  return telas.crm && !p.plataforma && digitos.length >= 10 && digitos.length <= 13 ? digitos : null;
+}
+
 function cartaoHtml(p) {
   const salao = doSalao(p);
+  const zap = whatsappDoCliente(p);
   const comEntregador = doEntregador(p);
   const proxima = comEntregador ? null : proximaEtapa(p);
   // Pedido do salão servido com a conta aberta: a ação que falta é fechar a conta.
@@ -276,8 +286,9 @@ function cartaoHtml(p) {
       ${proxima ? `<button type="button" class="botao botao--bloco cartao-pedido__avancar" data-avancar="${proxima}">${ACAO_PARA[proxima]}${icone('seta-dir', 18)}</button>` : ''}
       ${comEntregador ? `<p class="cartao-pedido__entregador">${icone('moto', 18)}<span>${p.status === 'pronto' ? 'Sai pelo app do entregador' : 'Na rua com o entregador'}</span></p>` : ''}
       ${fecharConta ? `<button type="button" class="botao botao--bloco cartao-pedido__avancar" data-conta-fechar>Fechar conta${icone('check', 18)}</button>` : ''}
-      ${(salao && p.atendimento_id) || (podeEditar(p) && !comEntregador) ? `
+      ${(salao && p.atendimento_id) || (podeEditar(p) && !comEntregador) || zap ? `
         <div class="cartao-pedido__conta">
+          ${zap ? `<a class="botao botao--secundario botao--p" href="/painel/crm?telefone=${zap}" aria-label="Abrir a conversa de ${esc(p.cliente_nome)} no WhatsApp (CRM)">${icone('conversa', 16)}WhatsApp</a>` : ''}
           ${podeEditar(p) && !comEntregador ? `<button type="button" class="botao botao--secundario botao--p" data-editar aria-label="Editar o pedido ${p.id}">${icone('editar', 16)}Editar</button>` : ''}
           ${salao && p.atendimento_id ? '<button type="button" class="botao botao--secundario botao--p" data-conta-ver>Ver conta</button>' : ''}
           ${salao && p.atendimento_id && p.conta_aberta ? `<button type="button" class="botao botao--secundario botao--p" data-conta-adicionar>${icone('mais', 16)}Produtos</button>` : ''}

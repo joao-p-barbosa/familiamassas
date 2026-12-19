@@ -1,6 +1,6 @@
 // iFood (D76 a D78): conectar a loja, ver se o polling está em dia, os últimos pedidos que vieram do app e o que falhou ao
-// devolver uma etapa. Sem credenciais, a tela fica no modo simulado: um botão cria um pedido no formato do iFood, que passa pelo
-// mesmo caminho de um pedido real (entra no Kanban, é confirmado e impresso). Só o proprietário abre esta tela.
+// devolver uma etapa. Sem credenciais, a tela mostra só as credenciais do aplicativo, como "desconectado", igual à 99Food
+// (D174, D179). Só o proprietário abre esta tela.
 // Nenhum token nem credencial chega aqui.
 import { $, esc, delegar } from '../shared/dom.js';
 import { icone } from '../shared/icones.js';
@@ -21,17 +21,6 @@ let editando = false;   // o dono está digitando nas credenciais: a atualizaç�
 
 function estadoHtml(s) {
   const item = (ok, texto) => `<li ${ok ? 'data-ok' : ''}><span class="checagem__marca">${icone(ok ? 'check' : 'menos', 14)}</span><span>${texto}</span></li>`;
-  if (s.modo === 'simulado') {
-    return `
-      <section class="bloco">
-        <h2 class="bloco__titulo">Modo simulado <span class="selo selo--alerta">sem iFood de verdade</span></h2>
-        <p class="bloco__nota">${icone('info', 16)}<span>Faltam o Client ID e o Client Secret do aplicativo (você os recebe ao criar o aplicativo no Portal do Desenvolvedor do iFood). Preencha em <strong>Credenciais do aplicativo</strong>, logo abaixo. Enquanto isso, use os botões de pedido de teste mais adiante: o pedido entra no Kanban com origem iFood, é confirmado e sai na impressora como um pedido real.</span></p>
-        <ul class="checagem">
-          ${item(false, 'Credenciais do aplicativo (preencha abaixo)')}
-          ${item(false, 'Loja autorizada no Portal do Parceiro')}
-        </ul>
-      </section>`;
-  }
   const conectado = s.estado === 'conectado';
   const selo = conectado ? (s.polling_atrasado ? '<span class="selo selo--alerta">sem polling recente</span>' : '<span class="selo selo--sucesso">recebendo pedidos</span>')
     : s.estado === 'aguardando_codigo' ? '<span class="selo selo--alerta">aguardando autorização</span>'
@@ -93,8 +82,8 @@ function credenciaisHtml(s) {
   }
   return `
     <section class="bloco">
-      <h2 class="bloco__titulo">Credenciais do aplicativo ${c.secret_ilegivel ? '<span class="selo selo--perigo">secret ilegível</span>' : c.secret_salvo && c.client_id ? '<span class="selo selo--sucesso">salvas</span>' : '<span class="selo selo--alerta">não preenchidas</span>'}</h2>
-      <p class="bloco__nota">${icone('info', 16)}<span>No <a href="https://developer.ifood.com.br" target="_blank" rel="noopener">Portal do Desenvolvedor do iFood</a>, em <strong>Meus Apps</strong>, copie (ou crie o aplicativo e copie) e copie o <strong>Client ID</strong> e o <strong>Client Secret</strong>. O secret é guardado cifrado e nunca volta para esta tela.</span></p>
+      <h2 class="bloco__titulo">Credenciais do aplicativo ${c.secret_ilegivel ? '<span class="selo selo--perigo">secret ilegível</span>' : c.secret_salvo && c.client_id ? '<span class="selo selo--sucesso">salvas</span>' : '<span class="selo selo--perigo">desconectado</span>'}</h2>
+      <p class="bloco__nota">${icone('info', 16)}<span>No <a href="https://developer.ifood.com.br" target="_blank" rel="noopener">Portal do Desenvolvedor do iFood</a>, em <strong>Meus Apps</strong>, copie o <strong>Client ID</strong> e o <strong>Client Secret</strong> do aplicativo (se ainda não existe, crie antes). O secret é guardado cifrado e nunca volta para esta tela.</span></p>
       ${c.app_key_ok ? '' : `<p class="detalhe__obs">${icone('alerta', 18)}<span>O servidor está sem <strong>APP_KEY</strong>, que protege o Client Secret. Defina a variável APP_KEY na Render antes de salvar.</span></p>`}
       ${c.secret_ilegivel ? `<p class="detalhe__obs">${icone('alerta', 18)}<span>O Client Secret salvo não abre mais (a APP_KEY do servidor mudou). Digite o secret de novo.</span></p>` : ''}
       <form class="config" id="form-credenciais" novalidate autocomplete="off">
@@ -181,11 +170,12 @@ function desenhar(s) {
   conteudo.innerHTML = `
     <div class="cabecalho-tela"><h1 class="cabecalho-tela__titulo">iFood</h1></div>
     <div class="config">
-      ${estadoHtml(s)}
-      ${credenciaisHtml(s)}
-      ${ajustesHtml(s)}
-      ${testeHtml(s)}
-      ${ultimosHtml(s)}
+      ${s.modo === 'simulado' ? credenciaisHtml(s) : `
+        ${estadoHtml(s)}
+        ${credenciaisHtml(s)}
+        ${ajustesHtml(s)}
+        ${testeHtml(s)}
+        ${ultimosHtml(s)}`}
     </div>`;
 }
 

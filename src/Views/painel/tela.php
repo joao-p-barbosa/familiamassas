@@ -33,6 +33,7 @@ $icones = [
     'ifood'         => '<path d="M5 8.5h14l-1.2 10.2a1.5 1.5 0 0 1-1.5 1.3H7.7a1.5 1.5 0 0 1-1.5-1.3L5 8.5Z"/><path d="M9 8.5V7a3 3 0 0 1 6 0v1.5"/><path d="M9.5 13.5l2 2 3.5-3.5"/>',
     '99food'        => '<path d="M4 11.5h16a8 8 0 0 1-16 0Z"/><path d="M9.5 3.5c-1 1.2 1 2.3 0 3.5M14.5 3.5c-1 1.2 1 2.3 0 3.5"/>',
     'vendas'        => '<path d="M4 19.5h16"/><path d="M7 16V11M12 16V6.5M17 16v-7"/>',
+    'crm'           => '<path d="M20 11.5a8 8 0 0 1-11.7 7.1L4 20l1.4-4.1A8 8 0 1 1 20 11.5Z"/><path d="M8.5 10h7M8.5 13.5h4.5"/>',
     'fechamento'    => '<rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 9.5h17M8 3.5v3M16 3.5v3"/><path d="m9 14.5 2 2 4-4"/>',
     'impressora'    => '<path d="M7 9V4h10v5"/><rect x="3.5" y="9" width="17" height="8" rx="1.5"/><path d="M7 14h10v6H7z"/>',
     'perfis'        => '<path d="M12 3.5 19 6v5.5c0 4.2-2.9 7.6-7 9-4.1-1.4-7-4.8-7-9V6l7-2.5Z"/><circle cx="12" cy="10" r="2.2"/><path d="M8.5 15.5a3.8 3.8 0 0 1 7 0"/>',
@@ -126,6 +127,10 @@ $inicio = \App\Controllers\PainelController::telaInicial($usuario);
 <!-- Painel lateral (detalhe do pedido, formulários de cadastro) e diálogo de confirmação. -->
 <dialog class="folha folha--lateral" id="folha-lateral" aria-labelledby="folha-lateral-titulo"></dialog>
 <dialog class="folha folha--central" id="folha-dialogo" aria-labelledby="folha-dialogo-titulo"></dialog>
+<!-- Cadastro de usuário (D179): modal com as abas Cadastro e Perfis e permissões. -->
+<dialog class="folha folha--central usuarios__modal" id="folha-usuario" aria-labelledby="folha-usuario-titulo"></dialog>
+<!-- D181: QR code do WhatsApp de uma pessoa da equipe (tela CRM). -->
+<dialog class="folha folha--central" id="folha-crm-qr" aria-labelledby="folha-crm-qr-titulo"></dialog>
 <!-- Mapa para marcar o local do restaurante (Configurações, D99); o mesmo módulo do cardápio (cardapio/mapa.js). -->
 <dialog class="folha folha--cheia folha--central folha--alta folha--mapa" id="folha-mapa" aria-labelledby="mapa-titulo"></dialog>
 

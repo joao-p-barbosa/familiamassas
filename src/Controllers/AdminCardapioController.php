@@ -65,7 +65,7 @@ final class AdminCardapioController
         Resposta::json($this->repo->buscar($recurso, $id));
     }
 
-    /** PATCH .../estado   corpo: {"estado": "disponivel" | "esgotado" | "oculto"}. A atendente só marca esgotado/disponível. */
+    /** PATCH .../estado   corpo: {"estado": "disponivel" | "esgotado" | "oculto"}. Sem o módulo Cardápio, só esgotado/disponível. */
     public function estado(Requisicao $req): void
     {
         $usuario = Sessao::exigir($req, [], true);
@@ -76,8 +76,9 @@ final class AdminCardapioController
         if (!in_array($estado, CardapioRepository::RECURSOS[$recurso]['estados'], true)) {
             throw ErroHttp::validacao(['estado' => 'Estado não aceito para este cadastro.']);
         }
-        if ($usuario['perfil'] !== 'admin' && ($estado === 'oculto' || $atual['estado'] === 'oculto')) {
-            throw new ErroHttp(403, 'sem_permissao', 'Só o administrador oculta ou volta a mostrar itens.');
+        // Do quadro de pedidos a atendente só marca esgotado; quem abre o módulo Cardápio (D180) também oculta.
+        if (!isset(PainelController::telasDe($usuario)['cardapio']) && ($estado === 'oculto' || $atual['estado'] === 'oculto')) {
+            throw new ErroHttp(403, 'sem_permissao', 'Só quem abre o módulo Cardápio oculta ou volta a mostrar itens.');
         }
         $this->repo->atualizar($recurso, $id, ['estado' => $estado]);
         Resposta::json($this->repo->buscar($recurso, $id));

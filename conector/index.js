@@ -17,6 +17,7 @@ const { telefoneDe, textoDe, localDe, segundosDe, audioDe, variantesDoTelefone, 
 const { criarRegistroDeEnviadas, podeSerDaEquipe, criarVigia } = require('./equipe');
 const { criarMedidorDeSilencio } = require('./silencio');
 const { criarVigiaDaEntrada } = require('./entrada');
+const { criarSessaoDaEquipe } = require('./sessao-equipe');
 
 const SEGREDO = process.env.CONECTOR_SEGREDO ?? '';
 const SITE = (process.env.CONECTOR_SITE_URL || `http://127.0.0.1:${process.env.PORT || 10000}`).replace(/\/$/, '');
@@ -87,6 +88,14 @@ async function postarMensagens(mensagens) {
   return false;
 }
 const sinal = () => postar('/api/conector/sinal', { estado, qr: estado === 'aguardando_qr' ? qr : null });
+async function buscar(caminho) {
+  try {
+    const r = await fetch(SITE + caminho, { headers: { 'X-Conector-Segredo': SEGREDO }, signal: AbortSignal.timeout(8000) });
+    return r.ok ? await r.json() : null;
+  } catch {
+    return null;
+  }
+}
 function mudar(novo) {
   if (novo !== estado) console.log(`[conector] ${estado} → ${novo}`);
   estado = novo;
@@ -123,7 +132,8 @@ async function contaDe(telefone) {
 const saida = criarServidor({
   segredo: SEGREDO,
   // Com a entrada presa o envio continua funcionando: os avisos de pedido seguem saindo.
-  conectado: () => (estado === 'conectado' || estado === 'sem_entrada') && sock !== null,
+  conectado: (conta = 0) => (conta > 0 ? Boolean(sessoes.get(conta)?.conectada())
+    : (estado === 'conectado' || estado === 'sem_entrada') && sock !== null),
   // Conectar pelo número de telefone, sem o QR code: o WhatsApp devolve um código de 8 caracteres que a pessoa digita no
   // celular (Aparelhos conectados → Conectar com número de telefone). Só vale enquanto o aparelho espera o pareamento.
   parear: async (telefone) => {
@@ -132,7 +142,14 @@ const saida = criarServidor({
     if (estado !== 'aguardando_qr' || !sock) throw falha(503, 'O conector ainda está iniciando. Tente de novo em alguns segundos.');
     return sock.requestPairingCode(telefone);
   },
-  enviar: async (telefone, texto) => {
+  enviar: async (telefone, texto, conta = 0) => {
+    if (conta > 0) {   // D181: a resposta do CRM sai pelo WhatsApp da pessoa
+      const sessao = sessoes.get(conta);
+      if (!sessao?.conectada()) throw new Error(`a conta ${conta} da equipe está desconectada`);
+      await sessao.enviar(telefone, texto);
+      console.log(`[conector] equipe #${conta}: resposta enviada para ${mascarar(telefone)}`);
+      return null;
+    }
     const enviada = await sock.sendMessage(await contaDe(telefone), { text: texto });
     enviadas.marcar(enviada?.key?.id);
     console.log(`[conector] resposta enviada para ${mascarar(telefone)}`);
@@ -142,15 +159,17 @@ const saida = criarServidor({
 saida.servidor.listen(PORTA, HOST, () => console.log(`[conector] ouvindo em ${HOST}:${PORTA}`));
 
 // ---------- Pareamento guardado ----------
-async function abrirAuth() {
+/** @param {number} conta 0 = o número da loja; senão uma conta da equipe (D181), com o pareamento separado */
+async function abrirAuth(conta = 0) {
   if (process.env.DATABASE_URL) {
     const { Pool } = require('pg');
     const { authNoPostgres } = require('./auth-pg');
     // Conexão direta do Neon (sem "-pooler"), como o PHP faz. Um pool só: abrirAuth roda de novo a cada pareamento apagado.
-    pool ??= new Pool({ connectionString: process.env.DATABASE_URL.replace(/-pooler(?=\.)/, ''), max: 2 });
-    return authNoPostgres(pool);
+    pool ??= new Pool({ connectionString: process.env.DATABASE_URL.replace(/-pooler(?=\.)/, ''), max: 4 });
+    return authNoPostgres(pool, conta > 0 ? `conta:${conta}:` : '');
   }
-  const pasta = process.env.CONECTOR_AUTH_DIR || path.join(__dirname, '.auth');
+  const base = process.env.CONECTOR_AUTH_DIR || path.join(__dirname, '.auth');
+  const pasta = conta > 0 ? `${base}-conta-${conta}` : base;
   const arquivos = await useMultiFileAuthState(pasta);
   return { ...arquivos, limpar: async () => fs.rmSync(pasta, { recursive: true, force: true }) };
 }
@@ -230,7 +249,7 @@ async function conectar() {
       // Sem o código, o log só dizia "desconectado" e não havia como saber por quê (405 = versão recusada, 401 = aparelho
       // desconectado no celular, 428 = o WhatsApp fechou a conexão, 440 = outro conector, 515 = reinício depois do pareamento).
       console.log(`[conector] conexão fechada (código ${codigo ?? '?'}: ${String(u.lastDisconnect?.error?.message ?? '-').slice(0, 80)})`);
-      const descartadas = saida.limparFila();
+      const descartadas = saida.limparFila(0);
       if (descartadas > 0) console.log(`[conector] ${descartadas} mensagem(ns) na fila de envio descartada(s) com a queda`);
       qr = null;
       aberta = false;
@@ -330,6 +349,38 @@ function agendar(esperaFixa) {
 }
 
 setInterval(sinal, SINAL_MS);
+
+// ---------- WhatsApp da equipe (D181) ----------
+// O site diz quais contas existem; o conector abre uma sessão para cada uma e encerra (desconectando o aparelho) a que saiu.
+const sessoes = new Map();
+const versaoAtual = async () => versaoWa ?? (versaoWa = await escolherVersao([
+  () => fetchLatestWaWebVersion({ signal: AbortSignal.timeout(10_000) }),
+  () => fetchLatestBaileysVersion({ signal: AbortSignal.timeout(10_000) }),
+], versaoWa));
+async function sincronizarContas() {
+  const r = await buscar('/api/conector/contas');
+  if (!Array.isArray(r?.contas)) return;   // site fora do ar: mantém o que está aberto
+  const ids = new Set(r.contas.filter((id) => Number.isInteger(id) && id > 0));
+  for (const [id, sessao] of sessoes) {
+    if (!ids.has(id)) {
+      sessoes.delete(id);
+      sessao.encerrar();
+    }
+  }
+  for (const id of ids) {
+    if (sessoes.has(id)) continue;
+    const sessao = criarSessaoDaEquipe({
+      conta: id, abrirAuth, postar, versao: versaoAtual, log,
+      baileys: { makeWASocket, DisconnectReason, Browsers, normalizeMessageContent },
+    });
+    sessoes.set(id, sessao);
+    console.log(`[conector] equipe #${id}: abrindo a sessão`);
+    sessao.iniciar();
+  }
+}
+setTimeout(sincronizarContas, 5000);
+setInterval(sincronizarContas, 30_000);
+setInterval(() => sessoes.forEach((s) => s.sinal()), SINAL_MS);
 // Conexão aberta mas muda: reconecta uma vez (ver silencio.js). O próprio pareamento continua o mesmo, não pede QR.
 if (SILENCIO_MIN > 0) {
   setInterval(() => {

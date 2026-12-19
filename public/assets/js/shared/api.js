@@ -51,6 +51,8 @@ export async function api(caminho, { metodo = 'GET', corpo, formulario, sinal } 
   }
   if (!resposta.ok) {
     const erro = dados?.erro ?? {};
+    // D179: a senha da pessoa é provisória (alguém trocou enquanto ela estava no painel): vai criar a dela.
+    if (erro.codigo === 'trocar_senha' && location.pathname.startsWith('/painel')) location.assign('/painel/nova-senha');
     throw new ErroApi(erro.mensagem ?? 'Algo deu errado do nosso lado. Tente de novo em instantes.', {
       status: resposta.status,
       codigo: erro.codigo ?? 'erro',

@@ -17,6 +17,7 @@ const MODULOS = {
   pedidos: () => import('./pedidos.js'),
   entregas: () => import('./entregas.js'),
   central: () => import('./central.js'),
+  crm: () => import('./crm.js'),
   atendimento: () => import('./atendimento.js'),
   cardapio: () => import('./cardapio.js'),
   usuarios: () => import('./usuarios.js'),

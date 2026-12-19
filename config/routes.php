@@ -11,6 +11,7 @@ use App\Controllers\AdminPerfilController;
 use App\Controllers\AdminPrivacidadeController;
 use App\Controllers\AdminUsuarioController;
 use App\Controllers\CentralController;
+use App\Controllers\CrmController;
 use App\Controllers\EntregadorController;
 use App\Controllers\FaturamentoController;
 use App\Controllers\Food99Controller;
@@ -54,11 +55,13 @@ return static function (Roteador $r): void {
     $r->get('/e/{codigo}', $painel->qrDaComanda(...));   // D146: o QR da comanda abre o app do entregador
     $r->get('/painel', $painel->entrada(...));
     $r->get('/painel/login', $painel->paginaLogin(...));
+    $r->get('/painel/nova-senha', $painel->paginaNovaSenha(...));   // D179: senha provisória
     $r->get('/painel/{tela}', $painel->paginaTela(...));
 
     // ---------- API do painel (sessão + CSRF) ----------
     $r->post('/api/admin/login', $painel->apiLogin(...));
     $r->post('/api/admin/logout', $painel->apiLogout(...));
+    $r->post('/api/admin/minha-senha', $painel->apiMinhaSenha(...));   // D179
 
     $r->get('/api/admin/pedidos', $pedidos->listar(...));
     $r->get('/api/admin/pedidos/{id}', $pedidos->detalhe(...));
@@ -74,6 +77,19 @@ return static function (Roteador $r): void {
     $r->get('/api/admin/central/pedidos', $central->pedidos(...));
     $r->get('/api/admin/central/pedidos/{id}', $central->pedido(...));
     $r->get('/api/admin/central/historico', $central->historico(...));
+
+    // CRM (D181): conversas do WhatsApp da loja e da equipe; o WhatsApp de cada pessoa por QR code
+    $crm = new CrmController();
+    $r->get('/api/admin/crm', $crm->inicio(...));
+    $r->get('/api/admin/crm/abrir', $crm->abrir(...));
+    $r->get('/api/admin/crm/equipe', $crm->equipe(...));
+    $r->post('/api/admin/crm/equipe/{id}/conectar', $crm->conectar(...));
+    $r->get('/api/admin/crm/contas/{id}', $crm->conta(...));
+    $r->delete('/api/admin/crm/contas/{id}', $crm->remover(...));
+    $r->get('/api/admin/crm/conversas/{conta}/{telefone}', $crm->conversa(...));
+    $r->post('/api/admin/crm/conversas/{conta}/{telefone}/responder', $crm->responder(...));
+    $r->post('/api/admin/crm/conversas/0/{telefone}/robo', $crm->devolverAoRobo(...));
+    $r->get('/api/conector/contas', $crm->contasDoConector(...));          // canal QR: só o Node (segredo no cabeçalho)
 
     // App do entregador (D146): só quem abre a tela Entregas
     $entregador = new EntregadorController();

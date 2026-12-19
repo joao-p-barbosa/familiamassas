@@ -23,6 +23,12 @@
   display: grid;
   gap: var(--e-4);
 }
+/* D179: o texto da página "Crie a sua senha" (senha provisória). */
+.login__texto {
+  margin: calc(var(--e-2) * -1) 0 var(--e-5);
+  font-size: var(--texto-3);
+  color: var(--cor-texto-2);
+}
 
 /* ---------- Casca ---------- */
 .painel {
@@ -1901,8 +1907,56 @@ a.balao__acao {
     justify-content: center;
   }
 }
+/* D179: o cadastro é um modal central (modelo do Gregório), mais largo que o padrão para os campos lado a lado. */
+@media (min-width: 48rem) {
+  dialog.folha.folha--central.usuarios__modal {
+    width: min(48rem, 100vw - 4rem);
+  }
+}
+.usuarios__grade {
+  display: grid;
+  gap: var(--e-4);
+}
+@media (min-width: 36rem) {
+  .usuarios__grade {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .usuarios__largo {
+    grid-column: 1 / -1;
+  }
+}
+.usuarios__perfil {
+  max-width: 24rem;
+}
+/* Módulos em grade: duas colunas a partir de 36rem, todos com a mesma altura. */
+.usuarios__modulos {
+  display: grid;
+  gap: var(--e-2);
+}
+.usuarios__modulos .escolha-perfil__opcao + .escolha-perfil__opcao {
+  margin-top: 0;
+}
+@media (min-width: 36rem) {
+  .usuarios__modulos {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.usuarios__rodape {
+  grid-template-columns: 1fr 1fr;
+}
+@media (min-width: 48rem) {
+  .usuarios__rodape {
+    display: flex;
+    justify-content: flex-end;
+  }
+}
+.usuarios__sem {
+  color: var(--cor-texto-2);
+}
+
 /* Editor: as abas ficam dentro da folha (sem sangrar até a borda) e as telas com o ajuste marcado. */
 .usuarios__abas {
+  overflow: visible;   /* D179: duas abas cabem; sem a rolagem lateral, a grade do modal não espreme a faixa */
   margin: 0 0 var(--e-2);
   padding: 0;
 }
@@ -1919,6 +1973,14 @@ a.balao__acao {
 }
 .usuarios__tela input {
   margin-top: 0;
+}
+/* D180: Usuários aparece na lista, mas só o Proprietário abre (quem gerencia acessos se promove). */
+.usuarios__tela--travada {
+  cursor: not-allowed;
+  background: var(--cor-superficie-2);
+}
+.usuarios__tela--travada strong {
+  color: var(--cor-texto-2);
 }
 .escolha-perfil__opcao.usuarios__tela > span {
   display: flex;
@@ -4723,3 +4785,314 @@ label.comanda-forma {
 .formulario--estreito { max-width: 28rem; }
 .qr-whatsapp { background: #fff; padding: var(--e-2); border-radius: var(--raio-2); }
 .codigo--grande { font-size: 2rem; letter-spacing: 0.15em; }
+
+/* ---------- CRM (D181): conversas do WhatsApp da loja e da equipe ---------- */
+.crm__abas {
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+}
+.faixa-crm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--e-2) var(--e-3);
+  margin: 0 0 var(--e-4);
+  padding: var(--e-2) var(--e-4);
+  border: 1px solid var(--cor-alerta);
+  border-radius: var(--raio-2);
+  background: var(--cor-alerta-suave);
+  font-size: var(--texto-3);
+}
+.faixa-crm > svg {
+  flex: none;
+  color: var(--cor-alerta);
+}
+.faixa-crm > span {
+  flex: 1;
+  min-width: 12rem;
+}
+/* Lista e conversa lado a lado, na altura da tela: cada uma rola por dentro. */
+.crm {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  height: calc(100dvh - 13.5rem);
+  min-height: 26rem;
+  overflow: hidden;
+  border: 1px solid var(--cor-borda);
+  border-radius: var(--raio-2);
+  background: var(--cor-superficie);
+}
+.crm__lista {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.crm__busca {
+  display: grid;
+  gap: var(--e-2);
+  padding: var(--e-3);
+  border-bottom: 1px solid var(--cor-borda);
+}
+.crm__filtros {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--e-1);
+}
+.crm__conversas {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  overscroll-behavior: contain;
+}
+.crm__vazio {
+  padding: var(--e-5) var(--e-4);
+  font-size: var(--texto-3);
+  color: var(--cor-texto-2);
+}
+.crm__item {
+  display: flex;
+  gap: var(--e-3);
+  width: 100%;
+  min-height: 4.5rem;
+  padding: var(--e-3);
+  border: 0;
+  border-bottom: 1px solid var(--cor-borda);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.crm__item[aria-current="true"] {
+  background: var(--cor-superficie-2);
+  box-shadow: inset 3px 0 0 var(--cor-acento);
+}
+@media (hover: hover) and (pointer: fine) {
+  .crm__item:hover {
+    background: var(--cor-superficie-2);
+  }
+}
+.crm__avatar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 50%;
+  background: var(--cor-superficie-2);
+  border: 1px solid var(--cor-borda);
+  color: var(--cor-texto-2);
+  font-size: var(--texto-2);
+  font-weight: 800;
+}
+.crm__item-corpo {
+  display: grid;
+  flex: 1;
+  gap: 0.125rem;
+  min-width: 0;
+}
+.crm__item-topo,
+.crm__item-pe {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--e-2);
+}
+.crm__nome,
+.crm__previa,
+.crm__via {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.crm__previa {
+  font-size: var(--texto-3);
+  color: var(--cor-texto-2);
+}
+.crm__hora,
+.crm__via {
+  flex: none;
+  font-size: var(--texto-2);
+  color: var(--cor-texto-2);
+  font-variant-numeric: tabular-nums;
+}
+.crm__via {
+  flex: 1;
+}
+/* O número que pede atenção leva a cor de estado (60-20-10-10): só ele, não a linha. */
+.crm__nao-lidas {
+  display: grid;
+  flex: none;
+  place-items: center;
+  min-width: 1.375rem;
+  height: 1.375rem;
+  padding: 0 0.375rem;
+  border-radius: 999px;
+  background: var(--cor-sucesso-suave);
+  color: var(--cor-sucesso);
+  font-size: var(--texto-2);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.crm__conversa {
+  display: none;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--cor-superficie-2);
+}
+.crm--aberta .crm__lista {
+  display: none;
+}
+.crm--aberta .crm__conversa {
+  display: flex;
+}
+.crm__nada {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: var(--e-2);
+  height: 100%;
+  color: var(--cor-texto-2);
+}
+.crm__topo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--e-2) var(--e-3);
+  padding: var(--e-3);
+  border-bottom: 1px solid var(--cor-borda);
+  background: var(--cor-superficie);
+}
+.crm__quem {
+  display: grid;
+  flex: 1;
+  min-width: 10rem;
+}
+.crm__quem span {
+  font-size: var(--texto-2);
+  color: var(--cor-texto-2);
+}
+.crm__mensagens {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
+}
+.crm__envio {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--e-2);
+  padding: var(--e-3);
+  border-top: 1px solid var(--cor-borda);
+  background: var(--cor-superficie);
+}
+.crm__envio textarea {
+  flex: 1;
+  min-width: 0;
+  min-height: 2.75rem;
+  max-height: 8rem;
+  resize: vertical;
+}
+.crm__nota {
+  margin: 0;
+  padding: 0 var(--e-3) var(--e-2);
+  background: var(--cor-superficie);
+}
+@media (min-width: 56rem) {
+  .crm {
+    grid-template-columns: 22rem minmax(0, 1fr);
+  }
+  .crm__lista {
+    display: flex;
+    border-right: 1px solid var(--cor-borda);
+  }
+  .crm--aberta .crm__lista {
+    display: flex;
+  }
+  .crm__conversa {
+    display: flex;
+  }
+  .crm__voltar {
+    display: none;
+  }
+}
+/* WhatsApp da equipe */
+.crm-equipe__cartao {
+  max-width: 44rem;
+}
+.crm-equipe__titulo {
+  font-size: var(--texto-5);
+}
+.crm-equipe__lista {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--cor-borda);
+  border-radius: var(--raio-2);
+}
+.crm-equipe__linha {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--e-2) var(--e-3);
+  padding: var(--e-3);
+}
+.crm-equipe__linha + .crm-equipe__linha {
+  border-top: 1px solid var(--cor-borda);
+}
+.crm-equipe__quem {
+  display: grid;
+  min-width: 0;
+}
+.crm-equipe__quem span {
+  font-size: var(--texto-2);
+  color: var(--cor-texto-2);
+}
+.crm-equipe__acoes {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--e-2);
+  grid-column: 1 / -1;
+}
+@media (min-width: 40rem) {
+  .crm-equipe__linha {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+  .crm-equipe__acoes {
+    grid-column: auto;
+  }
+}
+.crm-qr {
+  display: grid;
+  justify-items: center;
+  gap: var(--e-3);
+}
+.crm-qr__passos {
+  margin: 0;
+  padding-left: var(--e-5);
+  font-size: var(--texto-3);
+  color: var(--cor-texto-2);
+}
+.crm-qr__ok,
+.crm-qr__espera {
+  display: grid;
+  justify-items: center;
+  gap: var(--e-2);
+  margin: var(--e-5) 0;
+  text-align: center;
+}
+.crm-qr__ok svg {
+  color: var(--cor-sucesso);
+}
+.crm-qr__espera {
+  color: var(--cor-texto-2);
+}
+.crm-equipe__cartao > .botao {
+  justify-self: start;
+}

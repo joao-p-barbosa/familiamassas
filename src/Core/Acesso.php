@@ -19,6 +19,7 @@ final class Acesso
 {
     /** Rotas que qualquer pessoa logada usa, de qualquer tela. */
     private const LIVRES = ['/api/admin/login', '/api/admin/logout',
+        '/api/admin/minha-senha',      // D179: a pessoa cria a própria senha (de qualquer perfil)
         '/api/admin/whatsapp/fila'];   // a faixa do WhatsApp aparece em qualquer tela (o nível admin é conferido no controller)
 
     /**
@@ -47,6 +48,7 @@ final class Acesso
         '/api/admin/impressora'      => ['impressora'],
         '/api/entregador'            => ['entregas'],   // D146: o app do entregador
         '/api/admin/central'         => ['central'],    // D152: a Central de entregas da loja
+        '/api/admin/crm'             => ['crm'],        // D181: conversas do WhatsApp e o WhatsApp da equipe
     ];
 
     /** As telas que dão acesso a esta rota; [] = livre; null = rota sem entrada no mapa. */
@@ -88,6 +90,22 @@ final class Acesso
         $minhas = PainelController::telasDe($usuario);
         foreach ($telas as $tela) {
             if (isset($minhas[$tela])) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * D180: a rota é de uma tela do Proprietário que foi concedida a esta pessoa (marcada no perfil ou no ajuste dela).
+     * Só telas com 'concedivel' contam: Usuários e Perfis continuam exigindo o nível Proprietário.
+     * @param array<string,mixed> $usuario
+     */
+    public static function concedida(array $usuario, string $metodo, string $caminho): bool
+    {
+        $minhas = PainelController::telasDe($usuario);
+        foreach (self::telasDaRota($metodo, $caminho) ?? [] as $tela) {
+            if (isset($minhas[$tela]) && !empty(PainelController::TELAS[$tela]['concedivel'])) {
                 return true;
             }
         }

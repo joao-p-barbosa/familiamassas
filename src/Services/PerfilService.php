@@ -30,14 +30,16 @@ final class PerfilService
     public function __construct(private readonly PerfilRepository $perfis = new PerfilRepository()) {}
 
     /**
-     * As telas que um nível pode dar a um perfil (as que o nível já abre), com o título, na ordem do menu.
+     * As telas que um nível pode dar a um perfil, com o título, na ordem do menu: as que o nível já abre e, no nível Atendente,
+     * as do Proprietário que são concedíveis (D180: todas menos Usuários e Perfis).
      * @return array<string, string>
      */
     public static function telasDoNivel(string $nivel): array
     {
         $telas = [];
         foreach (PainelController::TELAS as $chave => $tela) {
-            if (empty($tela['oculta']) && in_array($nivel, $tela['perfis'], true) && $chave !== 'perfis') {
+            $doNivel = in_array($nivel, $tela['perfis'], true) || !empty($tela['concedivel']);
+            if (empty($tela['oculta']) && $doNivel && $chave !== 'perfis') {
                 $telas[$chave] = $tela['titulo'];
             }
         }

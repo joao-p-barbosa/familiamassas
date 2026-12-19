@@ -92,7 +92,7 @@ function atualizarFaixaWhatsApp(w) {
         ? `<strong>WhatsApp conectado, mas sem receber mensagens${esc(desde)}.</strong> O bot não recebe os clientes; os avisos de pedido continuam saindo. O sistema está tentando destravar sozinho.`
         : `<strong>WhatsApp desconectado${esc(desde)}.</strong> O bot e os avisos de pedido estão parados.`;
     texto += esc(fila);
-    if (ehAdmin) acoes = '<a href="/painel/whatsapp">Reconectar</a>';
+    if (telas.whatsapp) acoes = '<a href="/painel/whatsapp">Reconectar</a>';
   } else {
     texto = `<strong>O WhatsApp voltou.</strong>${esc(fila)} Avisos com mais de 30 minutos são descartados ao enviar.`;
     acoes = ehAdmin
@@ -149,7 +149,7 @@ function atualizarFaixaImpressora(aviso) {
   const assinatura = JSON.stringify(aviso);
   if (assinatura === faixaImpressoraAtual) return;
   faixaImpressoraAtual = assinatura;
-  faixa.innerHTML = `<p class="faixa-ia__texto"><strong>Impressão parada.</strong> ${esc(aviso.texto)}</p>${ehAdmin ? '<a href="/painel/impressora">Ver a impressora</a>' : ''}`;
+  faixa.innerHTML = `<p class="faixa-ia__texto"><strong>Impressão parada.</strong> ${esc(aviso.texto)}</p>${telas.impressora ? '<a href="/painel/impressora">Ver a impressora</a>' : ''}`;
   faixa.hidden = false;
 }
 

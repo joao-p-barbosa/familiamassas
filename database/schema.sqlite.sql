@@ -30,7 +30,9 @@ CREATE TABLE usuarios (
   criado_em  TEXT NOT NULL,
   perfil_id  INTEGER REFERENCES perfis (id),         -- D142: o perfil da pessoa; perfil guarda o nível dele
   telas_mais  TEXT,                                  -- D176: telas a mais que o perfil, só desta pessoa (JSON)
-  telas_menos TEXT                                   -- D176: telas do perfil tiradas desta pessoa (JSON)
+  telas_menos TEXT,                                   -- D176: telas do perfil tiradas desta pessoa (JSON)
+  telefone    TEXT,                                  -- D179: só dígitos, com DDD; vazio = não informado
+  senha_provisoria INTEGER NOT NULL DEFAULT 0          -- D179: 1 = no próximo login a pessoa cria a própria senha
 );
 
 CREATE TABLE tentativas_login (
@@ -324,8 +326,10 @@ CREATE TABLE whatsapp_eventos (
   direcao          TEXT NOT NULL CHECK (direcao IN ('in', 'out')),
   tipo             TEXT NOT NULL,
   payload_resumido TEXT,
-  criado_em        TEXT NOT NULL
+  criado_em        TEXT NOT NULL,
+  conta_id         INTEGER NOT NULL DEFAULT 0   -- D181: o número que recebeu ou enviou (0 = o da loja; senão whatsapp_contas.id)
 );
+CREATE INDEX idx_whatsapp_eventos_conversa ON whatsapp_eventos (conta_id, telefone, id);
 
 CREATE TABLE whatsapp_envios_pendentes (
   id                   INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -346,6 +350,27 @@ CREATE TABLE whatsapp_conector (
   visto_em     TEXT,                           -- último sinal de vida
   qr           TEXT,                           -- imagem do QR (data URL) enquanto aguarda o pareamento
   fila_retida  INTEGER NOT NULL DEFAULT 0      -- 1 = a queda passou de 2 min: a fila espera o proprietário decidir
+);
+
+-- CRM (D181): o WhatsApp de cada pessoa da equipe, conectado por QR code no mesmo conector. Só entra na caixa de conversas do
+-- CRM: o robô, a IA e os avisos de pedido continuam só no número da loja (whatsapp_conector, a "conta 0").
+CREATE TABLE whatsapp_contas (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  usuario_id   INTEGER NOT NULL UNIQUE REFERENCES usuarios (id) ON DELETE CASCADE,
+  estado       TEXT NOT NULL DEFAULT 'desconectado',   -- conectado | aguardando_qr | desconectado (sem sinal = o conector parou)
+  estado_desde TEXT NOT NULL,
+  visto_em     TEXT,
+  qr           TEXT,                                   -- imagem do QR enquanto aguarda o pareamento
+  numero       TEXT,                                   -- o número conectado (só dígitos), quando conectado
+  criado_em    TEXT NOT NULL
+);
+
+-- Até onde cada conversa do CRM foi lida (o último whatsapp_eventos.id visto), para o filtro "Não lidas".
+CREATE TABLE crm_lidas (
+  conta_id  INTEGER NOT NULL,
+  telefone  TEXT NOT NULL,
+  lido_ate  INTEGER NOT NULL,
+  PRIMARY KEY (conta_id, telefone)
 );
 
 -- Assistente com IA (D70): perguntas e respostas, fluxos em texto e o uso (custo real por resposta, em micro-dólares).

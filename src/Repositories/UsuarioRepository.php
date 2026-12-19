@@ -16,9 +16,29 @@ final class UsuarioRepository
         return $sql->fetch() ?: null;
     }
 
-    public function trocarSenha(int $id, string $hash): void
+    /** Guarda só o hash (password_hash). $provisoria = null mantém a marca de hoje (ex.: o login refazendo o hash). */
+    public function trocarSenha(int $id, string $hash, ?bool $provisoria = null): void
     {
-        Banco::conexao()->prepare('UPDATE usuarios SET senha_hash = ? WHERE id = ?')->execute([$hash, $id]);
+        if ($provisoria === null) {
+            Banco::conexao()->prepare('UPDATE usuarios SET senha_hash = ? WHERE id = ?')->execute([$hash, $id]);
+            return;
+        }
+        Banco::conexao()->prepare('UPDATE usuarios SET senha_hash = ?, senha_provisoria = ? WHERE id = ?')->execute([$hash, $provisoria ? 1 : 0, $id]);
+    }
+
+    public function hashDaSenha(int $id): ?string
+    {
+        $sql = Banco::conexao()->prepare('SELECT senha_hash FROM usuarios WHERE id = ?');
+        $sql->execute([$id]);
+        $hash = $sql->fetchColumn();
+        return is_string($hash) ? $hash : null;
+    }
+
+    /** D179: o login do usuário raiz (USUARIO_RAIZ; padrão "admin"). */
+    public static function loginRaiz(): string
+    {
+        $login = mb_strtolower(trim(\App\Core\Config::get('app.usuario_raiz')));
+        return $login !== '' ? $login : 'admin';
     }
 
     // ---------- Gestão de usuários (tela Usuários, só o proprietário) ----------
@@ -26,7 +46,9 @@ final class UsuarioRepository
     /** @return list<array{id:int, nome:string, login:string, perfil:string, ativo:bool, criado_em:?string}> */
     public function listar(): array
     {
-        return array_map($this->converter(...), Banco::conexao()->query('SELECT u.id, u.nome, u.login, u.perfil, u.ativo, u.criado_em, u.perfil_id, u.telas_mais, u.telas_menos, p.nome AS perfil_nome, p.telas AS perfil_telas, p.faz_entregas AS perfil_faz_entregas FROM usuarios u LEFT JOIN perfis p ON p.id = u.perfil_id ORDER BY u.ativo DESC, u.nome')->fetchAll());
+        $sql = Banco::conexao()->prepare('SELECT u.id, u.nome, u.login, u.perfil, u.ativo, u.criado_em, u.perfil_id, u.telas_mais, u.telas_menos, u.telefone, u.senha_provisoria, p.nome AS perfil_nome, p.telas AS perfil_telas, p.faz_entregas AS perfil_faz_entregas FROM usuarios u LEFT JOIN perfis p ON p.id = u.perfil_id WHERE u.login <> ? ORDER BY u.ativo DESC, u.nome');
+        $sql->execute([self::loginRaiz()]);   // D179: o usuário raiz não aparece na tela Usuários
+        return array_map($this->converter(...), $sql->fetchAll());
     }
 
     /** @return array{id:int, nome:string, login:string, perfil:string, ativo:bool, criado_em:?string}|null */
@@ -41,7 +63,7 @@ final class UsuarioRepository
 
     public function porId(int $id): ?array
     {
-        $sql = Banco::conexao()->prepare('SELECT u.id, u.nome, u.login, u.perfil, u.ativo, u.criado_em, u.perfil_id, u.telas_mais, u.telas_menos, p.nome AS perfil_nome, p.telas AS perfil_telas, p.faz_entregas AS perfil_faz_entregas FROM usuarios u LEFT JOIN perfis p ON p.id = u.perfil_id WHERE u.id = ?');
+        $sql = Banco::conexao()->prepare('SELECT u.id, u.nome, u.login, u.perfil, u.ativo, u.criado_em, u.perfil_id, u.telas_mais, u.telas_menos, u.telefone, u.senha_provisoria, p.nome AS perfil_nome, p.telas AS perfil_telas, p.faz_entregas AS perfil_faz_entregas FROM usuarios u LEFT JOIN perfis p ON p.id = u.perfil_id WHERE u.id = ?');
         $sql->execute([$id]);
         $linha = $sql->fetch();
         return $linha ? $this->converter($linha) : null;
@@ -54,22 +76,27 @@ final class UsuarioRepository
         return (int) $sql->fetchColumn() > 0;
     }
 
-    /** Proprietários ativos (o sistema nunca fica sem nenhum). */
+    /** Proprietários ativos da loja, sem o raiz (o sistema nunca fica sem nenhum). */
     public function adminsAtivos(): int
     {
-        return (int) Banco::conexao()->query("SELECT COUNT(*) FROM usuarios WHERE perfil = 'admin' AND ativo = 1")->fetchColumn();
+        $sql = Banco::conexao()->prepare("SELECT COUNT(*) FROM usuarios WHERE perfil = 'admin' AND ativo = 1 AND login <> ?");
+        $sql->execute([self::loginRaiz()]);   // D179: o raiz não conta; a loja precisa de um proprietário dela
+        return (int) $sql->fetchColumn();
     }
 
     /** @param string $perfil o nível do perfil (admin | atendente), que a API confere; $perfilId é o perfil de acesso (D142) */
-    public function criar(string $nome, string $login, string $perfil, string $hash, ?int $perfilId = null): int
+    public function criar(string $nome, string $login, string $perfil, string $hash, ?int $perfilId = null, string $telefone = '', bool $ativo = true, bool $provisoria = false): int
     {
-        return Banco::inserir(Banco::conexao(), 'INSERT INTO usuarios (nome, login, senha_hash, perfil, perfil_id, ativo, criado_em) VALUES (?, ?, ?, ?, ?, 1, ?)',
-            [$nome, $login, $hash, $perfil, $perfilId, Relogio::agora()]);
+        return Banco::inserir(Banco::conexao(), 'INSERT INTO usuarios (nome, login, senha_hash, perfil, perfil_id, ativo, criado_em, telefone, senha_provisoria) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            [$nome, $login, $hash, $perfil, $perfilId, $ativo ? 1 : 0, Relogio::agora(), $telefone === '' ? null : $telefone, $provisoria ? 1 : 0]);
     }
 
-    public function atualizar(int $id, string $nome, string $login, string $perfil, bool $ativo, ?int $perfilId = null): void
+    public function atualizar(int $id, string $nome, string $login, string $perfil, bool $ativo, ?int $perfilId = null, ?string $telefone = null): void
     {
         Banco::conexao()->prepare('UPDATE usuarios SET nome = ?, login = ?, perfil = ?, perfil_id = ?, ativo = ? WHERE id = ?')->execute([$nome, $login, $perfil, $perfilId, $ativo ? 1 : 0, $id]);
+        if ($telefone !== null) {
+            Banco::conexao()->prepare('UPDATE usuarios SET telefone = ? WHERE id = ?')->execute([$telefone === '' ? null : $telefone, $id]);
+        }
     }
 
     /**
@@ -101,11 +128,14 @@ final class UsuarioRepository
             'perfil_id' => ($linha['perfil_id'] ?? null) === null ? null : (int) $linha['perfil_id'],
             'perfil_nome' => $linha['perfil_nome'] ?? null,
             // D176: as telas que a pessoa abre = as do perfil, com o ajuste dela por cima. O Proprietário ("*") abre sempre todas.
-            'telas' => self::telasDaPessoa($doPerfil, $mais, $menos),
+            'telas' => (string) $linha['login'] === self::loginRaiz() ? ['*'] : self::telasDaPessoa($doPerfil, $mais, $menos),   // D179: o raiz abre tudo
             'telas_perfil' => $doPerfil,
             'telas_mais' => $mais,
             'telas_menos' => $menos,
             'faz_entregas' => (int) ($linha['perfil_faz_entregas'] ?? 0) === 1,   // D146: abre a tela Entregas
+            'telefone' => (string) ($linha['telefone'] ?? ''),                           // D179
+            'senha_provisoria' => (int) ($linha['senha_provisoria'] ?? 0) === 1,         // D179: cria a própria senha no próximo login
+            'raiz' => (string) $linha['login'] === self::loginRaiz(),                     // D179
             'ativo' => (int) $linha['ativo'] === 1,
             'criado_em' => Relogio::iso($linha['criado_em'] ?? null),
         ];
