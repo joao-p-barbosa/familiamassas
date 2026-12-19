@@ -189,6 +189,8 @@ return static function (Roteador $r): void {
     $r->put('/api/admin/99food/credenciais', $integracoes->food99Credenciais(...));
     $r->delete('/api/admin/99food/credenciais', $integracoes->food99RemoverCredenciais(...));
     $r->post('/api/admin/99food/conectar', $integracoes->food99Conectar(...));
+    $r->post('/api/admin/99food/link', $integracoes->food99Link(...));
+    $r->post('/api/admin/99food/desligar', $integracoes->food99Desligar(...));
     $r->post('/api/admin/99food/loja', $integracoes->food99Loja(...));
     $r->put('/api/admin/99food/ajustes', $integracoes->food99Ajustes(...));
     $r->post('/api/admin/99food/simular', $integracoes->food99Simular(...));

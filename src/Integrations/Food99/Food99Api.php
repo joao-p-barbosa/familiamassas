@@ -36,10 +36,12 @@ final class Food99Api
         'retirado' => '/v1/order/order/finish',
         'detalhe' => '/v1/order/order/detail',
         'status_loja' => '/v1/shop/shop/setStatus',
+        'link_autorizacao' => '/v1/auth/authorizationpage/getUrl',
+        'desligar' => '/v1/shop/shop/unbind',
     ];
 
     /** Limites da 99Food que valem para todos os processos (segundos entre duas chamadas): a hora da última fica no banco. */
-    public const ESPERA_S = ['token' => 30, 'renovar_token' => 30, 'status_loja' => 60];
+    public const ESPERA_S = ['token' => 30, 'renovar_token' => 30, 'status_loja' => 60, 'desligar' => 60];
 
     /** Limite de 5 por segundo das ações do pedido: espaço mínimo entre duas chamadas seguidas no mesmo processo. */
     private const ESPACO_MS = 200;
@@ -303,6 +305,30 @@ final class Food99Api
         return $this->postar('status_loja', ['auth_token' => $token] + $campos);
     }
 
+    // ---------- Ligar e desligar a loja ----------
+
+    /**
+     * Get Authorization Web Page: o link (vale 7 dias) que o superadministrador da loja na 99Food abre para autorizar este
+     * aplicativo. Ao autorizar, a 99Food manda o webhook shopBindStatus com o app_shop_id da loja.
+     */
+    public function linkDeAutorizacao(): array
+    {
+        $c = self::credenciais();
+        if ($c['id'] === '' || $c['secret'] === '') {
+            return self::falha('A 99Food não está configurada: faltam o App ID e o App Secret.');
+        }
+        return $this->postar('link_autorizacao', ['app_id' => $c['id']]);
+    }
+
+    /** Unbind Store: desliga a loja do aplicativo (no máximo 1 por minuto). Depois, só um link novo liga de novo. */
+    public function desligarLoja(string $token): array
+    {
+        if (($espera = self::reservar('desligar')) > 0) {
+            return self::falha("A 99Food só aceita desligar a loja uma vez por minuto. Tenta de novo em {$espera} s.", true);
+        }
+        return $this->postar('desligar', ['auth_token' => $token]);
+    }
+
     // ---------- Limites ----------
 
     /**
@@ -337,8 +363,8 @@ final class Food99Api
     private function postar(string $nome, array $corpo): array
     {
         $json = (string) json_encode($corpo, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-        // O order_id é guardado como texto (64 bits); a 99Food espera um número (long). Só dígitos, então dá para tirar as aspas.
-        $json = (string) preg_replace('/"order_id":"(\d{1,20})"/', '"order_id":$1', $json);
+        // order_id e app_id são guardados como texto (64 bits); a 99Food espera um número (long). Só dígitos: dá para tirar as aspas.
+        $json = (string) preg_replace('/"(order_id|app_id)":"(\d{1,20})"/', '"$1":$2', $json);
         return self::resultado($this->enviar('POST', self::base() . self::CAMINHOS[$nome], ['Content-Type: application/json', 'Accept: application/json'], $json));
     }
 

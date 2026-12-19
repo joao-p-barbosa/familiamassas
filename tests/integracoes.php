@@ -746,7 +746,7 @@ $api99 = new Food99Api($transporte99);
 $food99 = new Food99($api99);
 $cfg99 = new ConfigRepository();
 $liberarLimites99 = static function () use ($cfg99): void {
-    $cfg99->salvar(['food99_chamou_token' => '0', 'food99_chamou_renovar_token' => '0', 'food99_chamou_status_loja' => '0', 'food99_token_espera_ate' => '0']);
+    $cfg99->salvar(['food99_chamou_token' => '0', 'food99_chamou_renovar_token' => '0', 'food99_chamou_status_loja' => '0', 'food99_chamou_desligar' => '0', 'food99_token_espera_ate' => '0']);
 };
 
 conferir('Assinatura das chamadas: tira vazios, ordena pela tabela ASCII e põe o secret no fim (exemplo da documentação)',
@@ -779,9 +779,14 @@ Env::definir('FOOD99_APP_ID', '1152921557674426642');
 Env::definir('FOOD99_APP_SECRET', 'segredo-99-que-nao-pode-vazar');
 conferir('Credenciais do ambiente valem primeiro', [Food99Api::credenciais()['origem'], Food99Api::credenciais()['id']], ['ambiente', '1152921557674426642']);
 
-// Token da loja.
+// Token da loja: só com uma loja ligada (o app_shop_id vem da 99Food quando a loja autoriza, D173).
+$loja99 = 'loja-teste-1';
+$chamadas99 = [];
+conferir('Sem loja ligada: o token nem é pedido', [$food99->token(), count($chamadas99)], [null, 0]);
+$food99->conexao();
+App\Core\Banco::conexao()->prepare('UPDATE food99_conexao SET app_shop_id = ? WHERE id = 1')->execute([$loja99]);
 $expira99 = time() + 7200;
-$respostas99 = ['#/authtoken/get$#' => static fn (): array => $resposta99(0, ['app_id' => 1152921557674426642, 'app_shop_id' => Food99::APP_SHOP_ID_PADRAO, 'auth_token' => 'TOKEN-LOJA-1', 'token_expiration_time' => $expira99])];
+$respostas99 = ['#/authtoken/get$#' => static fn (): array => $resposta99(0, ['app_id' => 1152921557674426642, 'app_shop_id' => $loja99, 'auth_token' => 'TOKEN-LOJA-1', 'token_expiration_time' => $expira99])];
 $chamadas99 = [];
 $liberarLimites99();
 $t1 = $food99->token();
@@ -791,8 +796,8 @@ conferir('Token: GET com app_id, app_secret e app_shop_id na URL; guardado com a
     $t1, $t2, count($chamadas99), $chamadas99[0]['metodo'] . ' ' . $chamadas99[0]['caminho'], $chamadas99[0]['consulta'],
     $c99['estado'], $c99['token_expira_em'], $c99['app_shop_id'],
 ], ['TOKEN-LOJA-1', 'TOKEN-LOJA-1', 1, 'GET /v1/auth/authtoken/get',
-    ['app_id' => '1152921557674426642', 'app_secret' => 'segredo-99-que-nao-pode-vazar', 'app_shop_id' => Food99::APP_SHOP_ID_PADRAO],
-    'conectado', gmdate('Y-m-d H:i:s', $expira99), Food99::APP_SHOP_ID_PADRAO]);
+    ['app_id' => '1152921557674426642', 'app_secret' => 'segredo-99-que-nao-pode-vazar', 'app_shop_id' => $loja99],
+    'conectado', gmdate('Y-m-d H:i:s', $expira99), $loja99]);
 
 // Vencido: o get responde 10102 → renova; o get seguinte só depois de 30 s (limite), e aí vem o token novo.
 $food99->tokenRecusado();
@@ -1002,8 +1007,8 @@ $pr = $pedidos->porId($ret99['id']);
 conferir('Simulado, retirada: sem endereço e sem taxa, com o código de retirada', [$pr['tipo'], $pr['endereco_rua'], (int) $pr['taxa_entrega_centavos'], $pr['plataforma']['codigo_coleta'] !== ''], ['retirada', null, 0, true]);
 
 echo "\n99FOOD: A 99FOOD MOVE O QUADRO\n";
-$evento99 = static function (string $tipo, string $id) use ($food99, $segredo99): void {
-    $corpo = json_encode(['app_id' => 1, 'app_shop_id' => Food99::APP_SHOP_ID_PADRAO, 'type' => $tipo, 'timestamp' => random_int(1, PHP_INT_MAX), 'data' => ['order_id' => $id]]);
+$evento99 = static function (string $tipo, string $id) use ($food99, $segredo99, $loja99): void {
+    $corpo = json_encode(['app_id' => 1, 'app_shop_id' => $loja99, 'type' => $tipo, 'timestamp' => random_int(1, PHP_INT_MAX), 'data' => ['order_id' => $id]]);
     $food99->receberWebhook($corpo, md5($corpo . $segredo99));
     $food99->processarEventos(5);
 };
@@ -1118,12 +1123,14 @@ conferir('Validação: App ID com letras e sem secret; secret com espaço', [
 ], [['app_id', 'app_secret'], ['app_secret']]);
 App\Core\Banco::conexao()->exec("UPDATE food99_conexao SET auth_token = 'velho', token_expira_em = '2999-01-01 00:00:00', estado = 'conectado'");
 $salvo99 = $food99->salvarCredenciais(' 1152921557674426642 ', $segredo99);
-conferir('Credenciais pela tela: App ID salvo, secret cifrado no banco (nunca volta) e o token do aplicativo antigo é esquecido', [
+conferir('Credenciais pela tela: App ID salvo, secret cifrado no banco (nunca volta); App ID trocado esquece a loja e o token do aplicativo antigo', [
     $salvo99['credenciais']['origem'], $salvo99['credenciais']['app_id'], $salvo99['credenciais']['secret_salvo'],
     str_contains((string) $cfg99->get('food99_app_secret', ''), $segredo99), Food99Api::credenciais()['secret'] === $segredo99,
     $salvo99['estado'], str_contains((string) json_encode($salvo99), $segredo99),
-], ['painel', '1152921557674426642', true, false, true, 'desconectado', false]);
+], ['painel', '1152921557674426642', true, false, true, 'sem_loja', false]);
+App\Core\Banco::conexao()->prepare('UPDATE food99_conexao SET app_shop_id = ? WHERE id = 1')->execute([$loja99]);
 $food99->salvarCredenciais('1152921557674426642', '');
+conferir('Mesmo App ID, secret em branco: a loja ligada continua', $food99->appShopId(), $loja99);
 conferir('Secret em branco mantém o salvo', Food99Api::credenciais()['secret'], $segredo99);
 
 $respostas99['#/authtoken/get$#'] = static fn (): array => $resposta99(0, ['auth_token' => 'tok-painel', 'token_expiration_time' => time() + 86400 * 30]);
@@ -1240,6 +1247,50 @@ $envelhecer99();
 $chamadas99 = [];
 conferir('Com o valor, o pedido sai da lista de consulta', [$food99->buscarValorDoEntregador(3), count($chamadas99)], [0, 0]);
 unset($respostas99['#/order/order/detail$#']);
+
+echo "\n99FOOD: LIGAR E DESLIGAR A LOJA PELO LINK (D173)\n";
+$liberarLimites99();
+$chamadas99 = [];
+$desligou = $food99->desligarLoja();
+conferir('Desligar loja: Unbind Store com o token, e a loja é esquecida aqui (a tela volta para "ligar a loja")', [
+    $caminhos99(), json_decode((string) ($chamadas99[0]['corpo'] ?? ''), true), $desligou['estado'], $desligou['app_shop_id'], $food99->token(),
+], [['/v1/shop/shop/unbind'], ['auth_token' => 'tok-painel'], 'sem_loja', '', null]);
+conferir('Sem loja: conectar pede para ligar a loja primeiro', codigoDoErro(fn () => $food99->conectar()), '409 food99_sem_loja');
+
+$respostas99['#/authorizationpage/getUrl$#'] = static fn (): array => $resposta99(0, ['url' => 'https://merchant.99app.com/pt-BR/manager/app-authorize?app_id=1152921557674426642&time=1&sign=abc']);
+$chamadas99 = [];
+$comLink = $food99->gerarLink();
+$food99->gerarLink();
+conferir('Gerar link: POST getUrl com o app_id como número; o link fica guardado (pedir de novo não chama a 99Food)', [
+    $caminhos99(), $chamadas99[0]['corpo'] ?? null, str_starts_with((string) $comLink['link']['url'], 'https://merchant.99app.com/'), $comLink['link']['expira_em'] !== null,
+], [['/v1/auth/authorizationpage/getUrl'], '{"app_id":1152921557674426642}', true, true]);
+$chamadas99 = [];
+$food99->gerarLink(true);
+conferir('"Gerar outro link" chama a 99Food de novo', count($chamadas99), 1);
+$respostas99['#/authorizationpage/getUrl$#'] = static fn (): array => $resposta99(10001, null, 'system error');
+conferir('A 99Food não devolve o link: erro na tela com o requestId', codigoDoErro(fn () => $food99->gerarLink(true)), '502 food99_link');
+$respostas99['#/authorizationpage/getUrl$#'] = static fn (): array => $resposta99(0, ['url' => 'javascript:alert(1)']);
+conferir('Link que não é https é recusado', codigoDoErro(fn () => $food99->gerarLink(true)), '502 food99_link');
+unset($respostas99['#/authorizationpage/getUrl$#']);
+
+$ligar99 = static function (array $lojas, string $status) use ($food99, $segredo99): void {
+    $corpo = (string) json_encode(['app_id' => 1, 'type' => 'shopBindStatus', 'timestamp' => random_int(1, PHP_INT_MAX), 'data' => ['appShopIDList' => $lojas, 'bindStatus' => $status]]);
+    $food99->receberWebhook($corpo, md5($corpo . $segredo99));
+    $food99->processarEventos(5);
+};
+$liberarLimites99();
+$respostas99['#/authtoken/get$#'] = static fn (): array => $resposta99(0, ['auth_token' => 'tok-loja-nova', 'token_expiration_time' => time() + 86400]);
+$chamadas99 = [];
+$ligar99(['b2a0e81c-3af9-44c1-9a5f-6ea112d91918'], 'bind');
+$ligada99 = $food99->situacao();
+conferir('O superadministrador autorizou: o webhook shopBindStatus liga a loja, o link some e o token sai na hora com o app_shop_id dela', [
+    $ligada99['app_shop_id'], $ligada99['estado'], $ligada99['link'], $chamadas99[0]['consulta']['app_shop_id'] ?? null,
+], ['b2a0e81c-3af9-44c1-9a5f-6ea112d91918', 'conectado', null, 'b2a0e81c-3af9-44c1-9a5f-6ea112d91918']);
+$ligar99(['outra-loja'], 'bind');
+conferir('Outra loja autorizada depois: a ligada continua a mesma', $food99->appShopId(), 'b2a0e81c-3af9-44c1-9a5f-6ea112d91918');
+$ligar99(['b2a0e81c-3af9-44c1-9a5f-6ea112d91918'], 'unbind');
+conferir('Desligada pelo portal da 99Food: o webhook esquece a loja aqui', [$food99->appShopId(), $food99->situacao()['estado']], ['', 'sem_loja']);
+App\Core\Banco::conexao()->prepare('UPDATE food99_conexao SET app_shop_id = ? WHERE id = 1')->execute([$loja99]);
 $cfg99->salvar(['food99_app_id' => '', 'food99_app_secret' => '']);
 
 Env::definir('FOOD99_APP_ID', '');

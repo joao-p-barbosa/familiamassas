@@ -22,8 +22,8 @@ use App\Services\PedidoService;
  */
 final class Food99
 {
-    /** Identificador da loja no NOSSO sistema (app_shop_id), usado ao ligar a loja ao aplicativo. O piloto tem uma loja só. */
-    public const APP_SHOP_ID_PADRAO = 'familiamassas-1';
+    /** O link de autorização da 99Food vale 7 dias; a tela gera outro um dia antes. */
+    private const LINK_VALE_S = 6 * 86400;
 
     /** Renovação do token que falhou: espera 2 minutos (a renovação da 99Food tem 2 minutos de "esfriamento"). */
     private const ESPERA_APOS_FALHA_S = 120;
@@ -103,9 +103,13 @@ final class Food99
         $this->gravarConexao(['ultimo_erro' => mb_substr($erro, 0, 300), 'ultimo_erro_em' => Relogio::agora()]);
     }
 
+    /**
+     * O código da loja ligada (app_shop_id). Vem da 99Food no webhook shopBindStatus, quando o superadministrador da loja
+     * autoriza o aplicativo pelo link (D173). Vazio: nenhuma loja ligada.
+     */
     public function appShopId(): string
     {
-        return (string) ($this->conexao()['app_shop_id'] ?? '') ?: self::APP_SHOP_ID_PADRAO;
+        return (string) ($this->conexao()['app_shop_id'] ?? '');
     }
 
     // =====================================================================================================================
@@ -119,7 +123,7 @@ final class Food99
      */
     public function token(): ?string
     {
-        if (!Food99Api::configurada()) {
+        if (!Food99Api::configurada() || $this->appShopId() === '') {
             return null;
         }
         $c = $this->conexao();
@@ -381,13 +385,26 @@ final class Food99
             return 'loja_' . $status;
         }
         if ($tipo === 'shopBindStatus') {
-            $lojas = array_map('strval', is_array($data['appShopIDList'] ?? null) ? $data['appShopIDList'] : []);
-            if (!in_array($this->appShopId(), $lojas, true)) {
+            // O superadministrador autorizou (ou desfez) pelo link da 99Food. Sem loja ligada, a primeira que chega vira a loja.
+            $lojas = array_values(array_filter(array_map(static fn (mixed $l): string => is_scalar($l) ? trim((string) $l) : '',
+                is_array($data['appShopIDList'] ?? null) ? $data['appShopIDList'] : [])));
+            $minha = $this->appShopId();
+            $ligada = ($data['bindStatus'] ?? '') === 'bind';
+            if ($ligada && $minha === '' && $lojas !== [] && mb_strlen($lojas[0]) <= 100) {
+                $this->gravarConexao(['app_shop_id' => $lojas[0], 'estado' => 'conectado', 'auth_token' => null, 'token_expira_em' => null, 'status_loja' => null, 'ultimo_erro' => null]);
+                $this->config->salvar(['food99_link' => '', 'food99_link_em' => '0', 'food99_token_espera_ate' => '0']);
+                $this->token();   // já pede o token da loja nova
+                return 'loja_ligada';
+            }
+            if ($minha === '' || !in_array($minha, $lojas, true)) {
                 return 'outra_loja';
             }
-            $ligada = ($data['bindStatus'] ?? '') === 'bind';
-            $this->gravarConexao($ligada ? ['estado' => 'conectado'] : ['estado' => 'desconectado', 'auth_token' => null, 'token_expira_em' => null]);
-            return $ligada ? 'loja_ligada' : 'loja_desligada';
+            if ($ligada) {
+                $this->gravarConexao(['estado' => 'conectado']);
+                return 'loja_ligada';
+            }
+            $this->soltarLoja();
+            return 'loja_desligada';
         }
         $pedido99 = (string) ($data['order_id'] ?? '');
         if (!Food99Api::idValido($pedido99)) {
@@ -1046,7 +1063,9 @@ final class Food99
         }
         $mudou = $appId !== $atual['id'] || $secret !== '';
         $this->config->salvar($valores);
-        if ($mudou) {
+        if ($appId !== $atual['id']) {
+            $this->soltarLoja();   // outro aplicativo: a loja ligada era do antigo
+        } elseif ($mudou) {
             $this->esquecerToken();
         }
         return $this->situacao();
@@ -1059,7 +1078,70 @@ final class Food99
             throw new \App\Core\ErroHttp(409, 'food99_credenciais_no_ambiente', 'As credenciais vêm das variáveis de ambiente do servidor: só dá para tirá-las lá.');
         }
         $this->config->salvar(['food99_app_id' => '', 'food99_app_secret' => '']);
-        $this->esquecerToken();
+        $this->soltarLoja();
+        return $this->situacao();
+    }
+
+    /** Esquece a loja ligada (e o token e o link dela) só deste lado. */
+    private function soltarLoja(): void
+    {
+        $this->gravarConexao(['app_shop_id' => null, 'estado' => 'desconectado', 'auth_token' => null, 'token_expira_em' => null, 'status_loja' => null]);
+        $this->config->salvar(['food99_link' => '', 'food99_link_em' => '0', 'food99_token_espera_ate' => '0']);
+    }
+
+    /**
+     * O link de autorização para o superadministrador da loja na 99Food abrir (vale 7 dias). Guardado para a tela mostrar o
+     * mesmo link; $novo pede outro.
+     * @return array<string,mixed> a situação atualizada
+     */
+    public function gerarLink(bool $novo = false): array
+    {
+        if (!Food99Api::configurada()) {
+            throw new \App\Core\ErroHttp(409, 'food99_sem_credenciais', 'Preencha o App ID e o App Secret antes de ligar a loja.');
+        }
+        if (!$novo && $this->linkGuardado() !== null) {
+            return $this->situacao();
+        }
+        $r = $this->api->linkDeAutorizacao();
+        $url = is_array($r['dados']) ? (string) ($r['dados']['url'] ?? '') : '';
+        if (!$r['ok'] || !str_starts_with($url, 'https://') || strlen($url) > 2000) {
+            $erro = $r['ok'] ? 'A 99Food não devolveu o link de autorização.' : (string) $r['erro'];
+            $this->registrarErro('Link de autorização: ' . $erro . ($r['request_id'] !== '' ? " (requestId {$r['request_id']})" : ''));
+            throw new \App\Core\ErroHttp(502, 'food99_link', $erro . ($r['request_id'] !== '' ? " (requestId {$r['request_id']})" : ''));
+        }
+        $this->config->salvar(['food99_link' => $url, 'food99_link_em' => (string) time()]);
+        return $this->situacao();
+    }
+
+    /** @return array{url:string, expira_em:string}|null */
+    private function linkGuardado(): ?array
+    {
+        $url = (string) $this->config->get('food99_link', '');
+        $em = (int) $this->config->get('food99_link_em', '0');
+        if ($url === '' || time() - $em > self::LINK_VALE_S) {
+            return null;
+        }
+        return ['url' => $url, 'expira_em' => gmdate('Y-m-d\TH:i:s\Z', $em + 7 * 86400)];
+    }
+
+    /**
+     * Desliga a loja do aplicativo na 99Food (Unbind Store) e esquece a loja aqui. Sem token (loja já desligada lá, ou a
+     * 99Food recusou o aplicativo), só esquece aqui.
+     * @return array<string,mixed> a situação atualizada
+     */
+    public function desligarLoja(): array
+    {
+        if ($this->appShopId() === '') {
+            return $this->situacao();
+        }
+        $token = $this->token();
+        if ($token !== null) {
+            $r = $this->api->desligarLoja($token);
+            if (!$r['ok'] && $r['errno'] !== Food99Api::ERRNO_TOKEN_VENCIDO) {
+                throw new \App\Core\ErroHttp($r['limitado'] ? 429 : 502, 'food99_desligar', (string) $r['erro'] . ($r['request_id'] !== '' ? " (requestId {$r['request_id']})" : ''));
+            }
+        }
+        $this->soltarLoja();
         return $this->situacao();
     }
 
@@ -1077,6 +1159,9 @@ final class Food99
     {
         if (!Food99Api::configurada()) {
             throw new \App\Core\ErroHttp(409, 'food99_sem_credenciais', 'Preencha o App ID e o App Secret antes de conectar.');
+        }
+        if ($this->appShopId() === '') {
+            throw new \App\Core\ErroHttp(409, 'food99_sem_loja', 'Nenhuma loja ligada ainda: gere o link de autorização e abra com o login da loja na 99Food.');
         }
         $this->config->salvar(['food99_token_espera_ate' => '0']);
         return ['ok' => $this->token() !== null, 'situacao' => $this->situacao()];
@@ -1172,8 +1257,10 @@ final class Food99
                 'editavel' => $cred['origem'] !== 'ambiente',
                 'app_key_ok' => \App\Core\Segredo::disponivel(),
             ],
-            'estado' => Food99Api::configurada() ? ($tokenValido ? 'conectado' : ($c['estado'] === 'erro' ? 'erro' : 'desconectado')) : 'desconectado',
+            'estado' => !Food99Api::configurada() ? 'desconectado' : ($this->appShopId() === '' ? 'sem_loja'
+                : ($tokenValido ? 'conectado' : ($c['estado'] === 'erro' ? 'erro' : 'desconectado'))),
             'app_shop_id' => $this->appShopId(),
+            'link' => $this->linkGuardado(),
             'token_expira_em' => $tokenValido ? Relogio::iso($c['token_expira_em']) : null,
             'status_loja' => $c['status_loja'] ?? null,
             'webhook' => ['url' => \App\Integrations\WhatsApp\WhatsApp::urlDoSite() . '/webhook/99food', 'ultimo_em' => Relogio::iso($c['ultimo_webhook_em'] ?? null)],

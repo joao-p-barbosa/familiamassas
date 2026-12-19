@@ -42,23 +42,45 @@ function conexaoHtml(s) {
         </ul>
       </section>`;
   }
+  if (s.estado === 'sem_loja') {
+    const link = s.link;
+    return `
+      <section class="bloco">
+        <h2 class="bloco__titulo">Ligar a loja da 99Food <span class="selo selo--alerta">nenhuma loja ligada</span></h2>
+        <ol class="ifood__passos">
+          <li>${link ? 'O link está pronto' : 'Clique em <strong>Gerar link de autorização</strong>'} (vale 7 dias${link ? `, até ${dataHora(link.expira_em)}` : ''}).</li>
+          <li>Abra o link e entre com o login de <strong>superadministrador</strong> da loja na 99Food (o mesmo do painel merchant.99app.com). Pode mandar o link para o dono da loja.</li>
+          <li>Na lista de lojas, clique em <strong>Autorizar</strong> na loja certa. Esta tela muda sozinha quando a 99Food avisar.</li>
+        </ol>
+        ${s.ultimo_erro ? `<p class="detalhe__obs">${icone('alerta', 18)}<span><strong>Último erro (${dataHora(s.ultimo_erro.em)}):</strong> ${esc(s.ultimo_erro.mensagem)}</span></p>` : ''}
+        <div class="ifood__acoes">
+          ${link
+            ? `<a class="botao" href="${esc(link.url)}" target="_blank" rel="noopener">${icone('externo', 18)}Abrir link de autorização</a>
+               <button type="button" class="botao botao--secundario" data-copiar-link>Copiar link</button>
+               <button type="button" class="botao botao--fantasma" data-food99="link" data-novo>Gerar outro link</button>`
+            : `<button type="button" class="botao" data-food99="link">${icone('externo', 18)}Gerar link de autorização</button>`}
+        </div>
+        <p class="campo__ajuda">Para desfazer depois, use <strong>Desligar loja</strong> nesta tela. A loja continua funcionando no app da 99Food normalmente.</p>
+      </section>`;
+  }
   const conectado = s.estado === 'conectado';
   const selo = conectado ? '<span class="selo selo--sucesso">conectada</span>'
     : s.estado === 'erro' ? '<span class="selo selo--perigo">a 99Food recusou</span>'
-    : '<span class="selo selo--alerta">desconectada</span>';
+    : '<span class="selo selo--alerta">sem token</span>';
   const webhookRecente = s.webhook.ultimo_em && Date.now() - new Date(s.webhook.ultimo_em).getTime() < 24 * 3600_000;
   return `
     <section class="bloco">
-      <h2 class="bloco__titulo">Conexão ${selo}</h2>
+      <h2 class="bloco__titulo">Loja ligada ${selo}</h2>
       <ul class="checagem">
-        ${item(true, `Credenciais do aplicativo ${s.credenciais.origem === 'ambiente' ? '(vêm do servidor)' : '(salvas aqui)'}`)}
-        ${item(conectado, `Loja <code class="codigo ifood__id">${esc(s.app_shop_id)}</code> ligada ao aplicativo${conectado && s.token_expira_em ? ` (token vale até ${dataHora(s.token_expira_em)})` : ''}`)}
-        ${item(webhookRecente, s.webhook.ultimo_em ? `Último aviso da 99Food (webhook) em ${dataHora(s.webhook.ultimo_em)}` : 'Nenhum aviso da 99Food (webhook) recebido ainda')}
+        ${item(true, `Loja <code class="codigo ifood__id">${esc(s.app_shop_id)}</code> ligada a este sistema`)}
+        ${item(conectado, conectado && s.token_expira_em ? `Acesso da loja válido até ${dataHora(s.token_expira_em)} (renova sozinho)` : 'Acesso da loja (token)')}
+        ${item(webhookRecente, s.webhook.ultimo_em ? `Último aviso da 99Food em ${dataHora(s.webhook.ultimo_em)}` : 'Nenhum aviso da 99Food recebido ainda')}
       </ul>
-      <p class="campo__ajuda">Endereço para o campo <strong>Callback URL</strong> do aplicativo no portal da 99Food: <code class="codigo">${esc(s.webhook.url)}</code></p>
       ${s.ultimo_erro ? `<p class="detalhe__obs">${icone('alerta', 18)}<span><strong>Último erro (${dataHora(s.ultimo_erro.em)}):</strong> ${esc(s.ultimo_erro.mensagem)}</span></p>` : ''}
-      ${conectado ? '' : `<div class="ifood__acoes"><button type="button" class="botao" data-food99="conectar">${icone('externo', 18)}Conectar loja</button></div>
-        <p class="campo__ajuda">Pede o token da loja à 99Food. A loja precisa já estar ligada ao aplicativo (o dono autoriza pelo painel da loja na 99Food). A 99Food aceita no máximo um pedido de token a cada 30 segundos.</p>`}
+      <div class="ifood__acoes">
+        ${conectado ? '' : `<button type="button" class="botao" data-food99="conectar">Pedir acesso de novo</button>`}
+        <button type="button" class="botao botao--perigo-suave" data-food99="desligar">Desligar loja</button>
+      </div>
     </section>`;
 }
 
@@ -98,12 +120,14 @@ function credenciaisHtml(s) {
       <section class="bloco">
         <h2 class="bloco__titulo">Credenciais do aplicativo <span class="selo selo--sucesso">vêm do servidor</span></h2>
         <p class="campo__ajuda">O App ID <code class="codigo ifood__id">${esc(c.app_id)}</code> e o App Secret estão nas variáveis de ambiente do servidor (FOOD99_APP_ID e FOOD99_APP_SECRET) e valem primeiro. Para trocá-los por esta tela, apague essas duas variáveis no servidor.</p>
+        <p class="campo__ajuda">Callback URL do aplicativo no portal: <code class="codigo">${esc(s.webhook.url)}</code></p>
       </section>`;
   }
   return `
     <section class="bloco">
       <h2 class="bloco__titulo">Credenciais do aplicativo ${c.secret_ilegivel ? '<span class="selo selo--perigo">secret ilegível</span>' : c.secret_salvo && c.app_id ? '<span class="selo selo--sucesso">salvas</span>' : '<span class="selo selo--alerta">não preenchidas</span>'}</h2>
       <p class="bloco__nota">${icone('info', 16)}<span>No portal de desenvolvedor da 99Food, abra o aplicativo e copie o <strong>App ID</strong> e o <strong>App Secret</strong>. O secret é guardado cifrado e nunca volta para esta tela.</span></p>
+      <p class="campo__ajuda">No mesmo aplicativo, o campo <strong>Callback URL</strong> recebe: <code class="codigo">${esc(s.webhook.url)}</code></p>
       ${c.app_key_ok ? '' : `<p class="detalhe__obs">${icone('alerta', 18)}<span>O servidor está sem <strong>APP_KEY</strong>, que protege o App Secret. Defina a variável APP_KEY no servidor antes de salvar.</span></p>`}
       ${c.secret_ilegivel ? `<p class="detalhe__obs">${icone('alerta', 18)}<span>O App Secret salvo não abre mais (a APP_KEY do servidor mudou). Digite o secret de novo.</span></p>` : ''}
       <form class="config" id="form-credenciais" novalidate autocomplete="off">
@@ -221,7 +245,44 @@ delegar(conteudo, 'click', '[data-food99="conectar"]', async (e, botao) => {
   try {
     const r = await api('/api/admin/99food/conectar', { metodo: 'POST' });
     desenhar(r.situacao);
-    avisar(r.ok ? 'Loja da 99Food conectada' : 'A 99Food não entregou o token: veja o último erro na tela');
+    avisar(r.ok ? 'Acesso da loja renovado' : 'A 99Food não entregou o acesso: veja o último erro na tela');
+  } catch (erro) {
+    botao.removeAttribute('aria-busy');
+    mostrarErro(erro);
+  }
+});
+
+delegar(conteudo, 'click', '[data-food99="link"]', async (e, botao) => {
+  botao.setAttribute('aria-busy', 'true');
+  try {
+    desenhar(await api('/api/admin/99food/link', { metodo: 'POST', corpo: { novo: botao.hasAttribute('data-novo') } }));
+    avisar('Link de autorização pronto');
+  } catch (erro) {
+    botao.removeAttribute('aria-busy');
+    mostrarErro(erro);
+  }
+});
+
+delegar(conteudo, 'click', '[data-copiar-link]', async () => {
+  try {
+    await navigator.clipboard.writeText(situacao.link.url);
+    avisar('Link copiado');
+  } catch {
+    avisar('Não deu para copiar: abra o link e copie da barra de endereço');
+  }
+});
+
+delegar(conteudo, 'click', '[data-food99="desligar"]', async (e, botao) => {
+  if (!(await confirmar({
+    titulo: 'Desligar a loja da 99Food?',
+    texto: 'Os pedidos da 99Food param de chegar neste painel. A loja continua no app da 99Food, e os pedidos que já entraram continuam no quadro. Para ligar de novo, gere outro link de autorização.',
+    confirmar: 'Desligar loja',
+    perigo: true,
+  }))) return;
+  botao.setAttribute('aria-busy', 'true');
+  try {
+    desenhar(await api('/api/admin/99food/desligar', { metodo: 'POST' }));
+    avisar('Loja desligada da 99Food');
   } catch (erro) {
     botao.removeAttribute('aria-busy');
     mostrarErro(erro);

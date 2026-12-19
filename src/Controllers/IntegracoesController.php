@@ -154,6 +154,20 @@ final class IntegracoesController
         Resposta::json((new Food99())->conectar());
     }
 
+    /** POST /api/admin/99food/link   {"novo": bool}: o link de autorização para o superadministrador da loja na 99Food (D173). */
+    public function food99Link(Requisicao $req): void
+    {
+        Sessao::exigir($req, ['admin'], true);
+        Resposta::json((new Food99())->gerarLink((bool) ($req->json()['novo'] ?? false)));
+    }
+
+    /** POST /api/admin/99food/desligar: desliga a loja do aplicativo na 99Food e esquece aqui. */
+    public function food99Desligar(Requisicao $req): void
+    {
+        Sessao::exigir($req, ['admin'], true);
+        Resposta::json((new Food99())->desligarLoja());
+    }
+
     /** POST /api/admin/99food/loja   {"acao": "abrir" | "pausar" | "fechar", "pausa": 1-4, "motivo": 1001-1006} */
     public function food99Loja(Requisicao $req): void
     {

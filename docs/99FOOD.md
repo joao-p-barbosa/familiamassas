@@ -17,7 +17,7 @@ Branch: `testes`. Pesquisa feita em 2026-12-18. Plano aprovado em 2026-12-18.
 Para retomar a Etapa 6:
 - No portal: pôr o App ID e o App Secret na tela 99Food (ou em `FOOD99_APP_ID`/`FOOD99_APP_SECRET`) e cadastrar como Callback URL o endereço que a tela mostra (precisa ser HTTPS público: no computador, um túnel). Depois, "Conectar loja" pede o token.
 - Abrir, pausar e fechar seguem a página "Set Store Status" da cópia da documentação (tempos 1 a 4, motivos 1001 a 1006, pausa com `auto_switch: 2`). Conferir no portal e com a loja de teste; o `shopStatus` diz 1 (aberta) ou 2 (fora do ar) e não diferencia pausa de fechada.
-- A tela mostra o `app_shop_id` (`familiamassas-1`); ele é o ID que a loja recebe ao ligar o aplicativo. Se o portal pedir outro formato, falta um campo para trocá-lo.
+- A loja é ligada pelo próprio dono (D173): "Gerar link de autorização" na tela 99Food, o superadministrador abre e clica em "Autorizar", e o `app_shop_id` chega no webhook `shopBindStatus`. "Desligar loja" desfaz.
 - Telefone do entregador da loja no `saiu`: hoje vai o WhatsApp da loja (o cadastro de pessoas não tem telefone).
 - Retirada: concluir no quadro chama `POST /v1/order/order/finish` (Confirm Order Pickup). A documentação diz que vale para `fulfillment_mode` 1; conferir com um pedido de retirada da loja de teste.
 - Entrega da 99Food em dinheiro: o ciclo consulta `GET /v1/order/order/detail` uma vez por minuto por pedido, até o `shop_paid_money` chegar. Conferir se a resposta traz o pedido direto em `data` ou dentro de `order_info` (o código aceita os dois).
@@ -33,7 +33,9 @@ Para retomar a Etapa 6:
   - `fm-php-teste` é o PHP 8.3 com as extensões da VPS (`pdo_pgsql`, `gd`, `zip`).
   - Em `tests/integracoes.php`, a `APP_KEY` precisa estar **dentro** do arquivo que cobre o `.env` (uma linha `APP_KEY=...`), não em `-e`: com a variável de ambiente, o teste "Sem APP_KEY no servidor: não grava o secret" falha (o CI faz igual).
   - Assim, as três suítes no Postgres levam menos de 1 minuto (no Neon, mais de 30).
-- O dono tem acesso de superadministrador ao painel da loja na 99Food (merchant.99app.com). A página de autorização da Etapa 7 só funciona com esse acesso. A conta de desenvolvedor (NDA e qualificação, seção 3) ainda não existe.
+- O dono tem acesso de superadministrador ao painel da loja na 99Food (merchant.99app.com). O link de autorização (D173) só funciona com esse acesso.
+- **Qualificação do integrador pedida em 2026-12-19** no portal de desenvolvedor ("Gerenciamento de qualificações": dados de quem pede e CNPJ da empresa). A 99Food leva cerca de 3 dias para responder. Só depois dela aparecem o aplicativo de teste (App ID e App Secret) e a loja de teste. Enquanto isso, o código está pronto no pull request #28.
+- Documentação oficial: <https://developer-food.99app.com/pt-BR/openapi>. Com a conta aprovada, conferir nela os pontos da seção 7 (até aqui o plano seguiu a cópia de terceiros, seção 1).
 
 ## 1. De onde vêm as informações
 
@@ -203,8 +205,8 @@ Situação no código (D169 a D172): todos os itens estão feitos. O `request_id
 2. No computador: no `.env`, `FOOD99_APP_ID` e `FOOD99_APP_SECRET` (ou pela tela 99Food). Subir o sistema com `bin/iniciar.bat`.
 3. Em outro terminal, `cloudflared tunnel --url http://localhost:8090`. Ele mostra um endereço `https://….trycloudflare.com` (muda a cada vez).
 4. No portal, no aplicativo de teste, cadastrar a Callback URL `https://….trycloudflare.com/webhook/99food`.
-5. Ligar a loja de teste ao aplicativo (o portal ou a equipe da 99Food dizem como). O sistema usa o `app_shop_id` `familiamassas-1`; se o portal mostrar ou exigir outro, anotar: a tela ainda não tem campo para trocar.
-6. Na tela 99Food, clicar em "Conectar loja" e conferir "conectada".
+5. Na tela 99Food, "Gerar link de autorização"; abrir o link com o login de superadministrador da loja de teste e clicar em "Autorizar" nela.
+6. A tela muda sozinha para "Loja ligada · conectada" quando chegar o `shopBindStatus`. Se não mudar, conferir a Callback URL e o último erro.
 7. Deixar a tela Pedidos aberta: sem o processo de fundo (`bin/ifood.php`), é ela que processa os avisos e confirma os pedidos.
 8. Com a conta de cliente de teste da 99Food (app de cliente), fazer os pedidos: entrega da loja pago online; entrega da 99Food em dinheiro; retirada; um com promoção. Em cada um, conferir o cartão, a comanda e o andamento no app de cliente.
 9. Mover cada pedido no quadro até o fim; cancelar um com motivo da lista; testar pausar, abrir e fechar a loja.
