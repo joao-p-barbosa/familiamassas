@@ -6,6 +6,8 @@
  * @var list<string> $estilos  arquivos de css/ além dos comuns
  * @var string|null $descricao
  * @var string|null $csrf
+ * @var string|null $canonico    endereço canônico da página (D178); com ele saem também as tags Open Graph
+ * @var string|null $nomeDoSite
  */
 $estilos ??= [];
 ?>
@@ -14,6 +16,19 @@ $estilos ??= [];
 <title><?= e($tituloPagina) ?></title>
 <?php if (!empty($descricao)): ?>
 <meta name="description" content="<?= e($descricao) ?>">
+<?php endif; ?>
+<?php if (!empty($canonico)): ?>
+<link rel="canonical" href="<?= e($canonico) ?>">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="pt_BR">
+<meta property="og:url" content="<?= e($canonico) ?>">
+<meta property="og:title" content="<?= e($tituloPagina) ?>">
+<?php if (!empty($nomeDoSite)): ?>
+<meta property="og:site_name" content="<?= e($nomeDoSite) ?>">
+<?php endif; ?>
+<?php if (!empty($descricao)): ?>
+<meta property="og:description" content="<?= e($descricao) ?>">
+<?php endif; ?>
 <?php endif; ?>
 <meta name="theme-color" content="<?= e(cor_do_tema($tema)) ?>">
 <?php if (!empty($csrf)): ?>

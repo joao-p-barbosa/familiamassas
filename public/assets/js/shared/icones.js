@@ -40,6 +40,7 @@ const TRACOS = {
   quadro: '<rect x="3.5" y="4" width="5" height="16" rx="1"/><rect x="10" y="4" width="5" height="10" rx="1"/><rect x="16.5" y="4" width="4" height="13" rx="1"/>',
   livro: '<path d="M5 4.5h11a3 3 0 0 1 3 3V20H8a3 3 0 0 1-3-3V4.5Z"/><path d="M5 17a3 3 0 0 1 3-3h11M9 8.5h6"/>',
   usuario: '<circle cx="12" cy="8.5" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/>',
+  perfis: '<path d="M12 3.5 19 6v5.5c0 4.2-2.9 7.6-7 9-4.1-1.4-7-4.8-7-9V6l7-2.5Z"/><circle cx="12" cy="10" r="2.2"/><path d="M8.5 15.5a3.8 3.8 0 0 1 7 0"/>',
   recarregar: '<path d="M19.5 12a7.5 7.5 0 1 1-2.3-5.4M19.5 4.5v4.5H15"/>',
   desfazer: '<path d="M8 6 4 10l4 4"/><path d="M4 10h10a5 5 0 0 1 0 10h-3"/>',
   telefone: '<path d="M5.5 4h3l1.5 4-2 1.3a11 11 0 0 0 5.7 5.7L15 13l4 1.5v3a2 2 0 0 1-2 2A15 15 0 0 1 3.5 6a2 2 0 0 1 2-2Z"/>',

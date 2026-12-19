@@ -11,6 +11,10 @@ use App\Repositories\UsuarioRepository;
  * Gestão dos usuários do painel (tela Usuários, só o proprietário): criar, mudar nome, login, perfil e situação, definir senha e excluir.
  * Regras: login único (letras minúsculas, números, ponto, hífen e sublinhado); senha com 8+ caracteres; o sistema nunca
  * fica sem um proprietário ativo; ninguém desativa, rebaixa nem exclui a si mesmo (para não se trancar para fora).
+ *
+ * D176: além do perfil, cada pessoa pode ter as telas ajustadas só para ela ("telas": a lista final que ela abre). O que
+ * difere do perfil fica guardado como "a mais" e "a menos"; se o perfil mudar depois, o ajuste continua valendo por cima.
+ * O Proprietário do sistema abre sempre todas as telas e não tem ajuste. Trocar o perfil sem mandar "telas" volta ao padrão dele.
  */
 final class UsuarioService
 {
@@ -32,10 +36,13 @@ final class UsuarioService
         if (mb_strlen($senha) < 8) {
             $erros['senha'] = 'A senha precisa de pelo menos 8 caracteres.';
         }
+        [$mais, $menos] = $this->ajusteDasTelas($dados, $perfilDeAcesso, null, $erros);
         if ($erros !== []) {
             throw ErroHttp::validacao($erros);
         }
-        return ['id' => $this->usuarios->criar($nome, $login, $perfilDeAcesso['nivel'], password_hash($senha, PASSWORD_DEFAULT), $perfilDeAcesso['id'])];
+        $id = $this->usuarios->criar($nome, $login, $perfilDeAcesso['nivel'], password_hash($senha, PASSWORD_DEFAULT), $perfilDeAcesso['id']);
+        $this->usuarios->ajustarTelas($id, $mais, $menos);
+        return ['id' => $id];
     }
 
     /** @param array{id:int} $quem quem está mexendo (não pode desativar nem rebaixar a si mesmo) */
@@ -47,6 +54,7 @@ final class UsuarioService
         $login = $this->login($dados['login'] ?? $atual['login'], $id, $erros);
         $perfilDeAcesso = $this->perfil($dados, $atual, $erros);
         $ativo = array_key_exists('ativo', $dados) ? (bool) $dados['ativo'] : $atual['ativo'];
+        [$mais, $menos] = $this->ajusteDasTelas($dados, $perfilDeAcesso, $atual, $erros);
         if ($erros !== []) {
             throw ErroHttp::validacao($erros);
         }
@@ -58,7 +66,12 @@ final class UsuarioService
         if ($deixaDeSerAdminAtivo && $this->usuarios->adminsAtivos() <= 1) {
             throw new ErroHttp(409, 'ultimo_proprietario', 'Este é o único proprietário ativo: crie ou ative outro antes.');
         }
+        if ($id === $quem['id'] && !in_array('*', $perfilDeAcesso['telas'], true)
+            && !in_array('usuarios', \App\Repositories\UsuarioRepository::telasDaPessoa($perfilDeAcesso['telas'], $mais, $menos), true)) {
+            throw new ErroHttp(409, 'proprio_usuario', 'Você não pode tirar a tela Usuários do seu próprio usuário.');
+        }
         $this->usuarios->atualizar($id, $nome, $login, $perfil, $ativo, $perfilDeAcesso['id']);
+        $this->usuarios->ajustarTelas($id, $mais, $menos);
         return $this->usuarios->porId($id);
     }
 
@@ -109,7 +122,7 @@ final class UsuarioService
      * O perfil de acesso (D142): vem em "perfil_id"; sem ele, "perfil" = admin | atendente escolhe o perfil do sistema daquele nível
      * (como a API sempre aceitou). Na edição, sem nenhum dos dois, fica o que a pessoa já tem.
      * @param array<string,mixed>|null $atual
-     * @return array{id:?int, nivel:string}
+     * @return array{id:?int, nivel:string, telas:list<string>, faz_entregas:bool, mudou:bool}
      */
     private function perfil(array $dados, ?array $atual, array &$erros): array
     {
@@ -118,14 +131,48 @@ final class UsuarioService
         } elseif (isset($dados['perfil'])) {
             $p = is_string($dados['perfil']) ? $this->perfis->doSistema($dados['perfil']) : null;
         } elseif ($atual !== null) {
-            return ['id' => $atual['perfil_id'], 'nivel' => $atual['perfil']];
+            return ['id' => $atual['perfil_id'], 'nivel' => $atual['perfil'], 'telas' => $atual['perfil_id'] === null ? ['*'] : $atual['telas_perfil'],
+                    'faz_entregas' => $atual['faz_entregas'], 'mudou' => false];
         } else {
             $p = null;
         }
         if ($p === null) {
             $erros['perfil'] = 'Escolha o perfil da pessoa.';
-            return ['id' => null, 'nivel' => 'atendente'];
+            return ['id' => null, 'nivel' => 'atendente', 'telas' => ['*'], 'faz_entregas' => false, 'mudou' => true];
         }
-        return ['id' => $p['id'], 'nivel' => $p['nivel']];
+        return ['id' => $p['id'], 'nivel' => $p['nivel'], 'telas' => $p['telas'], 'faz_entregas' => $p['faz_entregas'],
+                'mudou' => $atual === null || $atual['perfil_id'] !== $p['id']];
+    }
+
+    /**
+     * D176: o ajuste das telas desta pessoa ([a mais, a menos] em relação ao perfil).
+     * Com "telas" na requisição, vale a lista mandada (só telas que o nível do perfil abre; Entregas só num perfil que faz entregas).
+     * Sem "telas": fica o ajuste que a pessoa já tinha, a não ser que o perfil tenha mudado (aí volta ao padrão do perfil).
+     * @param array{telas:list<string>, nivel:string, faz_entregas:bool, mudou:bool} $perfil
+     * @return array{0:list<string>, 1:list<string>}
+     */
+    private function ajusteDasTelas(array $dados, array $perfil, ?array $atual, array &$erros): array
+    {
+        if (in_array('*', $perfil['telas'], true)) {
+            return [[], []];   // o Proprietário do sistema abre tudo
+        }
+        if (!array_key_exists('telas', $dados)) {
+            return $atual !== null && !$perfil['mudou'] ? [$atual['telas_mais'], $atual['telas_menos']] : [[], []];
+        }
+        $permitidas = PerfilService::telasDoNivel($perfil['nivel']);
+        if (!$perfil['faz_entregas']) {
+            unset($permitidas['entregas']);   // D146: a tela Entregas depende do perfil fazer entregas
+        }
+        $telas = [];
+        foreach (is_array($dados['telas']) ? $dados['telas'] : [] as $t) {
+            if (is_string($t) && isset($permitidas[$t]) && !in_array($t, $telas, true)) {
+                $telas[] = $t;
+            }
+        }
+        if ($telas === []) {
+            $erros['telas'] = 'Marque pelo menos uma tela que a pessoa abre.';
+            return [[], []];
+        }
+        return [array_values(array_diff($telas, $perfil['telas'])), array_values(array_diff($perfil['telas'], $telas))];
     }
 }

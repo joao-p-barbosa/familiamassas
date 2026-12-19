@@ -28,7 +28,9 @@ CREATE TABLE usuarios (
   perfil     TEXT NOT NULL CHECK (perfil IN ('admin', 'atendente')),   -- admin = proprietário
   ativo      INTEGER NOT NULL DEFAULT 1,
   criado_em  TEXT NOT NULL,
-  perfil_id  INTEGER REFERENCES perfis (id)          -- D142: o perfil da pessoa; perfil guarda o nível dele
+  perfil_id  INTEGER REFERENCES perfis (id),         -- D142: o perfil da pessoa; perfil guarda o nível dele
+  telas_mais  TEXT,                                  -- D176: telas a mais que o perfil, só desta pessoa (JSON)
+  telas_menos TEXT                                   -- D176: telas do perfil tiradas desta pessoa (JSON)
 );
 
 CREATE TABLE tentativas_login (

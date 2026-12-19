@@ -438,7 +438,65 @@ $final = $fat->fechar($hojeFat, ['caixa_final_centavos' => 16000 + $depois['dinh
 conferir('O caixa final fecha o dia: esperado = inicial + dinheiro, sem diferença', [$final['estado'], $final['fechamento']['fechado'], $final['fechamento']['esperado_centavos'], $final['fechamento']['diferenca_centavos'], $final['fechamento']['caixa_final_centavos']], ['fechado', true, 16000 + $depois['dinheiro_centavos'], 0, 16000 + $depois['dinheiro_centavos']]);
 conferir('Dia fechado não aceita outro lançamento: precisa reabrir', codigoDoErro(fn () => $fat->fechar($hojeFat, ['caixa_inicial_centavos' => 1], $donoFat)), '409 ja_fechado');
 conferir('O dia seguinte sugere o caixa inicial do último lançamento', $fat->dia(date('Y-m-d', strtotime($hojeFat . ' +1 day')))['anterior']['caixa_inicial_centavos'], 16000);
+// D177: só fica pendente o dia em que a loja abriu (venda concluída ou caixa inicial lançado).
+$diaAntes = static fn (int $n): string => date('Y-m-d', strtotime($hojeFat . " -{$n} day"));
+$pdoFila->prepare("INSERT INTO pedidos (codigo, cliente_nome, cliente_telefone, tipo, pagamento, subtotal_centavos, total_centavos, status, origem, status_atualizado_em, atualizado_em, criado_em)
+                   VALUES ('T-D177', 'Teste', '', 'retirada', 'pix', 100, 100, 'concluido', 'cardapio', ?, ?, ?)")
+    ->execute(array_fill(0, 3, gmdate('Y-m-d H:i:s', strtotime($diaAntes(30) . ' 15:00:00 UTC'))));
+$fat->fechar($diaAntes(28), ['caixa_inicial_centavos' => 5000], $donoFat);
+$pendentesD177 = $fat->calendario(substr($hojeFat, 0, 7))['pendentes'];
+conferir('Pendentes: entra o dia com venda e o dia com só o caixa inicial; o dia sem nada (loja fechada) fica de fora', [
+    in_array($diaAntes(30), $pendentesD177, true), in_array($diaAntes(28), $pendentesD177, true), in_array($diaAntes(29), $pendentesD177, true),
+], [true, true, false]);
+$estadoNoCalendario = static function (string $data) use ($fat): string {
+    return array_values(array_filter($fat->calendario(substr($data, 0, 7))['dias'], static fn (array $d): bool => $d['data'] === $data))[0]['estado'];
+};
+conferir('No calendário e no dia aberto: com venda "pendente", sem nada "sem movimento"', [
+    $estadoNoCalendario($diaAntes(30)), $estadoNoCalendario($diaAntes(29)), $fat->dia($diaAntes(29))['estado'], $fat->dia($diaAntes(30))['estado'],
+], ['pendente', 'sem_movimento', 'sem_movimento', 'pendente']);
+$pdoFila->exec("DELETE FROM pedidos WHERE codigo = 'T-D177'");
+$pdoFila->prepare('DELETE FROM fechamentos_caixa WHERE data = ?')->execute([$diaAntes(28)]);
 $fat->reabrir($final['fechamento']['id'], 'Teste', $donoFat);
+// D178: o que buscadores e assistentes leem sai só dos dados da loja e do cardápio.
+$dadosSeo = [
+    'loja' => ['nome' => 'Casa Teste', 'endereco' => 'Estr. do Tingui, 3584 - Lj D - Campo Grande, Rio de Janeiro - RJ, 23075-007',
+               'whatsapp' => '5521985571553', 'tipos_pedido' => ['entrega', 'retirada'], 'area_entrega' => 'Campo Grande',
+               'horarios' => [[['19:00', '23:00']], [], [], [], [['19:00', '23:00']], [['19:00', '23:00']], [['19:00', '23:00']]]],
+    'categorias' => [['id' => 1, 'nome' => 'Pratos', 'estado' => 'disponivel'], ['id' => 2, 'nome' => 'Bebidas', 'estado' => 'disponivel']],
+    'tamanhos' => [['id' => 1, 'estado' => 'disponivel'], ['id' => 2, 'estado' => 'esgotado']],
+    'itens' => [
+        ['id' => 1, 'categoria_id' => 1, 'tipo' => 'customizavel', 'nome' => 'Monte sua massa', 'descricao' => '', 'preco_centavos' => 0,
+         'estado' => 'disponivel', 'grupos' => ['tamanhos'], 'precos' => [['tamanho_id' => 1, 'preco_centavos' => 3000], ['tamanho_id' => 2, 'preco_centavos' => 1700]]],
+        ['id' => 2, 'categoria_id' => 2, 'tipo' => 'padrao', 'nome' => 'Água', 'descricao' => '500 ml', 'preco_centavos' => 400, 'estado' => 'disponivel', 'grupos' => [], 'precos' => []],
+        ['id' => 3, 'categoria_id' => 2, 'tipo' => 'padrao', 'nome' => 'Suco', 'descricao' => '', 'preco_centavos' => 900, 'estado' => 'esgotado', 'grupos' => [], 'precos' => []],
+    ],
+];
+$seo = new \App\Services\VitrineParaBuscadores($dadosSeo, 'https://exemplo.test');
+conferir('SEO: título com bairro e cidade tirados do endereço; sem endereço nesse formato, título genérico', [
+    $seo->titulo(), \App\Services\VitrineParaBuscadores::localidade('Rua das Massas, Centro'),
+], ['Casa Teste · Massas em Campo Grande, Rio de Janeiro', '']);
+conferir('SEO: horário agrupado a partir da segunda, dias fechados ditos como fechados', $seo->horarioEmTexto(), [
+    ['dias' => 'Segunda a quarta', 'horas' => ''], ['dias' => 'Quinta a domingo', 'horas' => '19:00 às 23:00'],
+]);
+conferir('SEO: cardápio só com o que está à venda; prato montado "a partir de" o menor tamanho disponível', $seo->cardapio(), [
+    ['nome' => 'Pratos', 'itens' => [['nome' => 'Monte sua massa', 'descricao' => '', 'preco' => 'a partir de R$ 30,00']]],
+    ['nome' => 'Bebidas', 'itens' => [['nome' => 'Água', 'descricao' => '500 ml', 'preco' => 'R$ 4,00']]],
+]);
+$ldSeo = $seo->jsonLd();
+conferir('SEO: JSON-LD Restaurant com telefone internacional e um horário por dia aberto, sem nota nem avaliação', [
+    $ldSeo['@type'], $ldSeo['telephone'], count($ldSeo['openingHoursSpecification']), $ldSeo['openingHoursSpecification'][0]['dayOfWeek'],
+    isset($ldSeo['aggregateRating']), $seo->whatsappLegivel(),
+], ['Restaurant', '+5521985571553', 4, 'Sunday', false, '(21) 98557-1553']);
+conferir('SEO: robots.txt deixa o cardápio aberto, fecha painel, API e pedidos, e aponta o sitemap', [
+    str_contains($seo->robots(), "Allow: /\n"), str_contains($seo->robots(), 'Disallow: /painel'), str_contains($seo->robots(), 'Disallow: /api/'),
+    str_contains($seo->robots(), 'Disallow: /pedido/'), str_contains($seo->robots(), 'Sitemap: https://exemplo.test/sitemap.xml'),
+    str_contains($seo->sitemap(), '<loc>https://exemplo.test/</loc>'),
+], [true, true, true, true, true, true]);
+conferir('SEO: llms.txt traz endereço, horário, cardápio à venda e nada esgotado', [
+    str_contains($seo->llms(), 'Endereço: Estr. do Tingui'), str_contains($seo->llms(), '- Quinta a domingo: 19:00 às 23:00'),
+    str_contains($seo->llms(), '- Água: R$ 4,00 (500 ml)'), str_contains($seo->llms(), 'Suco'),
+], [true, true, true, false]);
+
 conferir('Caixa final sem caixa inicial é recusado', codigoDoErro(fn () => $fat->fechar($hojeFat, ['caixa_final_centavos' => 5000], $donoFat)), '422 validacao');
 conferir('Sem nenhum valor o lançamento é recusado', codigoDoErro(fn () => $fat->fechar($hojeFat, [], $donoFat)), '422 validacao');
 // Taxas de entrega do dia: só entrega concluída, no dia em que foi feita.
@@ -699,7 +757,8 @@ echo "\nPERFIS E TELAS\n";
 conferir('Só existem os perfis proprietário (admin) e atendente', Sessao::PERFIS, ['admin', 'atendente']);
 conferir('Os dois perfis entram no quadro de pedidos (o salão é uma coluna dele)', [PainelController::telaInicial('atendente'), PainelController::telaInicial('admin')], ['/painel/pedidos', '/painel/pedidos']);
 conferir('Menu da atendente: pedidos e o lançamento de caixa de hoje (D92, D140); o cardápio é do proprietário', [array_keys(PainelController::menuDo('atendente')), PainelController::TELAS['cardapio']['perfis']], [['pedidos', 'central', 'fechamento'], ['admin']]);
-conferir('Menu do proprietário: pedidos, vendas, lançamento de caixa, cardápio, usuários, configurações, WhatsApp (com o assistente dentro, D119), privacidade (D136), iFood, 99Food e impressora', array_keys(PainelController::menuDo('admin')), ['pedidos', 'central', 'vendas', 'fechamento', 'cardapio', 'usuarios', 'perfis', 'configuracoes', 'whatsapp', 'privacidade', 'ifood', '99food', 'impressora']);
+conferir('Menu do proprietário: pedidos, vendas, lançamento de caixa, cardápio, usuários (Perfis abre por dentro dela, D176), configurações, WhatsApp (com o assistente dentro, D119), privacidade (D136), iFood, 99Food e impressora', array_keys(PainelController::menuDo('admin')), ['pedidos', 'central', 'vendas', 'fechamento', 'cardapio', 'usuarios', 'configuracoes', 'whatsapp', 'privacidade', 'ifood', '99food', 'impressora']);
+conferir('Perfis saiu do menu, mas o Proprietário ainda a abre; um perfil de nível Proprietário só com Usuários não a abre', [isset(PainelController::telasDe('admin')['perfis']), isset(PainelController::telasDe(['perfil' => 'admin', 'perfil_id' => 70, 'telas' => ['usuarios']])['perfis'])], [true, false]);
 conferir('"Produtos do atendimento" é uma tela de apoio: fora do menu, mas a atendente a abre', [isset(PainelController::menuDo('atendente')['atendimento']), PainelController::TELAS['atendimento']['perfis']], [false, ['admin', 'atendente']]);
 conferir('Cozinha, Salão e Histórico do salão não são mais telas', [isset(PainelController::TELAS['cozinha']), isset(PainelController::TELAS['salao']), isset(PainelController::TELAS['historico'])], [false, false, false]);
 conferir('Usuários, Configurações e WhatsApp são só do proprietário', [PainelController::TELAS['usuarios']['perfis'], PainelController::TELAS['configuracoes']['perfis'], PainelController::TELAS['whatsapp']['perfis']], [['admin'], ['admin'], ['admin']]);
@@ -865,6 +924,20 @@ $gestao->atualizar($carlos['id'], ['ativo' => false], $proprietario);
 conferir('Entregador desativado sai da lista', array_column($perfisRepo->entregadores(), 'nome'), []);
 $gestao->apagar($carlos['id'], $proprietario);
 $gestao->apagar($joana['id'], $proprietario);
+
+echo "\nTELAS AJUSTADAS POR USUÁRIO (D176)\n";
+$atendentePerfil = $porNome('Atendente');   // telas: pedidos e fechamento
+$bia = $gestao->criar(['nome' => 'Bia Salão', 'login' => 'bia.salao', 'perfil_id' => $atendentePerfil['id'], 'senha' => 'senha-forte-4', 'telas' => ['pedidos', 'central']]);
+$biaReg = $usuariosRepo->porId($bia['id']);
+conferir('Criar com telas próprias: ganha Central, perde Lançamento de caixa, e o ajuste fica guardado como "a mais" e "a menos"', [$biaReg['telas'], $biaReg['telas_mais'], $biaReg['telas_menos'], $biaReg['telas_perfil']], [['pedidos', 'central'], ['central'], ['fechamento'], ['pedidos', 'fechamento']]);
+conferir('O menu e o acesso da API seguem as telas da pessoa', [array_keys(PainelController::menuDo($biaReg)), App\Core\Acesso::permitido($biaReg, 'GET', '/api/admin/fechamento'), App\Core\Acesso::permitido($biaReg, 'GET', '/api/admin/central')], [['pedidos', 'central'], false, true]);
+conferir('Tela fora do nível (Vendas), tela inventada e Entregas num perfil que não entrega são ignoradas', $gestao->atualizar($bia['id'], ['telas' => ['pedidos', 'vendas', 'xyz', 'entregas']], $proprietario)['telas'], ['pedidos']);
+conferir('Sem nenhuma tela é recusado', array_keys(camposDoErro(fn () => $gestao->atualizar($bia['id'], ['telas' => []], $proprietario))), ['telas']);
+conferir('Editar só o nome mantém o ajuste', $gestao->atualizar($bia['id'], ['nome' => 'Bia do Salão'], $proprietario)['telas'], ['pedidos']);
+$entregaBia = $gestao->atualizar($bia['id'], ['perfil_id' => $entregadorPerfil['id']], $proprietario);
+conferir('Trocar o perfil sem mandar as telas volta ao padrão do novo perfil', [$entregaBia['telas'], $entregaBia['telas_mais'], $entregaBia['telas_menos']], [['entregas'], [], []]);
+conferir('Ajuste de quem vira Proprietário é descartado: abre tudo', $gestao->atualizar($bia['id'], ['perfil_id' => $porNome('Proprietário')['id'], 'telas' => ['pedidos']], $proprietario)['telas'], ['*']);
+$gestao->apagar($bia['id'], $proprietario);
 
 echo "\nACESSO POR TELA EM CADA ROTA DA API (D145, issue #18)\n";
 use App\Core\Acesso;
@@ -3267,7 +3340,7 @@ foreach ($arquivosDeTela as $arquivo) {
         '<style' => '~<style[\s>]~i',
         'on…=' => '~<[a-z][^>]*\son(click|load|error|change|input|submit|focus|blur|key\w+|mouse\w+)\s*=~i',
         'javascript:' => '~javascript:~i',
-        '<script> com código' => '~<script(?![^>]*(\ssrc=|\stype="application/json"))[^>]*>~i',
+        '<script> com código' => '~<script(?![^>]*(\ssrc=|\stype="application/(?:ld\+)?json"))[^>]*>~i',
         "setAttribute('style')" => '~setAttribute\(\s*[\'"]style~i',
     ];
     foreach ($padroes as $nome => $padrao) {
@@ -3345,7 +3418,7 @@ $contarAntigo = static fn () => array_map(static fn (string $t): int => (int) $a
 $contagemAntes = $contarAntigo();
 
 $aplicadas = App\Core\Banco::migrar($antigo, $arquivoAntigo);
-conferir('Banco da versão 1 recebe as migrações 002 a 025', $aplicadas, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25]);
+conferir('Banco da versão 1 recebe as migrações 002 a 026', $aplicadas, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]);
 // D166 (migração 025): pedidos.origem aceita '99food' sem recriar a tabela (nada some em cascata) e as tabelas da 99Food existem.
 conferir('Migração 025: pedidos, itens e histórico com as mesmas linhas; integrity_check ok', [$contarAntigo(), (string) $antigo->query('PRAGMA integrity_check')->fetchColumn()], [$contagemAntes, 'ok']);
 $origemAceita = static function (PDO $banco, string $origem): string {
@@ -3363,6 +3436,10 @@ conferir('Migração 025: origem "99food" entra; origem inventada continua recus
     $origemAceita(new PDO('sqlite:' . $arquivoAntigo, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]), 'inventada'),
 ], ['aceitou', 'recusou', 'recusou']);
 conferir('Migração 025: tabelas da 99Food criadas', (int) $antigo->query("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('food99_conexao', 'food99_pedidos', 'food99_eventos', 'food99_acoes')")->fetchColumn(), 4);
+conferir('Migração 026: usuários ganham as colunas do ajuste de telas, vazias (todos seguem o perfil)', [
+    array_values(array_intersect(['telas_mais', 'telas_menos'], array_column($antigo->query('PRAGMA table_info(usuarios)')->fetchAll(PDO::FETCH_ASSOC), 'name'))),
+    (int) $antigo->query('SELECT COUNT(*) FROM usuarios WHERE telas_mais IS NOT NULL OR telas_menos IS NOT NULL')->fetchColumn(),
+], [['telas_mais', 'telas_menos'], 0]);
 // D142 (migração 020): nascem os 3 perfis e todo usuário existente ganha o perfil do seu nível.
 conferir('Banco antigo: 3 perfis criados e nenhum usuário sem perfil', [(int) $antigo->query('SELECT COUNT(*) FROM perfis')->fetchColumn(), (int) $antigo->query('SELECT COUNT(*) FROM usuarios WHERE perfil_id IS NULL')->fetchColumn(), (int) $antigo->query("SELECT COUNT(*) FROM usuarios u JOIN perfis p ON p.id = u.perfil_id WHERE p.nivel = u.perfil")->fetchColumn() === (int) $antigo->query('SELECT COUNT(*) FROM usuarios')->fetchColumn()], [3, 0, true]);
 // D146 (migração 022): as tabelas das rotas existem e quem faz entregas abre a tela Entregas.

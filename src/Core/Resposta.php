@@ -52,6 +52,16 @@ final class Resposta
         require RAIZ . '/src/Views/' . $__view . '.php';
     }
 
+    /** Arquivo de texto da raiz (robots.txt, sitemap.xml, llms.txt). Cache de 1 hora: o cardápio muda pouco no dia. */
+    public static function texto(string $conteudo, string $tipo = 'text/plain'): void
+    {
+        http_response_code(200);
+        header("Content-Type: {$tipo}; charset=utf-8");
+        header('X-Content-Type-Options: nosniff');
+        header('Cache-Control: public, max-age=3600');
+        echo $conteudo;
+    }
+
     public static function redirecionar(string $para): void
     {
         header('Location: ' . $para, true, 302);

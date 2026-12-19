@@ -494,7 +494,9 @@ final class FaturamentoService
             $fechamento !== null && $fechamento['fechado'] => 'fechado',
             $data > $hoje => 'futuro',
             $fechamento !== null => $data === $hoje ? 'aberto' : 'pendente',
-            default => $data === $hoje ? 'hoje' : 'pendente',
+            $data === $hoje => 'hoje',
+            // D177: dia passado sem venda e sem caixa lançado = a loja não abriu; não há o que fechar (mas dá para lançar se quiser).
+            default => isset($this->diasComVenda(Banco::conexao(), $data, $data)[$data]) ? 'pendente' : 'sem_movimento',
         };
         return [
             'data' => $data,
@@ -594,7 +596,11 @@ final class FaturamentoService
         return $this->dia((string) $data->fetchColumn());
     }
 
-    /** Calendário do mês: estado e valor de cada dia, mais os dias pendentes (desde a primeira venda). */
+    /**
+     * Calendário do mês: estado e valor de cada dia, mais os dias pendentes.
+     * D177: só fica pendente o dia passado em que a loja abriu, isto é, que teve venda concluída ou caixa inicial lançado.
+     * Dia sem nada (folga, feriado, loja fechada) fica "sem movimento" e não entra na conta dos dias sem caixa final.
+     */
     public function calendario(string $mes): array
     {
         $fuso = Relogio::fusoDaLoja();
@@ -620,6 +626,8 @@ final class FaturamentoService
             $fechados[$l['data']] = (int) $l['faturamento_centavos'];
         }
         $inicioVendas = $this->primeiraVenda($pdo);
+        $comVenda = $inicioVendas === null ? [] : $this->diasComVenda($pdo, $inicioVendas, $hoje);
+        $abriu = static fn (string $data): bool => isset($comVenda[$data]) || isset($abertos[$data]);
 
         $dias = [];
         for ($d = $primeiro; $d <= $ultimo; $d = $d->modify('+1 day')) {
@@ -628,7 +636,8 @@ final class FaturamentoService
                 isset($fechados[$data]) => 'fechado',
                 $data > $hoje => 'futuro',
                 $data === $hoje => isset($abertos[$data]) ? 'aberto' : 'hoje',
-                $inicioVendas !== null && $data >= $inicioVendas => 'pendente',
+                $abriu($data) => 'pendente',
+                $inicioVendas !== null && $data >= $inicioVendas => 'sem_movimento',
                 default => 'neutro',
             };
             $dias[] = ['data' => $data, 'dia' => (int) $d->format('j'), 'semana' => (int) $d->format('w'), 'estado' => $estado,
@@ -637,7 +646,7 @@ final class FaturamentoService
         $pendentes = [];
         if ($inicioVendas !== null) {
             for ($d = new \DateTimeImmutable($inicioVendas, $fuso); $d->format('Y-m-d') < $hoje; $d = $d->modify('+1 day')) {
-                if (!isset($fechados[$d->format('Y-m-d')])) {
+                if (!isset($fechados[$d->format('Y-m-d')]) && $abriu($d->format('Y-m-d'))) {
                     $pendentes[] = $d->format('Y-m-d');
                 }
             }
@@ -650,6 +659,28 @@ final class FaturamentoService
             'dias' => $dias,
             'pendentes' => $pendentes,
         ];
+    }
+
+    /**
+     * D177: os dias (data local) entre $de e $ate com alguma venda concluída: pedido avulso concluído ou conta do salão encerrada com valor.
+     * As mesmas regras de primeiraVenda. @return array<string, true>
+     */
+    private function diasComVenda(\PDO $pdo, string $de, string $ate): array
+    {
+        [$inicio, $fim] = self::intervalo($de, $ate);
+        $dias = [];
+        $consultas = [
+            "SELECT criado_em FROM pedidos WHERE atendimento_id IS NULL AND status = 'concluido' AND criado_em >= ? AND criado_em < ?",
+            "SELECT encerrado_em FROM atendimentos WHERE status = 'encerrado' AND COALESCE(total_centavos, 0) > 0 AND encerrado_em >= ? AND encerrado_em < ?",
+        ];
+        foreach ($consultas as $sql) {
+            $q = $pdo->prepare($sql);
+            $q->execute([$inicio, $fim]);
+            foreach ($q->fetchAll(\PDO::FETCH_COLUMN) as $quando) {
+                $dias[self::local((string) $quando)->format('Y-m-d')] = true;
+            }
+        }
+        return $dias;
     }
 
     /** Data local da primeira venda do sistema (antes dela não havia caixa para fechar). */

@@ -16,7 +16,8 @@ final class PainelController
     /**
      * Quem pode abrir cada tela e em que grupo do menu lateral ela fica.
      * admin = proprietário (tudo); atendente = só Pedidos (o quadro, o Salão e os produtos do atendimento; D92).
-     * 'oculta' = a tela existe mas não tem item no menu; 'menu_ativo' = qual item do menu fica marcado quando ela está aberta.
+     * 'oculta' = a tela existe mas não tem item no menu; 'menu_ativo' = qual item do menu fica marcado quando ela está aberta (e quem
+     * abre esse item abre a tela); 'marca_menu' = só o item marcado, sem dar acesso (D176: Perfis marca Usuários, mas continua só do Proprietário).
      * O painel é uma SPA (public/assets/js/painel/app.js): esta lista também diz ao roteador do navegador o que cada perfil abre.
      */
     public const TELAS = [
@@ -28,7 +29,7 @@ final class PainelController
         'fechamento'    => ['titulo' => 'Lançamento de caixa',     'grupo' => 'Faturamento', 'perfis' => ['admin', 'atendente']],   // D140: a atendente lança o caixa de hoje
         'cardapio'      => ['titulo' => 'Cardápio',                'grupo' => 'Loja',     'perfis' => ['admin']],
         'usuarios'      => ['titulo' => 'Usuários',                'grupo' => 'Loja',     'perfis' => ['admin']],
-        'perfis'        => ['titulo' => 'Perfis',                  'grupo' => 'Loja',     'perfis' => ['admin']],   // D142: só o Proprietário do sistema (nunca entra na lista de telas de um perfil)
+        'perfis'        => ['titulo' => 'Perfis',                  'grupo' => 'Loja',     'perfis' => ['admin'], 'oculta' => true, 'marca_menu' => 'usuarios'],   // D142: só o Proprietário do sistema (nunca entra na lista de telas de um perfil). D176: abre pelo botão "Perfis" da tela Usuários
         'configuracoes' => ['titulo' => 'Configurações',           'grupo' => 'Loja',     'perfis' => ['admin']],
         'whatsapp'      => ['titulo' => 'WhatsApp',                'grupo' => 'Loja',     'perfis' => ['admin']],
         'privacidade'   => ['titulo' => 'Privacidade',             'grupo' => 'Loja',     'perfis' => ['admin']],   // D136 (LGPD)
@@ -152,12 +153,12 @@ final class PainelController
         $config = new ConfigRepository();
         Resposta::pagina('painel/tela', [
             'tela' => $tela,
-            'telaDoMenu' => self::TELAS[$tela]['menu_ativo'] ?? $tela,
+            'telaDoMenu' => self::TELAS[$tela]['menu_ativo'] ?? self::TELAS[$tela]['marca_menu'] ?? $tela,
             'titulo' => self::TELAS[$tela]['titulo'],
             'menu' => self::menuDo($usuario),
             // Para o roteador do navegador: o que este perfil pode abrir (a tela pedida no endereço já foi conferida aqui)
             // e para onde ir quando abrir algo que não pode.
-            'telas' => array_map(static fn (array $t): array => ['titulo' => $t['titulo'], 'menu_ativo' => $t['menu_ativo'] ?? null],
+            'telas' => array_map(static fn (array $t): array => ['titulo' => $t['titulo'], 'menu_ativo' => $t['menu_ativo'] ?? $t['marca_menu'] ?? null],
                 self::telasDe($usuario)),
             'inicio' => self::telaInicial($usuario),
             'menuRecolhido' => $req->cookie('painel_menu') === 'recolhido',

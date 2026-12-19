@@ -46,11 +46,14 @@ function desenhar() {
   conteudo.innerHTML = `
     <div class="cabecalho-tela">
       <h1 class="cabecalho-tela__titulo">Perfis</h1>
-      <button type="button" class="botao" data-novo>${icone('mais', 18)}Novo perfil</button>
+      <div class="impressora__acoes cabecalho-tela__acoes">
+        <a class="botao botao--secundario" href="/painel/usuarios">${icone('seta-esq', 18)}Usuários</a>
+        <button type="button" class="botao" data-novo>${icone('mais', 18)}Novo perfil</button>
+      </div>
     </div>
     <div class="cadastro">
       <div class="cadastro__topo">
-        <p class="cadastro__nota">Um perfil diz quais telas a pessoa abre. Crie o perfil aqui e escolha-o na tela Usuários. Perfil com pessoas só sai depois de elas passarem para outro.</p>
+        <p class="cadastro__nota">Um perfil diz quais telas a pessoa abre. Crie o perfil aqui e escolha-o em Usuários, onde também dá para ajustar as telas de uma pessoa só. Perfil com pessoas só sai depois de elas passarem para outro.</p>
       </div>
       <ul class="lista-cadastro">${perfis.map(linhaHtml).join('')}</ul>
     </div>`;

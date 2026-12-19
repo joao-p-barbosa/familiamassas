@@ -474,6 +474,18 @@
 .ferramentas .interruptor {
   font-size: var(--texto-3);
 }
+/* Celular: situação da conexão e som na mesma linha; a impressão embaixo, na largura toda. */
+@media (max-width: 47.99rem) {
+  .ferramentas {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    width: 100%;
+    gap: var(--e-3);
+  }
+  .ferramentas__estacao {
+    grid-column: 1 / -1;
+  }
+}
 .ferramentas .botao[aria-pressed="true"] {
   border-color: var(--cor-sucesso);
   color: var(--cor-sucesso);
@@ -522,22 +534,47 @@
     overflow: visible;
   }
 }
+/* Marcador da etapa (D175), sem pintar a coluna: um ponto na cor do selo de status dos cartões e uma régua de três
+   tracinhos acesa até o passo em que o pedido está (Novos 1, Em preparo 2, Prontos 3). O Salão não tem régua. */
 .coluna {
-  display: grid;
-  gap: var(--e-3);
-  min-width: 0;
-  padding: var(--e-3);
-  border-radius: var(--raio-2);
-  background: var(--cor-superficie-2);
-  scroll-snap-align: start;
-  transition: background-color var(--dur-2) ease, box-shadow var(--dur-2) ease;
+  --etapa: var(--cor-texto-2);
+}
+.coluna[data-coluna="novo"] {
+  --etapa: var(--cor-info);
+  --passos: 1;
+}
+.coluna[data-coluna="em_preparo"] {
+  --etapa: var(--cor-alerta);
+  --passos: 2;
+}
+.coluna[data-coluna="pronto"] {
+  --etapa: var(--cor-sucesso);
+  --passos: 3;
 }
 .coluna__topo {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--e-2);
+  column-gap: var(--e-2);
   padding: var(--e-1) var(--e-1) 0;
+}
+.coluna__topo::before {
+  content: "";
+  width: 0.625rem;
+  height: 0.625rem;
+  border-radius: 50%;
+  background: var(--etapa);
+}
+.coluna[data-coluna="novo"] .coluna__topo::after,
+.coluna[data-coluna="em_preparo"] .coluna__topo::after,
+.coluna[data-coluna="pronto"] .coluna__topo::after {
+  content: "";
+  grid-column: 1 / -1;
+  height: 0.25rem;
+  margin-top: var(--e-2);
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--etapa) 0 calc(var(--passos) * 33.334%), var(--cor-borda) 0);
+  mask: linear-gradient(90deg, #000 0 calc(33.333% - 2px), transparent 0 33.333%, #000 0 calc(66.666% - 2px), transparent 0 66.666%, #000 0);
 }
 .coluna__titulo {
   font-size: var(--texto-4);
@@ -551,11 +588,14 @@
   padding: 0 var(--e-2);
   border-radius: 999px;
   background: var(--cor-superficie);
+  box-shadow: inset 0 0 0 1px var(--cor-borda);
   font-size: var(--texto-3);
   font-weight: 800;
+  color: var(--etapa);
 }
 .coluna__lista {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--e-3);
   min-height: 4rem;
   align-content: start;
@@ -1347,13 +1387,12 @@ a.balao__acao {
 }
 
 /* ---------- Fechamento do dia (no alto do quadro de pedidos) ---------- */
+/* Os quatro números do dia na mesma grade: 2 × 2 no celular, 4 em linha a partir do tablet. */
 .fechamento {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--e-2) var(--e-6);
+  display: grid;
+  gap: var(--e-3);
   margin-bottom: var(--e-4);
-  padding: var(--e-3) var(--e-5);
+  padding: var(--e-4);
   border: 1px solid var(--cor-borda);
   border-radius: var(--raio-2);
   background: var(--cor-superficie);
@@ -1363,20 +1402,34 @@ a.balao__acao {
   font-weight: 800;
 }
 .fechamento__lista {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--e-2) var(--e-6);
-}
-.fechamento__lista > div {
-  display: flex;
-  align-items: baseline;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--e-2);
 }
+.fechamento__lista > div {
+  display: grid;
+  gap: 0.125rem;
+  align-content: start;
+  padding: var(--e-2) var(--e-3);
+  border-radius: var(--raio-1);
+  background: var(--cor-superficie-2);
+}
+@media (min-width: 48rem) {
+  .fechamento {
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    gap: var(--e-5);
+  }
+  .fechamento__lista {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
 .fechamento__lista dt {
-  font-size: var(--texto-3);
+  font-size: var(--texto-2);
   color: var(--cor-texto-2);
 }
 .fechamento__lista dd {
+  line-height: 1.2;
   font-size: var(--texto-5);
   font-weight: 800;
   font-variant-numeric: tabular-nums;
@@ -1478,9 +1531,28 @@ a.balao__acao {
   }
 }
 @media (min-width: 80rem) {
-  /* Tela larga: as quatro colunas cabem, sem rolagem lateral (e o arrasto não é cortado). */
+  /* Tela larga: as quatro colunas dividem a largura (sem mínimo fixo, que estourava a página em 1280 px),
+     sem rolagem lateral e sem cortar o arrasto. */
   .quadro--quatro {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    margin-inline: 0;
+    padding-inline: 0;
     overflow: visible;
+  }
+}
+/* Botões do topo das telas (Pedidos, Usuários, Perfis): no celular, lado a lado e do mesmo tamanho. */
+@media (max-width: 47.99rem) {
+  .impressora__acoes.cabecalho-tela__acoes {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: var(--e-2);
+    width: 100%;
+  }
+  .cabecalho-tela__acoes .botao {
+    justify-content: center;
+    min-height: 3rem;
+    padding-inline: var(--e-2);
+    font-size: var(--texto-3);
   }
 }
 /* Atendente: só a coluna Salão, na largura toda, com os cartões lado a lado quando há espaço (D93). */
@@ -1490,6 +1562,39 @@ a.balao__acao {
 .quadro--salao .coluna__lista {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
   align-items: start;
+}
+/* Celular: as colunas ficam uma embaixo da outra e a tela só rola para baixo. O título da coluna fica preso no alto
+   (abaixo da barra do menu) enquanto os cartões dela passam: a equipe sempre sabe em que etapa está. */
+@media (max-width: 47.99rem) {
+  .quadro,
+  .quadro--quatro {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--e-5);
+    margin-inline: 0;
+    padding: 0 0 var(--e-4);
+    overflow: visible;
+    scroll-snap-type: none;
+  }
+  .coluna__topo {
+    position: sticky;
+    top: calc(3.5rem + env(safe-area-inset-top));
+    z-index: 2;
+    margin: calc(var(--e-3) * -1) calc(var(--e-3) * -1) 0;
+    padding: var(--e-3);
+    border-radius: var(--raio-2) var(--raio-2) 0 0;
+    background: var(--cor-superficie-2);
+  }
+}
+.coluna {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);   /* o cartão se ajusta à coluna, não a alarga */
+  gap: var(--e-3);
+  min-width: 0;
+  padding: var(--e-3);
+  border-radius: var(--raio-2);
+  background: var(--cor-superficie-2);
+  scroll-snap-align: start;
+  transition: background-color var(--dur-2) ease, box-shadow var(--dur-2) ease;
 }
 /* Cor sutil para separar Mesa de Pra viagem: um filete à esquerda e um fundo levemente tingido. */
 .cartao-pedido[data-modalidade="local"] {
@@ -1664,6 +1769,172 @@ a.balao__acao {
 .linha-usuario[data-estado="oculto"] .avatar {
   background: var(--cor-superficie-2);
   color: var(--cor-texto-2);
+}
+/* D176: filtros numa linha (a busca ocupa o resto), tabela no computador e um cartão por pessoa no celular. */
+.usuarios__filtros {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--e-3);
+  margin-bottom: var(--e-4);
+}
+.usuarios__busca {
+  grid-column: 1 / -1;
+}
+@media (min-width: 48rem) {
+  .usuarios__filtros {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .usuarios__busca {
+    grid-column: auto;
+  }
+}
+.usuarios__quadro {
+  padding: var(--e-4);
+  border: 1px solid var(--cor-borda);
+  border-radius: var(--raio-2);
+  background: var(--cor-superficie);
+}
+.usuarios__conta {
+  margin-bottom: var(--e-2);
+  font-size: var(--texto-3);
+  color: var(--cor-texto-2);
+}
+.usuarios__tabela td {
+  vertical-align: middle;
+}
+.usuarios__tabela td:last-child {
+  min-width: 0;
+}
+.usuarios__pessoa {
+  display: flex;
+  align-items: center;
+  gap: var(--e-3);
+}
+.usuarios__pessoa .miniatura {
+  width: 2.5rem;
+  height: 2.5rem;
+}
+.usuarios__pessoa strong {
+  font-size: var(--texto-4);
+}
+.usuarios__login {
+  display: block;
+  color: var(--cor-texto-2);
+}
+.usuarios__tabela td[data-rotulo="Perfil"] {
+  white-space: nowrap;
+}
+.usuarios__acoes {
+  white-space: nowrap;
+  text-align: right;
+}
+.usuarios__acoes .botao + .botao {
+  margin-left: var(--e-2);
+}
+.usuarios__tabela tr[data-inativo] .avatar {
+  background: var(--cor-superficie-2);
+  color: var(--cor-texto-2);
+}
+.usuarios__tabela tr[data-inativo] strong {
+  color: var(--cor-texto-2);
+}
+.usuarios__vazio {
+  padding: var(--e-6) var(--e-3);
+  color: var(--cor-texto-2);
+  text-align: center;
+}
+/* Celular: cada linha vira um cartão (pessoa em cima; perfil, telas, situação e desde em pares; ações embaixo). */
+@media (max-width: 47.99rem) {
+  .usuarios__quadro {
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+  .usuarios__tabela thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .usuarios__tabela,
+  .usuarios__tabela tbody {
+    display: grid;
+    gap: var(--e-3);
+  }
+  .usuarios__tabela tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--e-3);
+    padding: var(--e-4);
+    border: 1px solid var(--cor-borda);
+    border-radius: var(--raio-2);
+    background: var(--cor-superficie);
+  }
+  .usuarios__tabela td {
+    padding: 0;
+    border: 0;
+  }
+  .usuarios__tabela td[data-rotulo]::before {
+    content: attr(data-rotulo);
+    display: block;
+    margin-bottom: 0.125rem;
+    font-size: var(--texto-2);
+    font-weight: 700;
+    color: var(--cor-texto-2);
+  }
+  .usuarios__pessoa,
+  .usuarios__acoes,
+  .usuarios__vazio {
+    grid-column: 1 / -1;
+  }
+  .usuarios__acoes {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: var(--e-2);
+  }
+  .usuarios__acoes .botao + .botao {
+    margin-left: 0;
+  }
+  .usuarios__acoes .botao--secundario {
+    min-height: 2.75rem;
+    justify-content: center;
+  }
+}
+/* Editor: as abas ficam dentro da folha (sem sangrar até a borda) e as telas com o ajuste marcado. */
+.usuarios__abas {
+  margin: 0 0 var(--e-2);
+  padding: 0;
+}
+.usuarios__painel {
+  display: grid;
+  gap: var(--e-4);
+}
+.usuarios__painel[hidden] {
+  display: none;
+}
+/* Todas as telas com a mesma altura: o selo do ajuste fica na linha do nome, à direita. */
+.usuarios__tela {
+  align-items: center;
+}
+.usuarios__tela input {
+  margin-top: 0;
+}
+.escolha-perfil__opcao.usuarios__tela > span {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--e-1) var(--e-2);
+  min-height: 1.75rem;
+}
+.usuarios__ajustes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--e-2);
 }
 .entrada-senha {
   position: relative;
@@ -2412,7 +2683,8 @@ button.dia:active {
   color: var(--cor-texto-2);
   cursor: default;
 }
-.dia--neutro {
+.dia--neutro,
+.dia--sem_movimento {
   color: var(--cor-texto-2);
 }
 .dia--fora {

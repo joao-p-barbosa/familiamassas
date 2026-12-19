@@ -5,11 +5,17 @@
  * @var array $dados
  * @var array{t:string, telefone:string}|null $whatsapp
  * @var list<array<string,mixed>> $acompanhamento  pedidos deste navegador (cookie), no formato público
+ * @var \App\Services\VitrineParaBuscadores $vitrine  o que buscadores e assistentes leem sem JavaScript (D178)
  */
 $loja = $dados['loja'];
 $tema = $loja['tema'];
-$tituloPagina = $loja['nome'] . ' · Cardápio';
-$descricao = 'Monte seu prato de massa do seu jeito e peça por aqui: ' . $loja['nome'] . '.';
+$tituloPagina = $vitrine->titulo();
+$descricao = $vitrine->descricao();
+$canonico = $vitrine->canonico();   // D178: o link do WhatsApp (?t=...) aponta para a mesma página
+$nomeDoSite = $loja['nome'];
+$secoes = $vitrine->cardapio();
+$horario = $vitrine->horarioEmTexto();
+$zap = $vitrine->whatsappLegivel();
 $estilos = ['cardapio'];
 ?>
 <!doctype html>
@@ -22,7 +28,7 @@ $estilos = ['cardapio'];
 
 <header class="topo">
   <div class="topo__dentro">
-    <a class="marca" href="/"><?= e($loja['nome']) ?></a>
+    <h1 class="topo__titulo"><a class="marca" href="/"><?= e($loja['nome']) ?></a></h1>
     <span class="selo <?= $loja['aberta'] ? 'selo--sucesso' : 'selo--perigo' ?>" id="estado-loja">
       <?php [$curto, $resto] = array_pad(explode(' · ', $loja['mensagem'], 2), 2, ''); ?>
       <span class="selo__ponto"></span><span><?= e($curto) ?><?php if ($resto !== ''): ?><span class="selo__resto"> · <?= e($resto) ?></span><?php endif; ?></span>
@@ -40,13 +46,54 @@ $estilos = ['cardapio'];
     <p class="so-leitor" id="acompanhamento-anuncio" role="status"></p>
 
     <div id="lista-cardapio" aria-busy="true">
-      <!-- Estado de carregamento: aparece até o JavaScript desenhar o cardápio. -->
+      <!-- D178: o cardápio em HTML simples, para quem lê sem JavaScript (buscadores, assistentes, navegador sem JS).
+           O JavaScript troca este bloco pelo cardápio completo (busca, fotos, montador) assim que carrega. -->
+<?php if ($secoes === []): ?>
       <div class="esqueleto esqueleto--cartao esqueleto--a11"></div>
-      <div class="esqueleto esqueleto--linha largura-40 mt-8"></div>
-      <div class="esqueleto esqueleto--cartao mt-4"></div>
-      <div class="esqueleto esqueleto--cartao mt-3"></div>
-      <div class="esqueleto esqueleto--cartao mt-3"></div>
+<?php endif; ?>
+<?php foreach ($secoes as $i => $secao): ?>
+      <section class="cardapio-html" aria-labelledby="cardapio-html-<?= $i ?>">
+        <h2 class="cardapio-html__titulo" id="cardapio-html-<?= $i ?>"><?= e($secao['nome']) ?></h2>
+        <ul class="cardapio-html__lista">
+<?php foreach ($secao['itens'] as $item): ?>
+          <li class="cardapio-html__item">
+            <span class="cardapio-html__nome"><?= e($item['nome']) ?></span>
+            <span class="cardapio-html__preco"><?= e($item['preco']) ?></span>
+<?php if ($item['descricao'] !== ''): ?>
+            <span class="cardapio-html__descricao"><?= e($item['descricao']) ?></span>
+<?php endif; ?>
+          </li>
+<?php endforeach; ?>
+        </ul>
+      </section>
+<?php endforeach; ?>
     </div>
+
+    <!-- D178: os fatos da loja, sempre visíveis (são os mesmos do JSON-LD e do llms.txt). -->
+    <section class="sobre-loja" aria-labelledby="sobre-loja-titulo">
+      <h2 class="sobre-loja__titulo" id="sobre-loja-titulo">Onde estamos</h2>
+      <dl class="sobre-loja__dados">
+<?php if (trim((string) $loja['endereco']) !== ''): ?>
+        <div class="sobre-loja__linha"><dt>Endereço</dt><dd><?= e(trim((string) $loja['endereco'])) ?></dd></div>
+<?php endif; ?>
+        <div class="sobre-loja__linha"><dt>Horário</dt><dd>
+          <ul class="sobre-loja__horario">
+<?php foreach ($horario as $g): ?>
+            <li><?= e($g['dias']) ?>: <?= e($g['horas'] !== '' ? $g['horas'] : 'fechado') ?></li>
+<?php endforeach; ?>
+          </ul>
+        </dd></div>
+<?php if ($vitrine->tiposEmTexto() !== ''): ?>
+        <div class="sobre-loja__linha"><dt>Pedidos</dt><dd><?= e(mb_strtoupper(mb_substr($vitrine->tiposEmTexto(), 0, 1)) . mb_substr($vitrine->tiposEmTexto(), 1)) ?></dd></div>
+<?php endif; ?>
+<?php if (in_array('entrega', $loja['tipos_pedido'], true) && trim((string) $loja['area_entrega']) !== ''): ?>
+        <div class="sobre-loja__linha"><dt>Entrega</dt><dd><?= e(trim((string) $loja['area_entrega'])) ?></dd></div>
+<?php endif; ?>
+<?php if ($zap !== ''): ?>
+        <div class="sobre-loja__linha"><dt>WhatsApp</dt><dd><a href="https://wa.me/<?= e(preg_replace('~\D~', '', (string) $loja['whatsapp'])) ?>"><?= e($zap) ?></a></dd></div>
+<?php endif; ?>
+      </dl>
+    </section>
     <p class="nota-privacidade"><a href="/privacidade">Privacidade e seus dados</a></p>
   </main>
 
@@ -79,6 +126,7 @@ $estilos = ['cardapio'];
   <p class="aviso-sem-js">Para ver o cardápio e pedir, ative o JavaScript do navegador.</p>
 </noscript>
 
+<script type="application/ld+json"><?= json_embutido($vitrine->jsonLd()) ?></script>
 <script type="application/json" id="dados-cardapio"><?= json_embutido($dados) ?></script>
 <script type="application/json" id="dados-whatsapp"><?= json_embutido($whatsapp) ?></script>
 <script type="application/json" id="dados-acompanhamento"><?= json_embutido($acompanhamento) ?></script>
