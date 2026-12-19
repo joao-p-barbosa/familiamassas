@@ -2683,7 +2683,8 @@ button.dia:active {
   color: var(--cor-texto-2);
   cursor: default;
 }
-.dia--neutro {
+.dia--neutro,
+.dia--sem_movimento {
   color: var(--cor-texto-2);
 }
 .dia--fora {

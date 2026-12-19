@@ -438,6 +438,24 @@ $final = $fat->fechar($hojeFat, ['caixa_final_centavos' => 16000 + $depois['dinh
 conferir('O caixa final fecha o dia: esperado = inicial + dinheiro, sem diferença', [$final['estado'], $final['fechamento']['fechado'], $final['fechamento']['esperado_centavos'], $final['fechamento']['diferenca_centavos'], $final['fechamento']['caixa_final_centavos']], ['fechado', true, 16000 + $depois['dinheiro_centavos'], 0, 16000 + $depois['dinheiro_centavos']]);
 conferir('Dia fechado não aceita outro lançamento: precisa reabrir', codigoDoErro(fn () => $fat->fechar($hojeFat, ['caixa_inicial_centavos' => 1], $donoFat)), '409 ja_fechado');
 conferir('O dia seguinte sugere o caixa inicial do último lançamento', $fat->dia(date('Y-m-d', strtotime($hojeFat . ' +1 day')))['anterior']['caixa_inicial_centavos'], 16000);
+// D177: só fica pendente o dia em que a loja abriu (venda concluída ou caixa inicial lançado).
+$diaAntes = static fn (int $n): string => date('Y-m-d', strtotime($hojeFat . " -{$n} day"));
+$pdoFila->prepare("INSERT INTO pedidos (codigo, cliente_nome, cliente_telefone, tipo, pagamento, subtotal_centavos, total_centavos, status, origem, status_atualizado_em, atualizado_em, criado_em)
+                   VALUES ('T-D177', 'Teste', '', 'retirada', 'pix', 100, 100, 'concluido', 'cardapio', ?, ?, ?)")
+    ->execute(array_fill(0, 3, gmdate('Y-m-d H:i:s', strtotime($diaAntes(30) . ' 15:00:00 UTC'))));
+$fat->fechar($diaAntes(28), ['caixa_inicial_centavos' => 5000], $donoFat);
+$pendentesD177 = $fat->calendario(substr($hojeFat, 0, 7))['pendentes'];
+conferir('Pendentes: entra o dia com venda e o dia com só o caixa inicial; o dia sem nada (loja fechada) fica de fora', [
+    in_array($diaAntes(30), $pendentesD177, true), in_array($diaAntes(28), $pendentesD177, true), in_array($diaAntes(29), $pendentesD177, true),
+], [true, true, false]);
+$estadoNoCalendario = static function (string $data) use ($fat): string {
+    return array_values(array_filter($fat->calendario(substr($data, 0, 7))['dias'], static fn (array $d): bool => $d['data'] === $data))[0]['estado'];
+};
+conferir('No calendário e no dia aberto: com venda "pendente", sem nada "sem movimento"', [
+    $estadoNoCalendario($diaAntes(30)), $estadoNoCalendario($diaAntes(29)), $fat->dia($diaAntes(29))['estado'], $fat->dia($diaAntes(30))['estado'],
+], ['pendente', 'sem_movimento', 'sem_movimento', 'pendente']);
+$pdoFila->exec("DELETE FROM pedidos WHERE codigo = 'T-D177'");
+$pdoFila->prepare('DELETE FROM fechamentos_caixa WHERE data = ?')->execute([$diaAntes(28)]);
 $fat->reabrir($final['fechamento']['id'], 'Teste', $donoFat);
 conferir('Caixa final sem caixa inicial é recusado', codigoDoErro(fn () => $fat->fechar($hojeFat, ['caixa_final_centavos' => 5000], $donoFat)), '422 validacao');
 conferir('Sem nenhum valor o lançamento é recusado', codigoDoErro(fn () => $fat->fechar($hojeFat, [], $donoFat)), '422 validacao');

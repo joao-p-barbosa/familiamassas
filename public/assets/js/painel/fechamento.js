@@ -17,9 +17,10 @@ const ESTADOS = {
   pendente: ['!', 'Pendente', 'selo--alerta'],
   aberto: ['◐', 'Caixa aberto', 'selo--acento'],
   hoje: ['●', 'Hoje', 'selo--acento'],
+  sem_movimento: ['–', 'Sem movimento', ''],   // D177: dia passado sem venda nem caixa (a loja não abriu)
 };
 // Como o estado aparece no selo do dia aberto.
-const SELO_DO_DIA = { hoje: 'Sem caixa inicial', aberto: 'Caixa aberto', pendente: 'Falta o caixa final', fechado: 'Fechado' };
+const SELO_DO_DIA = { hoje: 'Sem caixa inicial', aberto: 'Caixa aberto', pendente: 'Falta o caixa final', fechado: 'Fechado', sem_movimento: 'Sem movimento' };
 
 let mes = '';
 let calendario = null;
@@ -75,18 +76,21 @@ function desenhar() {
       <ul class="legenda-estados" aria-label="Legenda">
         <li><span class="selo selo--sucesso">✓ Fechado</span> caixa inicial e final lançados</li>
         <li><span class="selo selo--acento">◐ Caixa aberto</span> só o caixa inicial</li>
-        <li><span class="selo selo--alerta">! Pendente</span> dia passado sem o caixa final</li>
+        <li><span class="selo selo--alerta">! Pendente</span> a loja abriu e falta o caixa final</li>
+        <li><span class="selo">Sem marca</span> sem venda nem caixa: a loja não abriu</li>
         <li><span class="selo selo--acento">● Hoje</span> ainda sem lançamento</li>
         <li><span class="selo">Futuro</span></li>
       </ul>
-      <p class="campo__ajuda">Um dia só fica pendente a partir da primeira venda do sistema; antes dela não havia caixa para fechar. O valor de cada dia é o que ele vendeu (no dia fechado, o valor do fechamento).</p>
+      <p class="campo__ajuda">Só fica pendente o dia em que a loja abriu (teve venda ou caixa inicial lançado); folga e feriado não contam. O valor de cada dia é o que ele vendeu (no dia fechado, o valor do fechamento).</p>
     </section>`;
 }
 
 function diaHtml(d) {
   const [simbolo, rotulo] = ESTADOS[d.estado] ?? [];
+  // D177: o dia sem movimento fica em branco na grade (é a maioria dos dias de folga); o nome dele continua no aria-label.
+  const visivel = d.estado !== 'sem_movimento';
   const miolo = `<span class="dia__numero">${d.dia}</span>
-    ${rotulo ? `<span class="dia__estado"><span aria-hidden="true">${simbolo}</span> ${rotulo}</span>` : ''}
+    ${rotulo && visivel ? `<span class="dia__estado"><span aria-hidden="true">${simbolo}</span> ${rotulo}</span>` : ''}
     ${d.valor_centavos !== null ? `<span class="dia__valor">${reais(d.valor_centavos)}</span>` : ''}`;
   const nome = `${dataLonga(d.data)}${rotulo ? `, ${rotulo.toLowerCase()}` : ''}`;
   return d.estado === 'futuro'
