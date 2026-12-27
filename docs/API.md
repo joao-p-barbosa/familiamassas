@@ -106,9 +106,12 @@ Toda escrita exige o cabeçalho `X-CSRF-Token` (o valor está na `<meta name="cs
 | `GET /api/admin/cardapio` | todos | Cardápio completo, inclusive ocultos; itens trazem `grupos` (lista; vazia no padrão) e `precos` (`[{tamanho_id, preco_centavos}]`, do customizável com Tamanho). |
 | `PUT /api/admin/cardapio-precos` | admin | Tabela de preços (D87, D129): `{pratos: {item_id: {tamanho_id: centavos\|null}}, acrescimos: {...}}`. `pratos` = os customizáveis com Tamanho; `null` = não vendido nesse tamanho. Devolve o cardápio completo. |
 | `POST /api/admin/cardapio/{recurso}` | admin | Cria. `recurso`: `categorias`, `itens`, `tamanhos`, `massas`, `molhos`, `ingredientes`. |
-| `PUT /api/admin/cardapio/{recurso}/{id}` | admin | Edita (só os campos enviados). Itens (D129): `tipo` (`padrao` \| `customizavel`), `grupos` (lista de chaves) e, no customizável com Tamanho, `precos` (`{tamanho_id: centavos\|null}`). |
+| `PUT /api/admin/cardapio/{recurso}/{id}` | admin | Edita (só os campos enviados). Itens (D129): `tipo` (`padrao` \| `customizavel`), `grupos` (lista de chaves) e, no customizável com Tamanho, `precos` (`{tamanho_id: centavos\|null}`). Itens, massas, molhos e ingredientes aceitam `estoque_id` (D183; `null` desfaz o vínculo). |
 | `PATCH /api/admin/cardapio/{recurso}/{id}/estado` | admin, atendente* | `{estado}`. *A atendente só alterna disponível/esgotado (não oculta). |
 | `DELETE /api/admin/cardapio/{recurso}/{id}` | admin | Categoria com itens → `409 categoria_com_itens`. |
+| `GET /api/admin/estoque` | telas Estoque ou Cardápio | D183: `{itens: [{id, nome, nome_chave, unidade, quantidade_milesimos, minimo_milesimos, vinculos: [{recurso, id, nome}]}], unidades}`. |
+| `POST /api/admin/estoque` · `PUT /api/admin/estoque/{id}` | tela Estoque | `{nome, unidade, quantidade_milesimos, minimo_milesimos}` (milésimos inteiros: 1,5 kg = 1500). Nome repetido → `422 validacao`. |
+| `DELETE /api/admin/estoque/{id}` | tela Estoque | Os produtos vinculados ficam sem vínculo. |
 | `POST /api/admin/upload` | admin | multipart, campo `imagem` (JPG, PNG ou WebP até 1,5 MB; o tipo é conferido pelo conteúdo) → `{caminho}` |
 | `GET /api/admin/configuracoes` | admin | Todas as configurações + `estado_agora`. |
 | `PUT /api/admin/configuracoes` | admin | Salva tudo de uma vez; devolve igual ao GET. |

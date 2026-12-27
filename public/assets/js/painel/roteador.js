@@ -20,6 +20,7 @@ const MODULOS = {
   crm: () => import('./crm.js'),
   atendimento: () => import('./atendimento.js'),
   cardapio: () => import('./cardapio.js'),
+  estoque: () => import('./estoque.js'),
   usuarios: () => import('./usuarios.js'),
   perfis: () => import('./perfis.js'),
   configuracoes: () => import('./configuracoes.js'),

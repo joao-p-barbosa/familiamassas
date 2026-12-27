@@ -10,6 +10,7 @@ use App\Core\Resposta;
 use App\Core\Sessao;
 use App\Helpers\Imagem;
 use App\Repositories\CardapioRepository;
+use App\Repositories\EstoqueRepository;
 use App\Services\PrecoService;
 use App\Services\TempoDePreparo;
 use App\Repositories\ImagemRepository;
@@ -259,6 +260,13 @@ final class AdminCardapioController
         $v['estado'] = $estado;
         if (isset($d['ordem']) && is_numeric($d['ordem'])) {
             $v['ordem'] = (int) $d['ordem'];
+        }
+        // D183: o item do estoque vinculado. Só muda quando o formulário manda o campo; vazio desfaz o vínculo.
+        if (in_array($recurso, CardapioRepository::COM_ESTOQUE, true) && array_key_exists('estoque_id', $d)) {
+            $v['estoque_id'] = $d['estoque_id'] === null || $d['estoque_id'] === '' ? null : (is_numeric($d['estoque_id']) ? (int) $d['estoque_id'] : 0);
+            if ($v['estoque_id'] !== null && (new EstoqueRepository())->porId($v['estoque_id']) === null) {
+                $erros['estoque_id'] = 'Este item não existe mais no estoque. Escolha outro.';
+            }
         }
 
         switch ($recurso) {

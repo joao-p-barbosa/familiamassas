@@ -62,7 +62,7 @@ $pdo->prepare("INSERT INTO itens_pedido (pedido_id, item_id, tipo, nome, quantid
 echo "\nMIGRAÇÃO 016 NO POSTGRES\n";
 $contar = static fn (): array => array_map(static fn (string $t): int => (int) $pdo->query("SELECT COUNT(*) FROM {$t}")->fetchColumn(), ['pedidos', 'itens_pedido']);
 $contagemAntes = $contar();
-$conferir('Só de 016 a 028 são aplicadas', Banco::migrar($pdo), [16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28]);
+$conferir('Só de 016 a 029 são aplicadas', Banco::migrar($pdo), [16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29]);
 $conferir('A versão do banco passa a ser a atual', (int) $pdo->query('SELECT versao FROM esquema_versao WHERE id = 1')->fetchColumn(), Banco::VERSAO_DO_ESQUEMA);
 
 $itens = $pdo->query('SELECT id, nome, tipo, preco_centavos, preparo_min, categoria_id, grupos FROM itens ORDER BY id')->fetchAll();
@@ -119,6 +119,12 @@ $pdo->exec('ROLLBACK');
 $conferir('Migração 025: as mesmas linhas de pedidos e itens', $contar(), $contagemAntes);
 $conferir('Migração 025: uma restrição só para a origem', (int) $pdo->query("SELECT COUNT(*) FROM pg_constraint WHERE conrelid = 'pedidos'::regclass AND contype = 'c' AND pg_get_constraintdef(oid) LIKE '%origem%'")->fetchColumn(), 1);
 $conferir('Migração 025: tabelas da 99Food criadas', (int) $pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = current_schema() AND table_name IN ('food99_conexao', 'food99_pedidos', 'food99_eventos', 'food99_acoes')")->fetchColumn(), 4);
+$pdo->exec("INSERT INTO estoque_itens (nome, nome_chave, criado_em, atualizado_em) VALUES ('Bacon', 'bacon', '2026-12-27', '2026-12-27')");
+$pdo->exec('UPDATE ingredientes SET estoque_id = 1 WHERE id = 2');
+$vinculosPg = static fn (): int => (int) $pdo->query('SELECT COUNT(*) FROM ingredientes WHERE estoque_id IS NOT NULL')->fetchColumn();
+$antesDeApagar = $vinculosPg();
+$pdo->exec('DELETE FROM estoque_itens');
+$conferir('Migração 029 (D183): o ingrediente se vincula ao estoque; excluir o item só desfaz o vínculo', [$antesDeApagar, $vinculosPg(), (int) $pdo->query('SELECT COUNT(*) FROM ingredientes')->fetchColumn()], [1, 0, 3]);
 $conferir('Rodar de novo não faz nada', Banco::migrar($pdo), []);
 
 echo $falhas === 0 ? "\nTodos os {$total} testes passaram.\n" : "\n{$falhas} de {$total} testes falharam.\n";

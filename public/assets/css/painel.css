@@ -1565,6 +1565,12 @@ a.balao__acao {
 .quadro--salao {
   grid-template-columns: minmax(0, 1fr);
 }
+/* D182: a atendente com a permissão de finalizar entregas vê Prontos (só as entregas) e o Salão. */
+@media (min-width: 48rem) {
+  .quadro--dois {
+    grid-template-columns: minmax(18rem, 1fr) minmax(0, 2fr);
+  }
+}
 .quadro--salao .coluna__lista {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
   align-items: start;
@@ -1953,6 +1959,43 @@ a.balao__acao {
 .usuarios__sem {
   color: var(--cor-texto-2);
 }
+/* D183: Estoque usa a tabela, os filtros e o cartão do celular da tela Usuários; aqui só o que muda. */
+.estoque__par {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--e-3);
+}
+.estoque__dica {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--e-2);
+}
+.estoque__dica:empty {
+  display: none;
+}
+.estoque__nota {
+  margin-bottom: var(--e-4);
+}
+.estoque__nome {
+  font-size: var(--texto-4);
+  font-weight: 700;
+}
+@media (max-width: 47.99rem) {
+  .estoque__nome {
+    grid-column: 1 / -1;
+  }
+}
+.estoque__numero {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+@media (min-width: 48rem) {
+  .tabela .estoque__numero,
+  .tabela .estoque__acoes {
+    text-align: right;
+  }
+}
 
 /* Editor: as abas ficam dentro da folha (sem sangrar até a borda) e as telas com o ajuste marcado. */
 .usuarios__abas {
@@ -1981,6 +2024,11 @@ a.balao__acao {
 }
 .usuarios__tela--travada strong {
   color: var(--cor-texto-2);
+}
+/* D182: no Proprietário tudo vem marcado e travado. Fica em neutros: o acento é só do que se clica. */
+.escolha-perfil__opcao.usuarios__tela--fixa:has(input:checked) {
+  border-color: var(--cor-borda);
+  box-shadow: none;
 }
 .escolha-perfil__opcao.usuarios__tela > span {
   display: flex;

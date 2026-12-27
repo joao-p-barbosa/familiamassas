@@ -298,6 +298,41 @@ final class EntregaService
     }
 
     /**
+     * D182: a loja finalizou pelo quadro um pedido de entrega (o entregador não concluiu no app, ou nem montou a rota). Se o
+     * pedido está numa rota aberta, ele não pode ficar preso nela: na rota que ainda não saiu, a parada sai (o entregador
+     * marcado no pedido continua, para o faturamento); na que já saiu, a parada fica entregue, com a observação, e a rota fecha
+     * sozinha se não sobrar nada (a mesma regra do D167). Chamado depois de o pedido já estar "Concluído".
+     */
+    public function finalizadoPelaLoja(int $pedidoId, array $usuario): void
+    {
+        $parada = $this->rotas->paradaAtivaDoPedido($pedidoId);
+        if ($parada === null) {
+            return;
+        }
+        $rota = $this->rotas->porId($parada['rota_id']);
+        if ($rota === null || !in_array($rota['status'], RotaRepository::ABERTAS, true)) {
+            return;
+        }
+        $rotaId = (int) $rota['id'];
+        $entregadorId = (int) $rota['entregador_id'];
+        if ($rota['status'] === 'montando') {
+            Banco::transacao(function (\PDO $pdo) use ($parada, $rotaId, $entregadorId, $pedidoId): void {
+                $this->rotas->remover($pdo, $parada['id'], $rotaId);
+                $pdo->prepare('UPDATE pedidos SET entregador_id = ? WHERE id = ?')->execute([$entregadorId, $pedidoId]);
+            });
+            return;
+        }
+        $observacao = 'Finalizado pela loja (' . self::primeiroNome($usuario['nome'] ?? null) . ')';
+        Banco::transacao(function (\PDO $pdo) use ($parada, $rotaId, $entregadorId, $pedidoId, $observacao): void {
+            if ($this->rotas->concluirParada($pdo, $parada['id'], $rotaId, null, $observacao)) {
+                $this->rotas->registrarEvento($pdo, 'loja-finalizou-' . $parada['id'], 'entregou', $entregadorId, $rotaId, $pedidoId,
+                    ['observacao' => $observacao, 'pela_loja' => true]);
+            }
+        });
+        $this->fecharSeResolvida($rotaId, $entregadorId);
+    }
+
+    /**
      * D167 (pedido do dono): sem nada pendente, a rota não espera "Voltar para a loja" e "Cheguei na loja". Tudo entregue: ela
      * encerra na hora (o GPS para e o entregador já pode montar a próxima). Com ocorrência, ela fica "voltando": o pedido volta
      * na sacola, o cliente continua vendo o aviso, o entregador ainda pode concluir se o cliente aparecer, e um toque em
@@ -305,7 +340,13 @@ final class EntregaService
      */
     private function terminarSeResolvida(array $usuario, int $rotaId): array
     {
-        $entregadorId = (int) $usuario['id'];
+        $encerrou = $this->fecharSeResolvida($rotaId, (int) $usuario['id']);
+        return $this->inicio($usuario) + ($encerrou ? ['encerrada' => $this->resumoDaRota($rotaId)] : []);
+    }
+
+    /** A regra do D167 sem a tela do entregador: true = a rota encerrou agora. */
+    private function fecharSeResolvida(int $rotaId, int $entregadorId): bool
+    {
         $encerrou = false;
         try {
             $encerrou = Banco::transacao(function (\PDO $pdo) use ($rotaId, $entregadorId): bool {
@@ -331,7 +372,7 @@ final class EntregaService
         } catch (\Throwable $e) {
             error_log('[entregas] a rota ' . $rotaId . ' não fechou sozinha: ' . $e->getMessage());
         }
-        return $this->inicio($usuario) + ($encerrou ? ['encerrada' => $this->resumoDaRota($rotaId)] : []);
+        return $encerrou;
     }
 
     /** Voltar para a loja (D151): só com todas as entregas resolvidas (entregues ou com ocorrência). O GPS continua. */

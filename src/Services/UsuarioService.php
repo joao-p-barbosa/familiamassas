@@ -221,7 +221,8 @@ final class UsuarioService
         if (!array_key_exists('telas', $dados)) {
             return $atual !== null && !$perfil['mudou'] ? [$atual['telas_mais'], $atual['telas_menos']] : [[], []];
         }
-        $permitidas = PerfilService::telasDoNivel($perfil['nivel']);
+        // D182: as permissões vêm na mesma lista e entram no mesmo ajuste; só não contam como tela.
+        $permitidas = PerfilService::telasDoNivel($perfil['nivel']) + \App\Controllers\PainelController::PERMISSOES;
         if (!$perfil['faz_entregas']) {
             unset($permitidas['entregas']);   // D146: a tela Entregas depende do perfil fazer entregas
         }
@@ -231,7 +232,7 @@ final class UsuarioService
                 $telas[] = $t;
             }
         }
-        if ($telas === []) {
+        if (array_diff($telas, array_keys(\App\Controllers\PainelController::PERMISSOES)) === []) {
             $erros['telas'] = 'Marque pelo menos uma tela que a pessoa abre.';
             return [[], []];
         }

@@ -69,13 +69,26 @@ final class AdminPedidoController
     {
         $usuario = Sessao::exigir($req, [], true);
         $dados = $req->json();
+        $id = (int) $req->parametro('id');
+        $para = (string) ($dados['status'] ?? '');
+        // D182: concluir um pedido de entrega pelo quadro é a permissão "Finalizar pedidos da modalidade entrega". O app do
+        // entregador conclui pelo caminho dele (EntregaService), que não passa por aqui.
+        $antes = $para === 'concluido' ? (new PedidoRepository())->porId($id) : null;
+        $deEntrega = ($antes['tipo'] ?? null) === 'entrega';
+        if ($deEntrega && !PainelController::pode($usuario, 'finalizar_entrega')) {
+            throw new ErroHttp(403, 'sem_permissao', 'Você não tem a permissão para finalizar pedidos de entrega. Peça ao proprietário.');
+        }
         $pedido = (new PedidoService())->mudarStatus(
-            (int) $req->parametro('id'),
-            (string) ($dados['status'] ?? ''),
+            $id,
+            $para,
             isset($dados['motivo']) ? (string) $dados['motivo'] : null,
             $usuario,
             isset($dados['ifood_codigo']) ? mb_substr((string) $dados['ifood_codigo'], 0, 20) : null,
         );
+        if ($deEntrega) {
+            (new \App\Services\EntregaService())->finalizadoPelaLoja($id, $usuario);   // não deixa a parada presa numa rota aberta
+            $pedido = (new PedidoRepository())->porId($id) ?? $pedido;
+        }
         Resposta::json($pedido);
     }
 

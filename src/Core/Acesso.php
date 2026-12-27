@@ -33,6 +33,8 @@ final class Acesso
         'GET /api/admin/cardapio'    => ['cardapio', 'pedidos'],   // o fechamento da mesa e a edição do pedido leem o cardápio
         '/api/admin/cardapio'        => ['cardapio'],
         '/api/admin/cardapio-precos' => ['cardapio'],
+        'GET /api/admin/estoque'     => ['estoque', 'cardapio'],   // D183: o cadastro do produto escolhe o item do estoque
+        '/api/admin/estoque'         => ['estoque'],
         '/api/admin/upload'          => ['cardapio', 'configuracoes'],
         '/api/admin/vendas'          => ['vendas'],
         '/api/admin/fechamento'      => ['fechamento'],
