@@ -1777,9 +1777,9 @@ foreach ($foraDaComanda as $linhaS) {
 conferir('Fila da cozinha: pedido em Novo de conta aberta ocupa boca; de conta já fechada, não entra na previsão do cardápio', [
     $naCozinha > 0, $comContaFechada, $comContaAberta > $comContaFechada,
 ], [true, (int) $pdoS->query("SELECT MAX(preparo_min) FROM massas WHERE estado <> 'oculto'")->fetchColumn(), true]);
-$vendaConta = array_values(array_filter($fat->vendas(date('Y-m-d'), date('Y-m-d')), static fn (array $v): bool => $v['chave'] === "conta:{$c2}"))[0] ?? null;
+$vendaConta = array_values(array_filter($fat->vendas($hojeFat, $hojeFat), static fn (array $v): bool => $v['chave'] === "conta:{$c2}"))[0] ?? null;
 conferir('Faturamento: a comanda é uma venda do que foi recebido, com o valor de cada forma (Pix, Cartão e Dinheiro)', [$vendaConta['valor_centavos'] ?? null, $vendaConta['pagamentos'] ?? null, $vendaConta['pagamento'] ?? null, $vendaConta['pagamento_rotulo'] ?? null], [3690, ['pix' => 1000, 'cartao' => 690, 'dinheiro' => 2000], 'misto', 'Pix + Cartão + Dinheiro']);
-$dia = $fat->resumoDoDia(date('Y-m-d'));
+$dia = $fat->resumoDoDia($hojeFat);
 conferir('O resumo do dia soma cada forma só com a sua parte (o dinheiro entra no caixa)', array_column(array_column($dia['por_pagamento'], null, 'chave'), 'total_centavos', 'chave')['dinheiro'] >= 2000, true);
 // Conta aberta pela atendente: a pessoa vira o responsável; com uma pessoa só o que ela acrescenta é dela, com várias fica sem pessoa.
 $bruno = $salao->abrir(['cliente' => ['nome' => 'Bruno'], 'modalidade' => 'mesa', 'itens' => $tiramisu], $atendente);
