@@ -41,6 +41,32 @@ final class PainelController
         'impressora'    => ['titulo' => 'Impressora',              'grupo' => 'Integrações', 'perfis' => ['admin'], 'concedivel' => true],
     ];
 
+    /**
+     * D182: permissões que não são telas (não têm menu nem endereço). Ficam guardadas junto com as telas do perfil e no ajuste
+     * de cada pessoa (as mesmas listas), e são marcadas nas mesmas caixas de Usuários e Perfis. O Proprietário do sistema ("*"
+     * num perfil de nível Proprietário) tem todas; no nível Atendente, só a que for marcada (o "*" não inclui).
+     */
+    public const PERMISSOES = [
+        'finalizar_entrega' => ['titulo' => 'Finalizar pedidos da modalidade entrega'],
+    ];
+
+    /**
+     * As permissões (D182) de quem está logado.
+     * @param array<string,mixed> $quem o usuário da sessão (com perfil, perfil_id e telas)
+     * @return list<string>
+     */
+    public static function permissoesDe(array $quem): array
+    {
+        $escolhidas = ($quem['perfil_id'] ?? null) !== null ? ($quem['telas'] ?? []) : ['*'];
+        $tudo = ($quem['perfil'] ?? '') === 'admin' && in_array('*', $escolhidas, true);
+        return array_values(array_filter(array_keys(self::PERMISSOES), static fn (string $p): bool => $tudo || in_array($p, $escolhidas, true)));
+    }
+
+    public static function pode(array $quem, string $permissao): bool
+    {
+        return in_array($permissao, self::permissoesDe($quem), true);
+    }
+
     /** Telas que saíram do painel: quem tinha o endereço salvo cai no quadro de pedidos. */
     private const TELAS_RETIRADAS = ['cozinha', 'salao', 'historico'];
 
@@ -203,6 +229,7 @@ final class PainelController
             // e para onde ir quando abrir algo que não pode.
             'telas' => array_map(static fn (array $t): array => ['titulo' => $t['titulo'], 'menu_ativo' => $t['menu_ativo'] ?? $t['marca_menu'] ?? null],
                 self::telasDe($usuario)),
+            'permissoes' => self::permissoesDe($usuario),   // D182
             'inicio' => self::telaInicial($usuario),
             'menuRecolhido' => $req->cookie('painel_menu') === 'recolhido',
             'usuario' => $usuario,

@@ -13,7 +13,7 @@ import { api } from '../shared/api.js';
 import { avisar } from '../shared/avisos.js';
 import { FLUXOS, STATUS, ACAO_PARA, TIPOS, ORIGENS, PAGAMENTOS, rotuloDoPagamento, encerrado, proximaEtapa, resumoMontagem, rotuloDoTipo, podeEditar, comOEntregador, comArtigo } from '../shared/pedido.js';
 import { segundosDeProducao, minutosDe, faixaDeTempo, emProducao } from '../shared/tempo.js';
-import { ehAdmin, recipienteDaTela, telas } from './casca.js';
+import { ehAdmin, recipienteDaTela, telas, permissoes, confirmar } from './casca.js';
 import { fonte, ouvir, recemChegados, imprimirPendentes } from './servicos.js';
 import { ferramentasHtml, ligarFerramentas, atualizarConexao } from './ferramentas.js';
 import { abrirDetalhe, pedirMovimento, SELO_STATUS } from './detalhe.js';
@@ -30,8 +30,10 @@ const TODAS_AS_COLUNAS = [
   { id: 'pronto', titulo: 'Prontos', status: ['pronto', 'saiu_entrega', 'aguardando_retirada'], vazio: 'Nenhum pedido esperando.' },
   { id: 'salao', titulo: 'Salão', salao: true, vazio: 'As comandas abertas (mesa ou pra viagem) aparecem aqui.' },
 ];
-// A atendente vê só o Kanban do Salão (D93); o proprietário vê as quatro colunas.
-const COLUNAS = ehAdmin ? TODAS_AS_COLUNAS : TODAS_AS_COLUNAS.filter((c) => c.salao);
+// A atendente vê só o Kanban do Salão (D93); o proprietário vê as quatro colunas. D182: com a permissão "Finalizar pedidos
+// da modalidade entrega", a atendente vê também a coluna Prontos, só com os pedidos de entrega, e só o botão de finalizar.
+const finalizaEntrega = permissoes.has('finalizar_entrega');
+const COLUNAS = ehAdmin ? TODAS_AS_COLUNAS : TODAS_AS_COLUNAS.filter((c) => c.salao || (finalizaEntrega && c.id === 'pronto'));
 
 /** Pedido feito pela atendente no salão (Mesa ou Pra viagem). */
 const doSalao = (p) => p.origem === 'balcao' || p.atendimento_id != null;
@@ -178,7 +180,7 @@ function montarTela() {
     </div>
     <div id="fechamento"></div>
     <div class="cabecalho-tela">${ferramentasHtml()}</div>
-    <div class="quadro ${ehAdmin ? 'quadro--quatro' : 'quadro--salao'}" id="quadro">
+    <div class="quadro ${ehAdmin ? 'quadro--quatro' : COLUNAS.length > 1 ? 'quadro--dois' : 'quadro--salao'}" id="quadro">
       ${COLUNAS.map((c) => `
         <section class="coluna" data-coluna="${c.id}" aria-labelledby="coluna-${c.id}">
           <header class="coluna__topo">
@@ -249,18 +251,21 @@ function cartaoHtml(p) {
   const salao = doSalao(p);
   const zap = whatsappDoCliente(p);
   const comEntregador = doEntregador(p);
-  const proxima = comEntregador ? null : proximaEtapa(p);
+  const soFinalizar = !ehAdmin && !salao;   // D182: a atendente com a permissão só finaliza a entrega
+  const proxima = comEntregador || soFinalizar ? null : proximaEtapa(p);
+  // D182: a loja conclui a entrega pelo quadro quando o entregador não concluiu no app (ou nem montou a rota).
+  const finalizar = finalizaEntrega && (comEntregador || soFinalizar) && p.tipo === 'entrega' && !encerrado(p.status);
   // Pedido do salão servido com a conta aberta: a ação que falta é fechar a conta.
   const fecharConta = salao && p.atendimento_id && p.status === 'concluido' && p.conta_aberta;
   const tempo = tempoDoCartao(p, fonte.agora());
   const preparo = !emProducao(p) ? ` · Preparo ${duracao(minutosDe(p.producao_acumulado_s))}` : '';
   return `
-    <article class="cartao-pedido" data-id="${p.id}" data-flip-id="pedido-${p.id}" ${salao ? `data-salao data-modalidade="${p.tipo}"` : ''} ${comEntregador ? 'data-com-entregador' : ''} ${tempo.faixa !== 'neutro' ? `data-faixa="${tempo.faixa}"` : ''} ${recemChegados.has(p.id) ? 'data-chegou' : ''}>
+    <article class="cartao-pedido" data-id="${p.id}" data-flip-id="pedido-${p.id}" ${salao ? `data-salao data-modalidade="${p.tipo}"` : ''} ${comEntregador ? 'data-com-entregador' : ''} ${soFinalizar ? 'data-so-finalizar' : ''} ${tempo.faixa !== 'neutro' ? `data-faixa="${tempo.faixa}"` : ''} ${recemChegados.has(p.id) ? 'data-chegou' : ''}>
       <div class="cartao-pedido__topo">
         <span class="cartao-pedido__numero">#${p.numero_dia || p.id}</span>
         <span class="cartao-pedido__tempo" data-tempo="${p.id}" title="${tempo.dica}">${icone('relogio', 16)}<span>${tempo.texto}</span></span>
         <span class="cartao-pedido__faixa" data-faixa-texto="${p.id}" ${tempo.faixa === 'neutro' ? 'hidden' : ''}>${ROTULO_FAIXA[tempo.faixa] ?? ''}</span>
-        ${comEntregador ? '' : `<button type="button" class="cartao-pedido__pega" data-mover aria-label="Mover o pedido ${p.id} para outra etapa">${icone('arrastar', 20)}</button>`}
+        ${comEntregador || soFinalizar ? '' : `<button type="button" class="cartao-pedido__pega" data-mover aria-label="Mover o pedido ${p.id} para outra etapa">${icone('arrastar', 20)}</button>`}
       </div>
       <button type="button" class="cartao-pedido__abrir" data-abrir aria-label="Ver o pedido ${p.id}, de ${esc(p.cliente_nome)}">
         <span class="cartao-pedido__cliente">${esc(p.cliente_nome)}</span>
@@ -285,11 +290,12 @@ function cartaoHtml(p) {
       </div>
       ${proxima ? `<button type="button" class="botao botao--bloco cartao-pedido__avancar" data-avancar="${proxima}">${ACAO_PARA[proxima]}${icone('seta-dir', 18)}</button>` : ''}
       ${comEntregador ? `<p class="cartao-pedido__entregador">${icone('moto', 18)}<span>${p.status === 'pronto' ? 'Sai pelo app do entregador' : 'Na rua com o entregador'}</span></p>` : ''}
+      ${finalizar ? `<button type="button" class="botao botao--secundario botao--bloco cartao-pedido__avancar" data-finalizar>${icone('check', 18)}Finalizar entrega</button>` : ''}
       ${fecharConta ? `<button type="button" class="botao botao--bloco cartao-pedido__avancar" data-conta-fechar>Fechar conta${icone('check', 18)}</button>` : ''}
-      ${(salao && p.atendimento_id) || (podeEditar(p) && !comEntregador) || zap ? `
+      ${(salao && p.atendimento_id) || (podeEditar(p) && !comEntregador && !soFinalizar) || zap ? `
         <div class="cartao-pedido__conta">
           ${zap ? `<a class="botao botao--secundario botao--p" href="/painel/crm?telefone=${zap}" aria-label="Abrir a conversa de ${esc(p.cliente_nome)} no WhatsApp (CRM)">${icone('conversa', 16)}WhatsApp</a>` : ''}
-          ${podeEditar(p) && !comEntregador ? `<button type="button" class="botao botao--secundario botao--p" data-editar aria-label="Editar o pedido ${p.id}">${icone('editar', 16)}Editar</button>` : ''}
+          ${podeEditar(p) && !comEntregador && !soFinalizar ? `<button type="button" class="botao botao--secundario botao--p" data-editar aria-label="Editar o pedido ${p.id}">${icone('editar', 16)}Editar</button>` : ''}
           ${salao && p.atendimento_id ? '<button type="button" class="botao botao--secundario botao--p" data-conta-ver>Ver conta</button>' : ''}
           ${salao && p.atendimento_id && p.conta_aberta ? `<button type="button" class="botao botao--secundario botao--p" data-conta-adicionar>${icone('mais', 16)}Produtos</button>` : ''}
         </div>` : ''}
@@ -307,7 +313,7 @@ function desenharQuadro() {
       carregarComandas();
       continue;
     }
-    const pedidos = todos.filter((p) => !doSalao(p) && coluna.status.includes(p.status));
+    const pedidos = todos.filter((p) => !doSalao(p) && coluna.status.includes(p.status) && (ehAdmin || p.tipo === 'entrega'));
     const lista = $(`[data-lista="${coluna.id}"]`);
     $(`[data-conta="${coluna.id}"]`).textContent = pedidos.length;
     if (pedidos.length === 0) {
@@ -357,7 +363,7 @@ function prepararArrasto() {
   if (!gsap || !Draggable) return; // CDN fora do ar: segue só com botões
   gsap.registerPlugin(Draggable);
   // Os cartões do salão não são arrastados: eles ficam na coluna Salão em qualquer etapa (a alça abre "Mover para…").
-  for (const cartao of $$('#quadro .cartao-pedido:not([data-salao]):not([data-com-entregador])')) {
+  for (const cartao of $$('#quadro .cartao-pedido:not([data-salao]):not([data-com-entregador]):not([data-so-finalizar])')) {
     const pedido = fonte.pedidos.get(Number(cartao.dataset.id));
     const [arrastavel] = Draggable.create(cartao, {
       type: 'x,y',
@@ -423,6 +429,22 @@ delegar(conteudo, 'click', '[data-avancar]', async (e, botao) => {
   const pedido = await fonte.mudarStatus(id, botao.dataset.avancar);
   if (!pedido) botao.removeAttribute('aria-busy');
   else if (encerrado(pedido.status)) avisar(`Pedido #${pedido.numero_dia || id} concluído`);
+});
+// D182: finalizar a entrega pelo quadro. Concluído não volta, então pede a confirmação.
+delegar(conteudo, 'click', '[data-finalizar]', async (e, botao) => {
+  const id = Number(botao.closest('[data-id]').dataset.id);
+  const pedido = fonte.lista().find((p) => p.id === id);
+  const numero = pedido?.numero_dia || id;
+  const sim = await confirmar({
+    titulo: `Finalizar a entrega do pedido #${numero}?`,
+    texto: 'O pedido vai para Concluído e sai do quadro; não dá para desfazer. Se ele estiver na rota de um entregador, sai da rota como entregue.',
+    confirmar: 'Finalizar entrega',
+  });
+  if (!sim) return;
+  botao.setAttribute('aria-busy', 'true');
+  const feito = await fonte.mudarStatus(id, 'concluido');
+  if (!feito) botao.removeAttribute('aria-busy');
+  else avisar(`Pedido #${numero} finalizado`);
 });
 delegar(conteudo, 'click', '[data-abrir]', (e, botao) => abrirDetalhe(Number(botao.closest('[data-id]').dataset.id)));
 delegar(conteudo, 'click', '[data-mover]', (e, botao) => pedirMovimento(Number(botao.closest('[data-id]').dataset.id)));

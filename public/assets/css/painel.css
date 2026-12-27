@@ -1565,6 +1565,12 @@ a.balao__acao {
 .quadro--salao {
   grid-template-columns: minmax(0, 1fr);
 }
+/* D182: a atendente com a permissão de finalizar entregas vê Prontos (só as entregas) e o Salão. */
+@media (min-width: 48rem) {
+  .quadro--dois {
+    grid-template-columns: minmax(18rem, 1fr) minmax(0, 2fr);
+  }
+}
 .quadro--salao .coluna__lista {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
   align-items: start;
@@ -1981,6 +1987,11 @@ a.balao__acao {
 }
 .usuarios__tela--travada strong {
   color: var(--cor-texto-2);
+}
+/* D182: no Proprietário tudo vem marcado e travado. Fica em neutros: o acento é só do que se clica. */
+.escolha-perfil__opcao.usuarios__tela--fixa:has(input:checked) {
+  border-color: var(--cor-borda);
+  box-shadow: none;
 }
 .escolha-perfil__opcao.usuarios__tela > span {
   display: flex;

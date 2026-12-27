@@ -52,6 +52,7 @@ final class PerfilService
         return [
             'perfis' => $this->perfis->listar(),
             'telas' => ['admin' => self::telasDoNivel('admin'), 'atendente' => self::telasDoNivel('atendente')],
+            'permissoes' => array_map(static fn (array $p): string => $p['titulo'], PainelController::PERMISSOES),   // D182
         ];
     }
 
@@ -103,14 +104,15 @@ final class PerfilService
         if (!in_array($nivel, ['admin', 'atendente'], true)) {
             $erros['nivel'] = 'Escolha o nível de acesso: Proprietário ou Atendente.';
         }
-        $permitidas = self::telasDoNivel(in_array($nivel, ['admin', 'atendente'], true) ? $nivel : 'atendente');
+        // D182: as permissões vêm na mesma lista ("telas") e são guardadas com ela; só não contam como tela.
+        $permitidas = self::telasDoNivel(in_array($nivel, ['admin', 'atendente'], true) ? $nivel : 'atendente') + PainelController::PERMISSOES;
         $telas = [];
         foreach (is_array($dados['telas'] ?? null) ? $dados['telas'] : [] as $t) {
             if (is_string($t) && isset($permitidas[$t]) && !in_array($t, $telas, true)) {
                 $telas[] = $t;
             }
         }
-        if ($telas === []) {
+        if (array_diff($telas, array_keys(PainelController::PERMISSOES)) === []) {
             $erros['telas'] = 'Marque pelo menos uma tela que este perfil abre.';
         } elseif (in_array('entregas', $telas, true) && empty($dados['faz_entregas'])) {
             $erros['telas'] = 'A tela Entregas é só para perfis que fazem entregas: marque "Faz entregas" ou tire a tela.';   // D146

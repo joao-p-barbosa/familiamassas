@@ -19,11 +19,12 @@ const NIVEIS = {
 
 let perfis = [];
 let telasDoNivel = { admin: {}, atendente: {} };
+let catalogoDePermissoes = {};   // D182: permissões que não são telas, marcadas junto com elas
 let editando = null;   // { perfil|null, nivel, telas: Set }
 
 function linhaHtml(p) {
   const todas = p.telas.includes('*');
-  const nomesDasTelas = todas ? ['Todas as telas'] : p.telas.map((t) => telasDoNivel[p.nivel]?.[t] ?? t);
+  const nomesDasTelas = todas ? ['Todas as telas e permissões'] : p.telas.map((t) => telasDoNivel[p.nivel]?.[t] ?? catalogoDePermissoes[t] ?? t);
   return `
     <li class="linha-cadastro linha-usuario" data-id="${p.id}">
       <div class="linha-cadastro__texto">
@@ -62,6 +63,7 @@ function desenhar() {
 function aplicar(r) {
   perfis = r.perfis;
   telasDoNivel = r.telas;
+  catalogoDePermissoes = r.permissoes ?? catalogoDePermissoes;
 }
 
 async function carregar() {
@@ -92,6 +94,14 @@ function telasHtml() {
           <span><strong>${esc(titulo)}</strong></span>
         </label>`).join('')}
       <span class="campo__erro" id="erro-telas" hidden></span>
+    </fieldset>
+    <fieldset class="campo escolha-perfil">
+      <legend class="campo__rotulo">Permissões</legend>
+      ${Object.entries(catalogoDePermissoes).map(([chave, titulo]) => `
+        <label class="escolha-perfil__opcao">
+          <input type="checkbox" name="telas" value="${esc(chave)}" ${editando.telas.has(chave) ? 'checked' : ''}>
+          <span><strong>${esc(titulo)}</strong></span>
+        </label>`).join('')}
     </fieldset>`;
 }
 
@@ -171,7 +181,7 @@ delegar(conteudo, 'click', '[data-apagar]', async (e, botao) => {
 
 // Trocar o nível troca as telas oferecidas: o que já estava marcado e ainda existe no nível novo continua marcado.
 delegar(lateral, 'change', '[name="nivel"]', (e, campo) => {
-  editando.telas = new Set([...editando.telas].filter((t) => telasDoNivel[campo.value]?.[t]));
+  editando.telas = new Set([...editando.telas].filter((t) => telasDoNivel[campo.value]?.[t] || catalogoDePermissoes[t]));
   editando.nivel = campo.value;
   $('#telas-do-perfil', lateral).innerHTML = telasHtml();
 });
@@ -187,7 +197,7 @@ lateral.addEventListener('submit', async (e) => {
   const corpo = { nome: form.nome.value.trim(), nivel: editando.nivel, telas: [...editando.telas], faz_entregas: form.faz_entregas.checked };
   const erros = {};
   if (corpo.nome.length < 2) erros.nome = 'Dê um nome ao perfil (2 a 40 letras).';
-  if (corpo.telas.length === 0) erros.telas = 'Marque pelo menos uma tela que este perfil abre.';
+  if (corpo.telas.every((t) => catalogoDePermissoes[t])) erros.telas = 'Marque pelo menos uma tela que este perfil abre.';
   mostrarErros(erros);
   if (Object.keys(erros).length) return;
 

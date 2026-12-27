@@ -1216,6 +1216,58 @@ conferir('Encerrada: some da tela, conta como rota feita, o pedido fica livre e 
 conferir('Depois de entregue, o acompanhamento ainda diz quem entregou', $pedidos->publico($pedidosRepoE->porId($psD[1]['pedido']['id']))['entregador'], ['nome' => 'Duda']);
 $gestao->apagar($duda['id'], $proprietario);
 
+echo "\nFINALIZAR PEDIDOS DA MODALIDADE ENTREGA PELO QUADRO (D182)\n";
+conferir('O Proprietário tem a permissão; a Atendente do sistema não; o "*" de um nível Atendente não a inclui',
+    [PainelController::pode(['perfil' => 'admin', 'perfil_id' => $porNome('Proprietário')['id'], 'telas' => ['*']], 'finalizar_entrega'),
+     PainelController::pode($usuariosRepo->porId($gestao->criar(['nome' => 'Ana Caixa', 'login' => 'ana.caixa', 'perfil_id' => $porNome('Atendente')['id'], 'senha' => 'senha-forte-4'])['id']), 'finalizar_entrega'),
+     PainelController::pode(['perfil' => 'atendente', 'perfil_id' => null, 'telas' => ['*']], 'finalizar_entrega')],
+    [true, false, false]);
+$gestao->apagar($usuariosRepo->porLogin('ana.caixa')['id'], $proprietario);
+$finaliza = $gestao->criar(['nome' => 'Bia Caixa', 'login' => 'bia.caixa', 'perfil_id' => $porNome('Atendente')['id'], 'senha' => 'senha-forte-4', 'telas' => ['pedidos', 'fechamento', 'finalizar_entrega']]);
+$finalizaU = $usuariosRepo->porId($finaliza['id']);
+conferir('Marcada para a pessoa: entra como "a mais", vale para ela e não vira tela nem item do menu',
+    [$finalizaU['telas_mais'], PainelController::pode($finalizaU, 'finalizar_entrega'), isset(PainelController::telasDe($finalizaU)['finalizar_entrega']), array_keys(PainelController::menuDo($finalizaU))],
+    [['finalizar_entrega'], true, false, ['pedidos', 'fechamento']]);
+conferir('Só a permissão, sem nenhum módulo, não salva', codigoDoErro(fn () => $gestao->criar(['nome' => 'Sem Tela', 'login' => 'sem.tela', 'perfil_id' => $porNome('Atendente')['id'], 'senha' => 'senha-forte-4', 'telas' => ['finalizar_entrega']])), '422 validacao');
+$gestao->apagar($finaliza['id'], $proprietario);
+$perfisSrv = new App\Services\PerfilService();
+conferir('A tela Perfis recebe o catálogo das permissões e um perfil pode ter a permissão marcada', [$perfisSrv->listar()['permissoes'],
+    in_array('finalizar_entrega', (new App\Repositories\PerfilRepository())->porId($perfisSrv->criar(['nome' => 'Caixa D182', 'nivel' => 'atendente', 'telas' => ['pedidos', 'finalizar_entrega']])['id'])['telas'], true)],
+    [['finalizar_entrega' => 'Finalizar pedidos da modalidade entrega'], true]);
+$perfisSrv->apagar((int) array_values(array_filter($perfisSrv->listar()['perfis'], static fn (array $p): bool => $p['nome'] === 'Caixa D182'))[0]['id']);
+$lu = $gestao->criar(['nome' => 'Lu Moto', 'login' => 'lu.moto', 'perfil_id' => $perfilMoto['id'], 'senha' => 'senha-forte-7']);
+$luU = $usuariosRepo->porId($lu['id']);
+$donoF = ['id' => 1, 'nome' => 'Dono Teste', 'perfil' => 'admin', 'perfil_id' => null, 'telas' => ['*']];
+$pF1 = $pedidos->criar(['tipo' => 'entrega', 'endereco' => $endE] + $base);
+$pF2 = $pedidos->criar(['tipo' => 'entrega', 'endereco' => $endE] + $base);
+$entregas->incluir($luU, ['codigo' => $pF1['codigo'], 'chave' => 'teste-d182-0001']);
+$montadaF = $entregas->incluir($luU, ['codigo' => $pF2['codigo'], 'chave' => 'teste-d182-0002']);
+$pedidos->mudarStatus($pF1['id'], 'concluido', null, $donoF);
+$entregas->finalizadoPelaLoja($pF1['id'], $donoF);
+conferir('Rota que ainda não saiu: a loja finaliza, a parada sai da rota e o entregador continua marcado no pedido',
+    [count($rotasRepo->paradas($montadaF['rota']['id'])), $rotasRepo->paradaAtivaDoPedido($pF1['id']), $pedidosRepoE->porId($pF1['id'])['entregador_id'], $pedidosRepoE->porId($pF1['id'])['status']],
+    [1, null, $lu['id'], 'concluido']);
+$pF3 = $pedidos->criar(['tipo' => 'entrega', 'endereco' => $endE] + $base);
+$entregas->incluir($luU, ['codigo' => $pF3['codigo'], 'chave' => 'teste-d182-0003']);
+$saiuF = $entregas->sair($luU);
+$pedidos->mudarStatus($pF2['id'], 'concluido', null, $donoF);
+$entregas->finalizadoPelaLoja($pF2['id'], $donoF);
+$paradaF2 = array_values(array_filter($rotasRepo->paradas($saiuF['rota']['id']), static fn (array $p): bool => $p['pedido_id'] === $pF2['id']))[0];
+conferir('Rota na rua: a parada fica entregue, com "Finalizado pela loja", e a rota continua com a outra entrega',
+    [$paradaF2['status'], str_starts_with((string) $rotasRepo->porId($saiuF['rota']['id'])['status'], 'em_rota'), $entregas->inicio($luU)['numeros']['pendentes']],
+    ['entregue', true, 1]);
+$pedidos->mudarStatus($pF3['id'], 'concluido', null, $donoF);
+$entregas->finalizadoPelaLoja($pF3['id'], $donoF);
+conferir('A última finalizada pela loja fecha a rota sozinha (D167) e o entregador fica livre; finalizar de novo não muda nada',
+    [$rotasRepo->porId($saiuF['rota']['id'])['status'], $rotasRepo->abertaDe($lu['id']) === null || $rotasRepo->abertaDe($lu['id'])['status'] === 'montando', $rotasRepo->paradaAtivaDoPedido($pF3['id'])],
+    ['encerrada', true, null]);
+$entregas->finalizadoPelaLoja($pF3['id'], $donoF);
+$abertaLu = $rotasRepo->abertaDe($lu['id']);
+if ($abertaLu !== null) {
+    $pdoE->prepare("UPDATE rotas SET status = 'encerrada', encerrada_em = ? WHERE id = ?")->execute([App\Core\Relogio::agora(), $abertaLu['id']]);
+}
+$gestao->apagar($lu['id'], $proprietario);
+
 echo "\nAPP DO ENTREGADOR: NA RUA, OCORRÊNCIA, VOLTA E GPS (D151)\n";
 $isoS = static fn (int $segundos): string => gmdate('Y-m-d\TH:i:s\Z', time() + $segundos);
 $lia = $gestao->criar(['nome' => 'Lia Prado', 'login' => 'lia.moto', 'perfil_id' => $perfilMoto['id'], 'senha' => 'senha-forte-8']);

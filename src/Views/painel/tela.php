@@ -150,7 +150,7 @@ $inicio = \App\Controllers\PainelController::telaInicial($usuario);
 <!-- Anuncia a tela nova para leitor de tela (a página não recarrega, então ninguém avisa que mudou). -->
 <p class="so-leitor" id="anuncio-rota" role="status" aria-live="polite"></p>
 
-<script type="application/json" id="dados-painel"><?= json_embutido(['tela' => $tela, 'usuario' => $usuario, 'ajustes' => $ajustes, 'telas' => $telas, 'inicio' => $inicio, 'nomeLoja' => $nomeLoja]) ?></script>
+<script type="application/json" id="dados-painel"><?= json_embutido(['tela' => $tela, 'usuario' => $usuario, 'ajustes' => $ajustes, 'telas' => $telas, 'permissoes' => $permissoes ?? [], 'inicio' => $inicio, 'nomeLoja' => $nomeLoja]) ?></script>
 <script type="module" src="<?= e(asset('js/painel/app.js')) ?>"></script>
 </body>
 </html>

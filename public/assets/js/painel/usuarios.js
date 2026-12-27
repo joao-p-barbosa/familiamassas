@@ -18,7 +18,7 @@ const modal = $('#folha-usuario');
 
 // O nível do perfil é o que o servidor libera (D142). Estas frases explicam os dois.
 const AJUDA_DO_NIVEL = {
-  admin: 'Nível proprietário: o servidor libera tudo do painel.',
+  admin: 'Nível proprietário.',
   atendente: 'Nível atendente: a operação do dia (pedidos, Salão, entregas e o caixa de hoje).',
 };
 // Em que aba fica cada campo (para levar a pessoa até o erro).
@@ -26,6 +26,7 @@ const ABA_DO_CAMPO = { nome: 'cadastro', telefone: 'cadastro', login: 'cadastro'
 
 let perfis = [];
 let telasDoNivel = { admin: {}, atendente: {} };
+let catalogoDePermissoes = {};   // D182: { finalizar_entrega: 'Finalizar pedidos da modalidade entrega' }
 let usuarios = [];
 let eu = null;           // id de quem está logado
 let filtros = { busca: '', perfil: '', situacao: '' };
@@ -34,6 +35,9 @@ let editando = null;     // { usuario|null, perfil, telas: Set, aba }
 const perfilDe = (u) => perfis.find((p) => p.id === u.perfil_id) ?? perfis.find((p) => p.sistema && p.nivel === u.perfil);
 const todas = (telas) => telas.includes('*');
 const nAjustes = (u) => (u.telas_mais?.length ?? 0) + (u.telas_menos?.length ?? 0);
+/** D182: as permissões ficam na mesma lista das telas; para contar módulos, elas saem. */
+const ehPermissao = (chave) => Object.hasOwn(catalogoDePermissoes, chave);
+const soModulos = (lista) => [...lista].filter((t) => !ehPermissao(t));
 
 /** (21) 98557-1553 a partir dos dígitos. */
 function telefoneLegivel(d) {
@@ -73,7 +77,7 @@ function linhaHtml(u) {
   const souEu = u.id === eu;
   const perfil = perfilDe(u);
   const ajustes = nAjustes(u);
-  const modulos = todas(u.telas) ? 'Todos' : String(u.telas.length);
+  const modulos = todas(u.telas) ? 'Todos' : String(soModulos(u.telas).length);
   return `
     <tr data-id="${u.id}" ${u.ativo ? '' : 'data-inativo'}>
       <td class="usuarios__pessoa">
@@ -147,6 +151,7 @@ async function carregar() {
     eu = r.eu;
     perfis = p.perfis;
     telasDoNivel = p.telas;
+    catalogoDePermissoes = p.permissoes ?? {};
     desenhar();
   } catch (erro) {
     mostrarErro(erro);
@@ -207,28 +212,52 @@ function abaCadastro(u, souEu) {
     </div>`;
 }
 
-/** Os módulos do perfil escolhido, marcando o que difere do perfil. */
+/** Uma caixa de módulo ou permissão, marcando o que difere do perfil ("a mais" ou "tirado"). */
+function caixaHtml(chave, titulo, doPerfil, telas) {
+  const marcada = telas.has(chave);
+  const marca = doPerfil.has(chave) === marcada ? '' : marcada ? 'a mais' : 'tirado';
+  return `
+    <label class="escolha-perfil__opcao usuarios__tela">
+      <input type="checkbox" name="telas" value="${esc(chave)}" ${marcada ? 'checked' : ''}>
+      <span><strong>${esc(titulo)}</strong>${marca ? `<span class="selo selo--alerta">${marca}</span>` : ''}</span>
+    </label>`;
+}
+
+/**
+ * D182: o Proprietário abre tudo e tem todas as permissões: as caixas aparecem marcadas e travadas. Entregas fica de fora:
+ * é o app do entregador, só de perfil que faz entregas (D146).
+ */
+function telasDoProprietarioHtml() {
+  const travada = (titulo) => `
+    <label class="escolha-perfil__opcao usuarios__tela usuarios__tela--travada usuarios__tela--fixa">
+      <input type="checkbox" checked disabled aria-describedby="ajuda-proprietario">
+      <span><strong>${esc(titulo)}</strong></span>
+    </label>`;
+  return `
+    <fieldset class="campo escolha-perfil" id="campo-telas">
+      <legend class="campo__rotulo">Módulos que a pessoa acessa</legend>
+      <div class="usuarios__modulos">${Object.entries(telasDoNivel.admin ?? {}).filter(([chave]) => chave !== 'entregas').map(([, titulo]) => travada(titulo)).join('')}</div>
+    </fieldset>
+    <fieldset class="campo escolha-perfil">
+      <legend class="campo__rotulo">Permissões</legend>
+      <div class="usuarios__modulos">${Object.values(catalogoDePermissoes).map(travada).join('')}</div>
+    </fieldset>
+    <p class="campo__ajuda" id="ajuda-proprietario">O perfil Proprietário abre todos os módulos e tem todas as permissões: não dá para desmarcar.</p>`;
+}
+
+/** Os módulos e as permissões do perfil escolhido, marcando o que difere do perfil. */
 function telasHtml() {
   const { perfil, telas } = editando;
-  if (todas(perfil.telas)) {
-    return '<p class="campo__ajuda usuarios__nota">O perfil Proprietário abre sempre todos os módulos do painel.</p>';
-  }
+  if (todas(perfil.telas)) return telasDoProprietarioHtml();
   const doPerfil = new Set(perfil.telas);
-  const diferentes = telasOferecidas(perfil).filter(([chave]) => doPerfil.has(chave) !== telas.has(chave)).length;
+  // Perfil que faz entregas (o app do entregador) não usa o quadro: a permissão de finalizar não se aplica a ele.
+  const permissoesOferecidas = perfil.faz_entregas ? [] : Object.entries(catalogoDePermissoes);
+  const diferentes = [...telasOferecidas(perfil), ...permissoesOferecidas].filter(([chave]) => doPerfil.has(chave) !== telas.has(chave)).length;
   return `
     <fieldset class="campo escolha-perfil" id="campo-telas">
       <legend class="campo__rotulo">Módulos que a pessoa acessa</legend>
       <div class="usuarios__modulos">
-      ${telasOferecidas(perfil).map(([chave, titulo]) => {
-        const marcada = telas.has(chave);
-        // O ajuste em relação ao perfil: "a mais" (o perfil não tem, a pessoa tem) ou "tirado" (o perfil tem, a pessoa não).
-        const marca = doPerfil.has(chave) === marcada ? '' : marcada ? 'a mais' : 'tirado';
-        return `
-          <label class="escolha-perfil__opcao usuarios__tela">
-            <input type="checkbox" name="telas" value="${esc(chave)}" ${marcada ? 'checked' : ''}>
-            <span><strong>${esc(titulo)}</strong>${marca ? `<span class="selo selo--alerta">${marca}</span>` : ''}</span>
-          </label>`;
-      }).join('')}
+      ${telasOferecidas(perfil).map(([chave, titulo]) => caixaHtml(chave, titulo, doPerfil, telas)).join('')}
       ${perfil.faz_entregas ? '' : `
           <label class="escolha-perfil__opcao usuarios__tela usuarios__tela--travada">
             <input type="checkbox" disabled aria-describedby="ajuda-usuarios-travado">
@@ -237,8 +266,13 @@ function telasHtml() {
       </div>
       ${erroDe('telas')}
     </fieldset>
+    ${permissoesOferecidas.length ? `
+    <fieldset class="campo escolha-perfil">
+      <legend class="campo__rotulo">Permissões</legend>
+      <div class="usuarios__modulos">${permissoesOferecidas.map(([chave, titulo]) => caixaHtml(chave, titulo, doPerfil, telas)).join('')}</div>
+    </fieldset>` : ''}
     <div class="usuarios__ajustes">
-      <p class="campo__ajuda">${diferentes ? `${plural(diferentes, 'módulo ajustado', 'módulos ajustados')} só para esta pessoa. Mudar o perfil volta ao padrão dele.` : 'Igual ao perfil. Marque ou desmarque para ajustar só para esta pessoa.'}</p>
+      <p class="campo__ajuda">${diferentes ? `${plural(diferentes, 'item ajustado', 'itens ajustados')} só para esta pessoa. Mudar o perfil volta ao padrão dele.` : 'Igual ao perfil. Marque ou desmarque para ajustar só para esta pessoa.'}</p>
       ${diferentes ? '<button type="button" class="botao botao--fantasma botao--p" data-padrao>Voltar ao padrão do perfil</button>' : ''}
     </div>`;
 }
@@ -317,7 +351,7 @@ function lerFormulario(form) {
   if (!form.perfil_id.disabled) valores.perfil_id = perfil.id;
   if (!todas(perfil.telas)) {
     valores.telas = [...telas];
-    if (valores.telas.length === 0) erros.telas = 'Marque pelo menos um módulo que a pessoa acessa.';
+    if (soModulos(valores.telas).length === 0) erros.telas = 'Marque pelo menos um módulo que a pessoa acessa.';
   }
   return { valores, erros, souEu: usuario?.id === eu };
 }
