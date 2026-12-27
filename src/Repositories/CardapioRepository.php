@@ -16,17 +16,20 @@ final class CardapioRepository
     public const RECURSOS = [
         'categorias'   => ['colunas' => ['nome', 'ordem', 'estado'], 'estados' => ['disponivel', 'oculto']],
         'tamanhos'     => ['colunas' => ['nome', 'sigla', 'descricao', 'preco_centavos', 'inclusos', 'ordem', 'estado'], 'estados' => ['disponivel', 'esgotado', 'oculto']],
-        'massas'       => ['colunas' => ['nome', 'descricao', 'acrescimo_centavos', 'preparo_min', 'ordem', 'estado'], 'estados' => ['disponivel', 'esgotado', 'oculto']],
-        'molhos'       => ['colunas' => ['nome', 'descricao', 'acrescimo_centavos', 'cor', 'ordem', 'estado'], 'estados' => ['disponivel', 'esgotado', 'oculto']],
-        'ingredientes' => ['colunas' => ['nome', 'grupo', 'preco_extra_centavos', 'ordem', 'estado'], 'estados' => ['disponivel', 'esgotado', 'oculto']],
+        'massas'       => ['colunas' => ['nome', 'descricao', 'acrescimo_centavos', 'preparo_min', 'ordem', 'estado', 'estoque_id'], 'estados' => ['disponivel', 'esgotado', 'oculto']],
+        'molhos'       => ['colunas' => ['nome', 'descricao', 'acrescimo_centavos', 'cor', 'ordem', 'estado', 'estoque_id'], 'estados' => ['disponivel', 'esgotado', 'oculto']],
+        'ingredientes' => ['colunas' => ['nome', 'grupo', 'preco_extra_centavos', 'ordem', 'estado', 'estoque_id'], 'estados' => ['disponivel', 'esgotado', 'oculto']],
         // D129: massa_id e molho_id (a receita do antigo prato da casa) ficam no banco sem uso e não são mais gravados.
-        'itens'        => ['colunas' => ['categoria_id', 'tipo', 'nome', 'descricao', 'preco_centavos', 'imagem', 'preparo_min', 'ordem', 'estado', 'grupos'], 'estados' => ['disponivel', 'esgotado', 'oculto']],
+        'itens'        => ['colunas' => ['categoria_id', 'tipo', 'nome', 'descricao', 'preco_centavos', 'imagem', 'preparo_min', 'ordem', 'estado', 'grupos', 'estoque_id'], 'estados' => ['disponivel', 'esgotado', 'oculto']],
     ];
 
     /** Cadastros cujo valor pode mudar com o tamanho do prato (D108), na tabela acrescimo_precos. */
     public const COM_ACRESCIMO = ['massas', 'molhos', 'ingredientes'];
 
-    private const INTEIROS = ['id', 'ordem', 'preco_centavos', 'inclusos', 'acrescimo_centavos', 'preco_extra_centavos', 'categoria_id', 'massa_id', 'molho_id', 'preparo_min'];
+    /** Produtos que podem apontar para um item do estoque (D183), na coluna estoque_id. */
+    public const COM_ESTOQUE = ['itens', 'massas', 'molhos', 'ingredientes'];
+
+    private const INTEIROS = ['id', 'estoque_id', 'ordem', 'preco_centavos', 'inclusos', 'acrescimo_centavos', 'preco_extra_centavos', 'categoria_id', 'massa_id', 'molho_id', 'preparo_min'];
 
     /** Cardápio inteiro, do jeito que o painel precisa (inclui ocultos). */
     public function completo(): array
@@ -65,6 +68,13 @@ final class CardapioRepository
         $visivel = static fn (array $linha): bool => $linha['estado'] !== 'oculto';
         foreach ($dados as $recurso => $linhas) {
             $dados[$recurso] = array_values(array_filter($linhas, $visivel));
+        }
+        // D183: o vínculo com o estoque é assunto da loja, não vai para o cliente.
+        foreach (self::COM_ESTOQUE as $recurso) {
+            foreach ($dados[$recurso] as &$linha) {
+                unset($linha['estoque_id']);
+            }
+            unset($linha);
         }
         $categorias = array_column($dados['categorias'], null, 'id');
         $dados['itens'] = array_values(array_filter($dados['itens'], static fn (array $item): bool => isset($categorias[$item['categoria_id']])));

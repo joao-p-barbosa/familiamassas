@@ -2,7 +2,7 @@
 // O interruptor de cada linha marca "esgotado" na hora. Quem abre o módulo Cardápio cria, edita, ordena e apaga (D180).
 import { $, esc, delegar } from '../shared/dom.js';
 import { icone } from '../shared/icones.js';
-import { reais, centavosDeTexto, textoDeCentavos, plural } from '../shared/formato.js';
+import { reais, centavosDeTexto, textoDeCentavos, plural, semAcento, quantidade } from '../shared/formato.js';
 import { api } from '../shared/api.js';
 import { abrirFolha, fecharFolha } from '../shared/folha.js';
 import { avisar } from '../shared/avisos.js';
@@ -26,6 +26,7 @@ const ABAS = [
 
 const lateral = $('#folha-lateral');
 let dados = null;            // cardápio completo vindo da API
+let estoque = [];            // itens do estoque (D183), para o vínculo do produto
 let aba = ABAS[0].id;
 let editando = null;         // { recurso, registro|null, imagem }
 
@@ -53,6 +54,12 @@ function linhasDaAba() {
     return grupos.flatMap((g) => dados.ingredientes.filter((i) => i.grupo === g).map((i) => ({ registro: i, grupo: g })));
   }
   return dados[aba].map((registro) => ({ registro, grupo: null }));
+}
+
+/** D183: " · estoque: 12 un" no produto vinculado. */
+function estoqueDe(r) {
+  const item = r.estoque_id ? estoque.find((i) => i.id === r.estoque_id) : null;
+  return item ? ` · estoque: ${quantidade(item.quantidade_milesimos)} ${item.unidade}` : '';
 }
 
 function metaDe(r) {
@@ -92,7 +99,7 @@ function linhaHtml({ registro: r }, posicao, total) {
         ${figuraDe(r)}
         <div>
           <p class="linha-cadastro__nome">${esc(r.nome)} ${r.estado === 'oculto' ? '<span class="selo">Oculto</span>' : r.estado === 'esgotado' ? '<span class="selo selo--alerta">Esgotado</span>' : ''}</p>
-          <p class="linha-cadastro__meta">${esc(metaDe(r))}</p>
+          <p class="linha-cadastro__meta">${esc(metaDe(r) + estoqueDe(r))}</p>
         </div>
       </div>
       <label class="interruptor linha-cadastro__estado">
@@ -205,7 +212,9 @@ function desenhar() {
 
 async function carregar() {
   try {
-    dados = await api('/api/admin/cardapio');
+    const [cardapio, doEstoque] = await Promise.all([api('/api/admin/cardapio'), api('/api/admin/estoque')]);
+    dados = cardapio;
+    estoque = doEstoque.itens;
     desenhar();
   } catch (erro) {
     mostrarErro(erro);
@@ -239,12 +248,34 @@ const campoSelecao = (nome, rotulo, opcoes, valor) => `
     <span class="campo__erro" id="erro-${nome}" hidden></span>
   </label>`;
 
+// ---------- Vínculo com o estoque (D183) ----------
+const COM_ESTOQUE = ['itens', 'massas', 'molhos', 'ingredientes'];
+/** O nome para comparar: sem acento, sem caixa e sem espaço sobrando (igual ao EstoqueService::chave). */
+const chaveDoNome = (nome) => semAcento(nome).replace(/\s+/g, ' ').trim();
+const campoEstoque = (r) => `
+  <div class="campo">
+    ${campoSelecao('estoque_id', 'Item do estoque <span class="campo__opcional">(opcional)</span>', [['', 'Sem vínculo'], ...estoque.map((i) => [i.id, `${i.nome} (${quantidade(i.quantidade_milesimos)} ${i.unidade})`])], r?.estoque_id)}
+    <p class="campo__ajuda estoque__dica" id="dica-estoque" aria-live="polite"></p>
+  </div>`;
+
+/** Sugere o item do estoque com o mesmo nome do produto; acompanha o nome digitado e a escolha. */
+function mostrarDicaDoEstoque() {
+  const dica = $('#dica-estoque');
+  if (!dica) return;
+  const form = $('#form-cadastro');
+  const chave = chaveDoNome(form.nome.value);
+  const igual = estoque.find((i) => i.nome_chave === chave);
+  if (igual && form.estoque_id.value === String(igual.id)) dica.textContent = 'Vinculado ao item de mesmo nome.';
+  else if (igual) dica.innerHTML = `<span>O estoque tem “${esc(igual.nome)}”, com o mesmo nome.</span><button type="button" class="botao botao--secundario botao--p" data-vincular="${igual.id}">${icone('ligacao', 16)}Vincular</button>`;
+  else dica.textContent = form.estoque_id.value || !chave ? '' : 'Nenhum item do estoque tem este nome. Cadastre na tela Estoque para vincular.';
+}
+
 function camposDoRecurso(recurso, r) {
   const estados = recurso === 'categorias'
     ? [['disponivel', 'Visível no cardápio'], ['oculto', 'Oculta (some do cardápio)']]
     : [['disponivel', 'Disponível'], ['esgotado', 'Esgotado (aparece desabilitado)'], ['oculto', 'Oculto (some do cardápio)']];
   const nome = campoTexto('nome', 'Nome', r?.nome, { extra: 'maxlength="60" required' });
-  const estado = campoSelecao('estado', 'Situação', estados, r?.estado ?? 'disponivel');
+  const estado = (COM_ESTOQUE.includes(recurso) ? campoEstoque(r) : '') + campoSelecao('estado', 'Situação', estados, r?.estado ?? 'disponivel');
 
   switch (recurso) {
     case 'categorias':
@@ -359,6 +390,7 @@ function abrirFormulario(recurso, registro = null) {
     </footer>`;
   desenharFoto();
   if (recurso === 'itens') mostrarCamposDoItem();
+  mostrarDicaDoEstoque();
   abrirFolha(lateral, { aoFechar: () => (editando = null) });
 }
 
@@ -386,6 +418,7 @@ function lerFormulario(form) {
   };
   v.nome = form.nome.value.trim();
   v.estado = form.estado.value;
+  if (form.estoque_id) v.estoque_id = form.estoque_id.value === '' ? null : Number(form.estoque_id.value);
   switch (editando.recurso) {
     case 'tamanhos':
       v.sigla = form.sigla.value.trim();
@@ -546,6 +579,14 @@ delegar(conteudo, 'click', '[data-ordem-grupo]', async (e, botao) => {
 delegar(lateral, 'change', 'select[name="grupo"]', (e, selecao) => {
   $('#campo-grupo-novo').hidden = selecao.value !== NOVO_GRUPO;
   if (selecao.value === NOVO_GRUPO) lateral.querySelector('[name="grupo_novo"]')?.focus();
+});
+delegar(lateral, 'input', '#form-cadastro input[name="nome"]', () => mostrarDicaDoEstoque());
+delegar(lateral, 'change', 'select[name="estoque_id"]', () => mostrarDicaDoEstoque());
+delegar(lateral, 'click', '[data-vincular]', (e, botao) => {
+  const selecao = lateral.querySelector('[name="estoque_id"]');
+  selecao.value = botao.dataset.vincular;
+  mostrarDicaDoEstoque();
+  selecao.focus();
 });
 delegar(lateral, 'change', 'select[name="tipo"], input[name="grupo"]', () => mostrarCamposDoItem());
 delegar(lateral, 'focusout', 'input[inputmode="decimal"]', (e, entrada) => {

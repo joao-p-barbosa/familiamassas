@@ -69,10 +69,11 @@ jobs:
           cache: npm
           cache-dependency-path: conector/package-lock.json
 
-      - name: Preço, tempo e contraste (navegador)
+      - name: Preço, tempo, quantidades e contraste (navegador)
         run: |
           node tests/preco.test.mjs
           node tests/tempo.test.mjs
+          node tests/formato.test.mjs
           node tests/contraste.mjs
 
       - name: Conector do WhatsApp

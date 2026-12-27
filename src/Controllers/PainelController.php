@@ -31,6 +31,7 @@ final class PainelController
         'vendas'        => ['titulo' => 'Vendas',                  'grupo' => 'Faturamento', 'perfis' => ['admin'], 'concedivel' => true],
         'fechamento'    => ['titulo' => 'Lançamento de caixa',     'grupo' => 'Faturamento', 'perfis' => ['admin', 'atendente']],   // D140: a atendente lança o caixa de hoje
         'cardapio'      => ['titulo' => 'Cardápio',                'grupo' => 'Loja',     'perfis' => ['admin'], 'concedivel' => true],
+        'estoque'       => ['titulo' => 'Estoque',                 'grupo' => 'Loja',     'perfis' => ['admin'], 'concedivel' => true],   // D183
         'usuarios'      => ['titulo' => 'Usuários',                'grupo' => 'Loja',     'perfis' => ['admin']],
         'perfis'        => ['titulo' => 'Perfis',                  'grupo' => 'Loja',     'perfis' => ['admin'], 'oculta' => true, 'marca_menu' => 'usuarios'],   // D142: só o Proprietário do sistema (nunca entra na lista de telas de um perfil). D176: abre pelo botão "Perfis" da tela Usuários
         'configuracoes' => ['titulo' => 'Configurações',           'grupo' => 'Loja',     'perfis' => ['admin'], 'concedivel' => true],

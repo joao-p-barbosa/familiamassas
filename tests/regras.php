@@ -759,7 +759,7 @@ echo "\nPERFIS E TELAS\n";
 conferir('Só existem os perfis proprietário (admin) e atendente', Sessao::PERFIS, ['admin', 'atendente']);
 conferir('Os dois perfis entram no quadro de pedidos (o salão é uma coluna dele)', [PainelController::telaInicial('atendente'), PainelController::telaInicial('admin')], ['/painel/pedidos', '/painel/pedidos']);
 conferir('Menu da atendente: pedidos e o lançamento de caixa de hoje (D92, D140); o cardápio é do proprietário', [array_keys(PainelController::menuDo('atendente')), PainelController::TELAS['cardapio']['perfis']], [['pedidos', 'central', 'fechamento'], ['admin']]);
-conferir('Menu do proprietário: pedidos, vendas, lançamento de caixa, cardápio, usuários (Perfis abre por dentro dela, D176), configurações, WhatsApp (com o assistente dentro, D119), privacidade (D136), iFood, 99Food e impressora', array_keys(PainelController::menuDo('admin')), ['pedidos', 'central', 'crm', 'vendas', 'fechamento', 'cardapio', 'usuarios', 'configuracoes', 'whatsapp', 'privacidade', 'ifood', '99food', 'impressora']);
+conferir('Menu do proprietário: pedidos, vendas, lançamento de caixa, cardápio, estoque (D183), usuários (Perfis abre por dentro dela, D176), configurações, WhatsApp (com o assistente dentro, D119), privacidade (D136), iFood, 99Food e impressora', array_keys(PainelController::menuDo('admin')), ['pedidos', 'central', 'crm', 'vendas', 'fechamento', 'cardapio', 'estoque', 'usuarios', 'configuracoes', 'whatsapp', 'privacidade', 'ifood', '99food', 'impressora']);
 conferir('Perfis saiu do menu, mas o Proprietário ainda a abre; um perfil de nível Proprietário só com Usuários não a abre', [isset(PainelController::telasDe('admin')['perfis']), isset(PainelController::telasDe(['perfil' => 'admin', 'perfil_id' => 70, 'telas' => ['usuarios']])['perfis'])], [true, false]);
 conferir('"Produtos do atendimento" é uma tela de apoio: fora do menu, mas a atendente a abre', [isset(PainelController::menuDo('atendente')['atendimento']), PainelController::TELAS['atendimento']['perfis']], [false, ['admin', 'atendente']]);
 conferir('Cozinha, Salão e Histórico do salão não são mais telas', [isset(PainelController::TELAS['cozinha']), isset(PainelController::TELAS['salao']), isset(PainelController::TELAS['historico'])], [false, false, false]);
@@ -939,7 +939,7 @@ $lista = $perfisSrv->listar();
 $porNome = static fn (string $nome): array => array_values(array_filter($lista['perfis'], static fn (array $p): bool => $p['nome'] === $nome))[0];
 conferir('Nascem Proprietário e Atendente (do sistema) e Entregador (comum, faz entregas)', [array_column($lista['perfis'], 'nome'), $porNome('Proprietário')['sistema'], $porNome('Atendente')['sistema'], $porNome('Entregador')['sistema'], $porNome('Entregador')['faz_entregas']], [['Proprietário', 'Atendente', 'Entregador'], true, true, false, true]);
 conferir('Os usuários do seed já têm o perfil do nível deles', [$usuariosRepo->porId(1)['perfil_nome'], $usuariosRepo->porId(2)['perfil_nome']], ['Proprietário', 'Atendente']);
-conferir('Um nível de Atendente oferece tudo menos Usuários e Perfis (D180); o de Proprietário, todas menos Perfis', [array_keys($lista['telas']['atendente']), in_array('perfis', array_keys($lista['telas']['admin']), true), in_array('usuarios', array_keys($lista['telas']['admin']), true)], [['pedidos', 'entregas', 'central', 'crm', 'vendas', 'fechamento', 'cardapio', 'configuracoes', 'whatsapp', 'privacidade', 'ifood', '99food', 'impressora'], false, true]);
+conferir('Um nível de Atendente oferece tudo menos Usuários e Perfis (D180); o de Proprietário, todas menos Perfis', [array_keys($lista['telas']['atendente']), in_array('perfis', array_keys($lista['telas']['admin']), true), in_array('usuarios', array_keys($lista['telas']['admin']), true)], [['pedidos', 'entregas', 'central', 'crm', 'vendas', 'fechamento', 'cardapio', 'estoque', 'configuracoes', 'whatsapp', 'privacidade', 'ifood', '99food', 'impressora'], false, true]);
 $caixa = $perfisSrv->criar(['nome' => ' Caixa ', 'nivel' => 'atendente', 'telas' => ['fechamento', 'usuarios', 'fechamento', 'xyz'], 'faz_entregas' => false]);
 $caixaPerfil = $perfisRepo->porId($caixa['id']);
 conferir('Criar perfil: nome sem espaços; só entram telas que o nível permite, sem repetir (usuarios e xyz ficam de fora)', [$caixaPerfil['nome'], $caixaPerfil['telas'], $caixaPerfil['nivel'], $caixaPerfil['sistema']], ['Caixa', ['fechamento'], 'atendente', false]);
@@ -1002,6 +1002,54 @@ conferir('Proprietário abre tudo, menos o app do entregador (ele não é de per
 conferir('Entregador: só o app dele; o quadro de pedidos fica fechado', [$pode($motoAcesso, 'GET', '/api/entregador'), $pode($motoAcesso, 'POST', '/api/entregador/paradas'), $pode($motoAcesso, 'GET', '/api/admin/pedidos'), $pode($motoAcesso, 'PATCH', '/api/admin/pedidos/5/status')], [true, true, false, false]);
 conferir('Prefixo respeita a barra: "cardapio" não abre "cardapio-precos"; rota desconhecida é recusada; sair vale para todos', [Acesso::telasDaRota('PUT', '/api/admin/cardapio-precos'), $pode($donoAcesso, 'GET', '/api/admin/xyz'), $pode($caixaAcesso, 'POST', '/api/admin/logout')], [['cardapio'], false, true]);
 conferir('Usuários lê os perfis (para escolher o de cada pessoa), mas só a tela Perfis grava neles', [Acesso::telasDaRota('GET', '/api/admin/perfis'), Acesso::telasDaRota('POST', '/api/admin/perfis')], [['perfis', 'usuarios'], ['perfis']]);
+
+echo "\nESTOQUE (D183)\n";
+$estoqueSrv = new App\Services\EstoqueService();
+$repoCardapio = new CardapioRepository();
+$penneEst = $estoqueSrv->criar(['nome' => '  Penne   Especial ', 'unidade' => 'kg', 'quantidade_milesimos' => 12500, 'minimo_milesimos' => 5000]);
+conferir('Criar: nome sem espaços sobrando, quantidade em milésimos (12,5 kg) e mínimo', [$penneEst['nome'], $penneEst['unidade'], $penneEst['quantidade_milesimos'], $penneEst['minimo_milesimos']], ['Penne Especial', 'kg', 12500, 5000]);
+$soNome = $estoqueSrv->criar(['nome' => 'Água com gás']);
+conferir('Só o nome basta: nasce em unidades, com quantidade e mínimo 0', [$soNome['unidade'], $soNome['quantidade_milesimos'], $soNome['minimo_milesimos']], ['un', 0, 0]);
+conferir('O nome para comparar ignora acento, maiúsculas e espaços', [App\Services\EstoqueService::chave(' ÁGUA  com Gás'), App\Services\EstoqueService::chave('Muçarela')], ['agua com gas', 'mucarela']);
+conferir('O mesmo nome não entra duas vezes (nem com outra acentuação); editar o próprio item com o mesmo nome pode', [
+    array_keys(camposDoErro(fn () => $estoqueSrv->criar(['nome' => 'AGUA COM GAS']))), array_keys(camposDoErro(fn () => $estoqueSrv->atualizar($penneEst['id'], ['nome' => 'Água com gás']))),
+    $estoqueSrv->atualizar($soNome['id'], ['nome' => 'Agua com Gás', 'quantidade_milesimos' => 3000])['nome'],
+], [['nome'], ['nome'], 'Agua com Gás']);
+conferir('Recusa nome vazio, unidade inventada e quantidade negativa, quebrada ou em texto', [
+    array_keys(camposDoErro(fn () => $estoqueSrv->criar(['nome' => '  ']))), array_keys(camposDoErro(fn () => $estoqueSrv->criar(['nome' => 'X', 'unidade' => 'saco']))),
+    array_keys(camposDoErro(fn () => $estoqueSrv->criar(['nome' => 'X', 'quantidade_milesimos' => -1, 'minimo_milesimos' => 1.5]))), array_keys(camposDoErro(fn () => $estoqueSrv->criar(['nome' => 'X', 'quantidade_milesimos' => '10']))),
+], [['nome'], ['unidade'], ['quantidade_milesimos', 'minimo_milesimos'], ['quantidade_milesimos']]);
+conferir('Editar só um campo mantém os outros; item que não existe dá 404', [array_slice($estoqueSrv->atualizar($penneEst['id'], ['quantidade_milesimos' => 4000]), 3, 3), codigoDoErro(fn () => $estoqueSrv->atualizar(999999, ['nome' => 'X']))], [['unidade' => 'kg', 'quantidade_milesimos' => 4000, 'minimo_milesimos' => 5000], '404 nao_encontrado']);
+// O vínculo: pela validação de verdade do cadastro do cardápio, nos quatro tipos de produto.
+$validarCardapio = static fn (string $recurso, array $d, ?array $atual): array => (new ReflectionMethod(App\Controllers\AdminCardapioController::class, 'validar'))->invoke(new App\Controllers\AdminCardapioController(), $recurso, $d, $atual);
+$produtos = [];
+foreach (CardapioRepository::COM_ESTOQUE as $recursoEst) {
+    $produtos[$recursoEst] = $repoCardapio->completo()[$recursoEst][0];
+    $repoCardapio->atualizar($recursoEst, $produtos[$recursoEst]['id'], $validarCardapio($recursoEst, ['estoque_id' => $penneEst['id']], $produtos[$recursoEst]));
+}
+$vinculado = static fn (): array => array_map(static fn (string $r): ?int => $repoCardapio->buscar($r, $produtos[$r]['id'])['estoque_id'], CardapioRepository::COM_ESTOQUE);
+conferir('Item, massa, molho e ingrediente se vinculam ao item do estoque', $vinculado(), array_fill(0, 4, $penneEst['id']));
+$doEstoque = array_column($estoqueSrv->listar()['itens'], null, 'id');
+conferir('A lista do estoque diz quais produtos usam cada item', [array_column($doEstoque[$penneEst['id']]['vinculos'], 'recurso'), $doEstoque[$soNome['id']]['vinculos']], [CardapioRepository::COM_ESTOQUE, []]);
+conferir('Salvar o produto sem mandar o campo (ordem, preço) não mexe no vínculo; mandar vazio desfaz', [
+    array_key_exists('estoque_id', $validarCardapio('itens', ['ordem' => 0], $repoCardapio->buscar('itens', $produtos['itens']['id']))),
+    $validarCardapio('itens', ['estoque_id' => null], $repoCardapio->buscar('itens', $produtos['itens']['id']))['estoque_id'],
+], [false, null]);
+conferir('Item do estoque que não existe é recusado; categoria e tamanho não têm vínculo', [
+    array_keys(camposDoErro(fn () => $validarCardapio('massas', ['estoque_id' => 999999], $produtos['massas']))), array_keys(camposDoErro(fn () => $validarCardapio('massas', ['estoque_id' => 'abc'], $produtos['massas']))),
+    array_key_exists('estoque_id', $validarCardapio('categorias', ['nome' => 'Teste', 'estoque_id' => $penneEst['id']], null)),
+], [['estoque_id'], ['estoque_id'], false]);
+$publicoEst = $repoCardapio->publico();
+conferir('O cardápio do cliente não mostra o vínculo com o estoque', array_map(static fn (string $r): bool => array_key_exists('estoque_id', $publicoEst[$r][0]), CardapioRepository::COM_ESTOQUE), [false, false, false, false]);
+$estoqueSrv->apagar($penneEst['id']);
+conferir('Excluir do estoque só desfaz o vínculo: os produtos continuam no cardápio', $vinculado(), [null, null, null, null]);
+$estoqueSrv->apagar($soNome['id']);
+$soCardapio = ['perfil' => 'atendente', 'perfil_id' => 62, 'telas' => ['cardapio'], 'faz_entregas' => false];
+$soEstoque = ['perfil' => 'atendente', 'perfil_id' => 63, 'telas' => ['estoque'], 'faz_entregas' => false];
+conferir('Quem só abre o Cardápio lê o estoque (para vincular), mas não altera; quem recebe o Estoque altera; a atendente comum não lê', [
+    Acesso::concedida($soCardapio, 'GET', '/api/admin/estoque'), Acesso::permitido($soCardapio, 'PUT', '/api/admin/estoque/1'),
+    Acesso::concedida($soEstoque, 'PUT', '/api/admin/estoque/1'), Acesso::permitido(['perfil' => 'atendente'], 'GET', '/api/admin/estoque'),
+], [true, false, true, false]);
 
 echo "\nMÓDULOS DO PROPRIETÁRIO CONCEDIDOS A UM ATENDENTE (D180)\n";
 $gerente = ['perfil' => 'atendente', 'perfil_id' => 60, 'telas' => ['pedidos', 'vendas', 'cardapio'], 'faz_entregas' => false];
@@ -3593,7 +3641,7 @@ $contarAntigo = static fn () => array_map(static fn (string $t): int => (int) $a
 $contagemAntes = $contarAntigo();
 
 $aplicadas = App\Core\Banco::migrar($antigo, $arquivoAntigo);
-conferir('Banco da versão 1 recebe as migrações 002 a 028', $aplicadas, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28]);
+conferir('Banco da versão 1 recebe as migrações 002 a 029', $aplicadas, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29]);
 // D166 (migração 025): pedidos.origem aceita '99food' sem recriar a tabela (nada some em cascata) e as tabelas da 99Food existem.
 conferir('Migração 025: pedidos, itens e histórico com as mesmas linhas; integrity_check ok', [$contarAntigo(), (string) $antigo->query('PRAGMA integrity_check')->fetchColumn()], [$contagemAntes, 'ok']);
 $origemAceita = static function (PDO $banco, string $origem): string {
@@ -3623,6 +3671,10 @@ conferir('Migração 028 (D181): as mensagens antigas ficam no número da loja (
     (int) $antigo->query('SELECT COUNT(*) FROM whatsapp_eventos WHERE conta_id <> 0')->fetchColumn(),
     (int) $antigo->query("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('whatsapp_contas', 'crm_lidas')")->fetchColumn(),
 ], [0, 2]);
+conferir('Migração 029 (D183): nasce o estoque vazio e os produtos que já existiam ficam sem vínculo', [
+    (int) $antigo->query('SELECT COUNT(*) FROM estoque_itens')->fetchColumn(),
+    array_map(static fn (string $t): int => (int) $antigo->query("SELECT COUNT(*) FROM {$t} WHERE estoque_id IS NOT NULL")->fetchColumn(), App\Repositories\CardapioRepository::COM_ESTOQUE),
+], [0, [0, 0, 0, 0]]);
 // D142 (migração 020): nascem os 3 perfis e todo usuário existente ganha o perfil do seu nível.
 conferir('Banco antigo: 3 perfis criados e nenhum usuário sem perfil', [(int) $antigo->query('SELECT COUNT(*) FROM perfis')->fetchColumn(), (int) $antigo->query('SELECT COUNT(*) FROM usuarios WHERE perfil_id IS NULL')->fetchColumn(), (int) $antigo->query("SELECT COUNT(*) FROM usuarios u JOIN perfis p ON p.id = u.perfil_id WHERE p.nivel = u.perfil")->fetchColumn() === (int) $antigo->query('SELECT COUNT(*) FROM usuarios')->fetchColumn()], [3, 0, true]);
 // D146 (migração 022): as tabelas das rotas existem e quem faz entregas abre a tela Entregas.

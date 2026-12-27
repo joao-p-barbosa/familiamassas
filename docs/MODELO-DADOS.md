@@ -22,6 +22,7 @@ Esquema completo em `database/schema.sqlite.sql`; dados iniciais em `database/se
 | `item_ingredientes` | `item_id`, `ingrediente_id` | Legado (D129): receita do antigo prato da casa, guardada sem uso. |
 | `item_precos` | `item_id`, `tamanho_id`, `preco_centavos` | Preço base de um item customizável com o grupo Tamanho, em cada tamanho (D87, D129). Sem linha = tamanho não vendido para o item. `tamanhos.preco_centavos` ficou sem uso. |
 | `acrescimo_precos` | `tipo` (`massas` \| `molhos` \| `ingredientes`), `opcao_id`, `tamanho_id`, `preco_centavos` (D108) | Acréscimo de uma opção num tamanho; sem linha vale `acrescimo_centavos` / `preco_extra_centavos` do cadastro. |
+| `estoque_itens` | `nome`, `nome_chave` (único: o nome sem acento, caixa e espaço sobrando), `unidade`, `quantidade_milesimos`, `minimo_milesimos` (D183) | O que a loja guarda. `itens`, `massas`, `molhos` e `ingredientes` apontam para cá em `estoque_id` (vazio = sem vínculo; excluir o item do estoque desfaz o vínculo). O pedido não dá baixa. |
 
 `estado` dos itens do cardápio: `disponivel` · `esgotado` (aparece desabilitado) · `oculto` (some).
 
@@ -120,7 +121,7 @@ Qual banco vale: `DB_DRIVER` (`sqlite` ou `pgsql`); sem ele, a existência de `D
 
 ## Versão do esquema e migrações (D50)
 
-O banco guarda a versão do esquema em `PRAGMA user_version` (no Postgres, na tabela `esquema_versao`); a versão atual está em `Banco::VERSAO_DO_ESQUEMA` (hoje **25**). Banco novo nasce direto no esquema atual (`database/schema.sqlite.sql` + `database/seed.php`). Banco que já existe é atualizado sozinho na primeira requisição: cada arquivo `database/migracoes/NNN_nome.php` com número maior que a versão do banco roda **uma vez**, em transação (se falha, nada fica pela metade), e antes de mexer o sistema guarda uma cópia do arquivo em `storage/backups/` (fora do Git).
+O banco guarda a versão do esquema em `PRAGMA user_version` (no Postgres, na tabela `esquema_versao`); a versão atual está em `Banco::VERSAO_DO_ESQUEMA` (hoje **29**). Banco novo nasce direto no esquema atual (`database/schema.sqlite.sql` + `database/seed.php`). Banco que já existe é atualizado sozinho na primeira requisição: cada arquivo `database/migracoes/NNN_nome.php` com número maior que a versão do banco roda **uma vez**, em transação (se falha, nada fica pela metade), e antes de mexer o sistema guarda uma cópia do arquivo em `storage/backups/` (fora do Git).
 
 | Versão | O que mudou |
 |---|---|
@@ -129,6 +130,7 @@ O banco guarda a versão do esquema em `PRAGMA user_version` (no Postgres, na ta
 | 23 | D149: `pedidos.cartao_tipo` e `recebimento_formas.cartao_tipo` (crédito ou débito). Colunas que aceitam vazio. |
 | 24 | D151: `rota_paradas.ocorrencia`, `rotas.km_percorrido` e o índice `idx_posicoes_rota`. Só acrescenta. |
 | 25 | D166: `pedidos.origem` aceita `99food` e entram `food99_conexao`, `food99_pedidos`, `food99_eventos` e `food99_acoes`. No Postgres a restrição CHECK é trocada. No SQLite a tabela **não** é refeita (o `DROP` apagaria em cascata e o `foreign_keys` não desliga dentro da transação): só o texto da restrição muda, pelo `writable_schema` que a documentação do SQLite indica para afrouxar um CHECK, seguido de `integrity_check` e `foreign_key_check`. Testada nos dois bancos (`tests/regras.php` e `tests/migracao-pg.php`). |
+| 29 | D183: tabela `estoque_itens` e a coluna `estoque_id` em `itens`, `massas`, `molhos` e `ingredientes`. Só acrescenta. |
 | 22 | D146: tabelas `rotas`, `rota_paradas`, `entrega_eventos`, `entregador_posicoes` e `entregador_estado`; a tela Entregas entra nos perfis que fazem entregas. Só cria: nada é apagado ou alterado. |
 | 2 | Tabela `atendimentos` + `pedidos.atendimento_id`; cada pedido antigo do salão vira o seu próprio atendimento (concluído/cancelado → encerrado; o que ainda anda → aberto). Ingredientes: Frango desfiado vira Picadinho de frango (mesmo registro), entra Carne seca, e os grupos passam a Proteínas, Acompanhamentos e Queijos. |
 

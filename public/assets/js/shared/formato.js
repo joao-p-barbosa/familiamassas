@@ -58,3 +58,15 @@ export const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
 
 /** Remove acentos e caixa, para busca: "Nhóque" → "nhoque" */
 export const semAcento = (texto) => String(texto ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+
+const numero = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 3 });
+
+/** 1500 → "1,5" (o estoque guarda quantidade em milésimos, D183) */
+export const quantidade = (milesimos) => numero.format((milesimos || 0) / 1000);
+
+/** "1,5" → 1500; "1.500" → 1500000 (ponto de milhar). Devolve null se não for um número com até 3 casas. */
+export function milesimosDeTexto(texto) {
+  const t = String(texto ?? '').trim();
+  if (/^\d{1,3}(\.\d{3})+(,\d{1,3})?$/.test(t)) return Math.round(Number(t.replaceAll('.', '').replace(',', '.')) * 1000);
+  return /^\d+([.,]\d{1,3})?$/.test(t) ? Math.round(Number(t.replace(',', '.')) * 1000) : null;
+}

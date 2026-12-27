@@ -24,6 +24,7 @@ $estilos = ['painel', 'cardapio', 'comanda'];   // cardapio.css serve ao montado
 $icones = [
     'pedidos'       => '<rect x="3.5" y="4" width="5" height="16" rx="1"/><rect x="10" y="4" width="5" height="10" rx="1"/><rect x="16.5" y="4" width="4" height="13" rx="1"/>',
     'cardapio'      => '<path d="M5 4.5h11a3 3 0 0 1 3 3V20H8a3 3 0 0 1-3-3V4.5Z"/><path d="M5 17a3 3 0 0 1 3-3h11M9 8.5h6"/>',
+    'estoque'       => '<path d="M12 3.5 20 7.8v8.4l-8 4.3-8-4.3V7.8l8-4.3Z"/><path d="m4 7.8 8 4.4 8-4.4M12 12.2v8.3M8 5.7l8 4.3"/>',
     'configuracoes' => '<path d="M4 7h9m4 0h3M4 17h3m4 0h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
     'whatsapp'      => '<path d="M20 12a8 8 0 0 1-11.8 7L4 20l1.1-3.9A8 8 0 1 1 20 12Z"/>',
     'entregas'      => '<circle cx="6" cy="16.5" r="3"/><circle cx="18" cy="16.5" r="3"/><path d="M9 16.5h6l-2.5-7H10m5.5 0H18l1 2.5M6 16.5l3-5h4"/>',
@@ -129,6 +130,8 @@ $inicio = \App\Controllers\PainelController::telaInicial($usuario);
 <dialog class="folha folha--central" id="folha-dialogo" aria-labelledby="folha-dialogo-titulo"></dialog>
 <!-- Cadastro de usuário (D179): modal com as abas Cadastro e Perfis e permissões. -->
 <dialog class="folha folha--central usuarios__modal" id="folha-usuario" aria-labelledby="folha-usuario-titulo"></dialog>
+<!-- Item do estoque (D183). -->
+<dialog class="folha folha--central" id="folha-estoque" aria-labelledby="folha-estoque-titulo"></dialog>
 <!-- D181: QR code do WhatsApp de uma pessoa da equipe (tela CRM). -->
 <dialog class="folha folha--central" id="folha-crm-qr" aria-labelledby="folha-crm-qr-titulo"></dialog>
 <!-- Mapa para marcar o local do restaurante (Configurações, D99); o mesmo módulo do cardápio (cardapio/mapa.js). -->

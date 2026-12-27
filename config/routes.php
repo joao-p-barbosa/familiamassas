@@ -6,6 +6,7 @@ use App\Controllers\AdminCardapioController;
 use App\Controllers\AdminAssistenteController;
 use App\Controllers\AdminAtendimentoController;
 use App\Controllers\AdminConfigController;
+use App\Controllers\AdminEstoqueController;
 use App\Controllers\AdminPedidoController;
 use App\Controllers\AdminPerfilController;
 use App\Controllers\AdminPrivacidadeController;
@@ -131,6 +132,13 @@ return static function (Roteador $r): void {
     $r->put('/api/admin/cardapio/{recurso}/{id}', static fn ($req) => $cardapio()->atualizar($req));
     $r->patch('/api/admin/cardapio/{recurso}/{id}/estado', static fn ($req) => $cardapio()->estado($req));
     $r->delete('/api/admin/cardapio/{recurso}/{id}', static fn ($req) => $cardapio()->apagar($req));
+
+    // Estoque (D183)
+    $estoque = new AdminEstoqueController();
+    $r->get('/api/admin/estoque', $estoque->listar(...));
+    $r->post('/api/admin/estoque', $estoque->criar(...));
+    $r->put('/api/admin/estoque/{id}', $estoque->atualizar(...));
+    $r->delete('/api/admin/estoque/{id}', $estoque->apagar(...));
 
     // Faturamento (D101): Vendas, cancelamento de venda e Fechamento do dia
     $r->get('/api/admin/vendas', static fn ($req) => $faturamento()->vendas($req));
